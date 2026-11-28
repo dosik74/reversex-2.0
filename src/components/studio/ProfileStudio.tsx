@@ -40,11 +40,76 @@ interface ProfileRow {
   username: string;
   display_name: string | null;
   avatar_url: string | null;
+  background_url?: string | null;
+  background_type?: "image" | "video" | null;
   about_me?: string | null;
   bio: string | null;
   level: number;
   xp: number;
   customization?: { studio?: unknown } | null;
+}
+
+function BackgroundVideo({
+  src,
+  className,
+  style,
+}: {
+  src: string;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !src) return;
+
+    // В React 18 атрибут muted не всегда попадает в DOM до автоплея — выставляем явно
+    el.muted = true;
+    el.defaultMuted = true;
+    el.playsInline = true;
+    el.setAttribute("muted", "");
+    el.setAttribute("playsinline", "");
+
+    const tryPlay = () => {
+      if (!el.paused) return;
+      void el.play().catch(() => {});
+    };
+
+    tryPlay();
+
+    const onUnlock = () => tryPlay();
+    window.addEventListener("pointerdown", onUnlock, { passive: true });
+    window.addEventListener("keydown", onUnlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onUnlock);
+      window.removeEventListener("keydown", onUnlock);
+    };
+  }, [src]);
+
+  return (
+    <video
+      ref={videoRef}
+      key={src}
+      src={src}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="auto"
+      disablePictureInPicture
+      onLoadedMetadata={(e) => {
+        e.currentTarget.muted = true;
+        void e.currentTarget.play().catch(() => {});
+      }}
+      onCanPlay={(e) => {
+        e.currentTarget.muted = true;
+        void e.currentTarget.play().catch(() => {});
+      }}
+      className={className}
+      style={style}
+    />
+  );
 }
 
 function getMediaPath(contentType?: string, id?: string): string {
@@ -337,6 +402,16 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         const studio = normalizeData(row.customization?.studio);
         studio.profile = profile;
         studio.avatarSrc = profile.avatar_url || studio.avatarSrc;
+        // Поддержка фона из классических полей профиля, если в студии фон ещё не задан
+        if (studio.pageBg.mode === "default" && !studio.pageBg.imageSrc && row.background_url) {
+          const isLegacyVideo =
+            row.background_type === "video" || isVideoMediaUrl(row.background_url);
+          studio.pageBg = {
+            ...studio.pageBg,
+            mode: isLegacyVideo ? "video" : "image",
+            imageSrc: row.background_url,
+          };
+        }
         // Синхронизируем живые данные аккаунта в оба независимых макета (десктоп и мобайл)
         const hydrateVariant = (variant: StudioVariantConfig): StudioVariantConfig => {
           const texts = { ...variant.texts };
@@ -1326,22 +1401,26 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                   : !isVideo && bg.imageSrc
                   ? `url(${bg.imageSrc})`
                   : undefined,
-              filter: `blur(${bg.blur}px)`,
-              transform: `scale(${bg.zoom / 100})`,
-              opacity: 1 - bg.dim / 100,
+              filter: bg.blur > 0 ? `blur(${bg.blur}px)` : undefined,
+              transform: bg.zoom !== 100 ? `scale(${bg.zoom / 100})` : undefined,
+              opacity: !isVideo ? 1 - bg.dim / 100 : 1,
               display: bg.mode === "default" ? "none" : "block",
             }}
           >
             {isVideo && bg.imageSrc && (
-              <video
-                key={bg.imageSrc}
-                src={bg.imageSrc}
-                autoPlay
-                muted
-                loop
-                playsInline
-                className="h-full w-full object-cover"
-              />
+              <>
+                <BackgroundVideo
+                  src={bg.imageSrc}
+                  className="block h-full w-full object-cover"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+                {bg.dim > 0 && (
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{ background: `rgba(11, 12, 10, ${bg.dim / 100})` }}
+                  />
+                )}
+              </>
             )}
           </div>
         );
@@ -1404,15 +1483,13 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
             >
               {isBlockVideoBg && b.bg.imageSrc && (
                 <>
-                  <video
-                    key={b.bg.imageSrc}
+                  <BackgroundVideo
                     src={b.bg.imageSrc}
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
                     className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                     style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
                       transform: b.bg.zoom && b.bg.zoom !== 100 ? `scale(${b.bg.zoom / 100})` : undefined,
                       filter: b.bg.blur ? `blur(${b.bg.blur}px)` : undefined,
                     }}
