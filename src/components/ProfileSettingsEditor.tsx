@@ -92,12 +92,20 @@ export function renderMarkdown(text: string): string {
 
 /* ═══ Загрузка файла в Supabase Storage ═══ */
 const MEDIA_BUCKET = 'profile-media';
+const MAX_MEDIA_MB = 50;
+const MAX_MEDIA_BYTES = MAX_MEDIA_MB * 1024 * 1024;
+const isVideoFile = (file: File) =>
+  file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name);
 
 export async function uploadProfileMedia(userId: string, file: File): Promise<string> {
+  if (file.size > MAX_MEDIA_BYTES) {
+    throw new Error(`FILE_TOO_LARGE`);
+  }
   const ext = file.name.includes('.') ? file.name.split('.').pop() : 'bin';
   const path = `${userId}/${Date.now()}.${ext}`;
   const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
     cacheControl: '3600',
+    contentType: file.type || 'application/octet-stream',
     upsert: false,
   });
   if (error) throw error;
@@ -112,24 +120,31 @@ const UploadButton = ({
 }: {
   userId: string;
   accept?: string;
-  onUploaded: (url: string) => void;
+  onUploaded: (url: string, file: File) => void;
 }) => {
   const [uploading, setUploading] = useState(false);
 
   const handleFile = async (file: File) => {
+    if (file.size > MAX_MEDIA_BYTES) {
+      toast.error(`Файл слишком большой. Максимум ${MAX_MEDIA_MB} МБ`);
+      return;
+    }
     try {
       setUploading(true);
       const url = await uploadProfileMedia(userId, file);
-      onUploaded(url);
+      onUploaded(url, file);
       toast.success('Файл загружен');
     } catch (e: any) {
       console.error(e);
+      const msg = String(e?.message || '');
       toast.error(
-        e?.message?.includes('Bucket not found')
-          ? 'Бакет profile-media не создан — выполните миграцию storage_profile_media.sql'
-          : e?.message?.includes('row-level security') || e?.message?.includes('Unauthorized')
-            ? 'Нет прав на загрузку — проверьте политики бакета'
-            : 'Ошибка загрузки файла'
+        msg === 'FILE_TOO_LARGE' || /maximum allowed size|payload too large|413/i.test(msg)
+          ? `Файл превышает лимит ${MAX_MEDIA_MB} МБ`
+          : msg.includes('Bucket not found')
+            ? 'Бакет profile-media не создан — выполните миграцию storage_profile_media.sql'
+            : msg.includes('row-level security') || msg.includes('Unauthorized')
+              ? 'Нет прав на загрузку — проверьте политики бакета'
+              : 'Ошибка загрузки файла'
       );
     } finally {
       setUploading(false);
@@ -350,29 +365,37 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
                   size="sm"
                   onClick={() => set('background_type', 'video')}
                 >
-                  <Video className="w-4 h-4 mr-1" /> Видео (mp4)
+                  <Video className="w-4 h-4 mr-1" /> Видео (до 50 МБ)
                 </Button>
               </div>
               <Input
                 placeholder={
                   data.background_type === 'video'
-                    ? 'https://... ссылка на mp4 видео'
+                    ? 'https://... ссылка на видео (mp4, webm, mov)'
                     : 'https://... ссылка на картинку или gif'
                 }
                 value={data.background_url || ''}
                 onChange={(e) => set('background_url', e.target.value)}
               />
-              <UploadButton
-                userId={userId}
-                accept={data.background_type === 'video' ? 'video/mp4' : 'image/*'}
-                onUploaded={(url) => set('background_url', url)}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <UploadButton
+                  userId={userId}
+                  accept={data.background_type === 'video' ? 'video/*' : 'image/*,video/*'}
+                  onUploaded={(url, file) => {
+                    if (isVideoFile(file)) set('background_type', 'video');
+                    set('background_url', url);
+                  }}
+                />
+                <span className="text-xs text-muted-foreground">
+                  Видео (MP4, WebM, MOV) или фото/GIF до 50 МБ
+                </span>
+              </div>
             </div>
 
             {data.background_url && (
               <div className="relative h-40 rounded-xl overflow-hidden border">
                 {data.background_type === 'video' ? (
-                  <video src={data.background_url} autoPlay muted loop className="w-full h-full object-cover" />
+                  <video src={data.background_url} autoPlay muted loop playsInline className="w-full h-full object-cover" />
                 ) : (
                   <img src={data.background_url} alt="" className="w-full h-full object-cover" />
                 )}

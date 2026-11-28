@@ -16,6 +16,12 @@ const STATUS_PILLS = ["Смотрю", "В планах", "Просмотрено
 const STAT_LABELS = ["ЗАКЛАДКИ", "ПОДПИСЧИКИ", "ПОДПИСКИ", "КОММЕНТАРИИ"];
 const modeLabels: Record<EditorMode, string> = { blocks: "Перемещение блоков", parts: "Редактирование деталей", text: "Редактирование текста" };
 const DIRS = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
+const MAX_MEDIA_MB = 50;
+const MAX_MEDIA_BYTES = MAX_MEDIA_MB * 1024 * 1024;
+const isVideoMediaUrl = (url?: string | null) =>
+  Boolean(url && /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url));
+const isVideoFile = (file: File) =>
+  file.type.startsWith("video/") || isVideoMediaUrl(file.name);
 
 const hexToRgba = (hex: string, alpha: number) => {
   const h = hex.replace("#", "");
@@ -448,6 +454,9 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
 
   // ── Загрузка файлов ──
   const uploadFile = async (file: File): Promise<string> => {
+    if (file.size > MAX_MEDIA_BYTES) {
+      throw new Error(`Файл слишком большой. Максимум ${MAX_MEDIA_MB} МБ`);
+    }
     const ext = file.name.split(".").pop() || "png";
     const path = `${userId}/studio/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
     const { error } = await supabase.storage.from("profile-media").upload(path, file, {
@@ -458,11 +467,26 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     return data.publicUrl;
   };
 
-  const handleFile = (file: File | undefined, cb: (url: string) => void) => {
+  const handleFile = (file: File | undefined, cb: (url: string, file: File) => void) => {
     if (!file || !editing || !isOwn) return;
+    if (file.size > MAX_MEDIA_BYTES) {
+      toast.error(`Файл слишком большой. Максимум ${MAX_MEDIA_MB} МБ`);
+      return;
+    }
     toast.info("Загружаем файл...");
-    uploadFile(file).then((url) => { cb(url); toast.success("Файл загружен"); })
-      .catch((e) => toast.error("Ошибка загрузки: " + e.message));
+    uploadFile(file)
+      .then((url) => {
+        cb(url, file);
+        toast.success("Файл загружен");
+      })
+      .catch((e) => {
+        const msg = String(e?.message || "");
+        toast.error(
+          /maximum allowed size|payload too large|413/i.test(msg)
+            ? `Файл превышает лимит ${MAX_MEDIA_MB} МБ`
+            : "Ошибка загрузки: " + msg
+        );
+      });
   };
 
   const handleAvatarUpload = (file: File | undefined) => {
@@ -1288,16 +1312,40 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         onChange={(e) => { handleAvatarUpload(e.target.files?.[0]); e.target.value = ""; }}
       />
       {/* Фон страницы (независимый для мобайла и десктопа) */}
-      <div
-        className={`studio-page-bg ${activeVariant.pageBg.layout === "banner" ? "banner" : "full"}`}
-        style={{
-          backgroundImage: activeVariant.pageBg.mode === "avatar" ? `url(${data.avatarSrc})` : activeVariant.pageBg.imageSrc ? `url(${activeVariant.pageBg.imageSrc})` : undefined,
-          filter: `blur(${activeVariant.pageBg.blur}px)`,
-          transform: `scale(${activeVariant.pageBg.zoom / 100})`,
-          opacity: 1 - activeVariant.pageBg.dim / 100,
-          display: activeVariant.pageBg.mode === "default" ? "none" : "block",
-        }}
-      />
+      {(() => {
+        const bg = activeVariant.pageBg;
+        const isVideo =
+          bg.mode === "video" || (bg.mode === "image" && isVideoMediaUrl(bg.imageSrc));
+        return (
+          <div
+            className={`studio-page-bg ${bg.layout === "banner" ? "banner" : "full"}`}
+            style={{
+              backgroundImage:
+                !isVideo && bg.mode === "avatar"
+                  ? `url(${data.avatarSrc})`
+                  : !isVideo && bg.imageSrc
+                  ? `url(${bg.imageSrc})`
+                  : undefined,
+              filter: `blur(${bg.blur}px)`,
+              transform: `scale(${bg.zoom / 100})`,
+              opacity: 1 - bg.dim / 100,
+              display: bg.mode === "default" ? "none" : "block",
+            }}
+          >
+            {isVideo && bg.imageSrc && (
+              <video
+                key={bg.imageSrc}
+                src={bg.imageSrc}
+                autoPlay
+                muted
+                loop
+                playsInline
+                className="h-full w-full object-cover"
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Холст (единый редактируемый холст: на мобиле масштабируется в ширину экрана 376px → 100%) */}
       <div
@@ -1322,6 +1370,8 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         {activeBlocks.map((b) => {
           const isSelected = selectedBlock === b.id;
           const partMap = activeVariant.parts[b.id] || {};
+          const isBlockVideoBg =
+            b.bg.mode === "video" || (b.bg.mode === "image" && isVideoMediaUrl(b.bg.imageSrc));
           return (
             <div
               key={b.id}
@@ -1335,11 +1385,11 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                 borderRadius: b.radius, opacity: b.opacity, display: b.hidden ? "none" : undefined,
                 overflow: b.overflowHidden ? "hidden" : "visible",
                 background: b.bg.mode === "color" ? hexToRgba(b.bg.color, b.bg.alpha / 100) : undefined,
-                backgroundImage: b.bg.mode === "image" && b.bg.imageSrc
+                backgroundImage: !isBlockVideoBg && b.bg.mode === "image" && b.bg.imageSrc
                   ? `linear-gradient(rgba(9,10,15,${b.bg.dim / 100}),rgba(9,10,15,${b.bg.dim / 100})),url(${b.bg.imageSrc})`
                   : b.bg.mode === "avatar" ? `url(${data.avatarSrc})` : undefined,
                 backgroundSize: "cover", backgroundPosition: "center",
-                filter: b.bg.blur ? `blur(${b.bg.blur}px)` : undefined,
+                filter: !isBlockVideoBg && b.bg.blur ? `blur(${b.bg.blur}px)` : undefined,
               }}
               onPointerDown={(e) => {
                 if (!editing || !isOwn || mode !== "blocks" || b.locked) return;
@@ -1350,6 +1400,27 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                 setDrag({ kind: "block", id: b.id, startX: e.clientX, startY: e.clientY, orig: { x: b.x, y: b.y } });
               }}
             >
+              {isBlockVideoBg && b.bg.imageSrc && (
+                <>
+                  <video
+                    key={b.bg.imageSrc}
+                    src={b.bg.imageSrc}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                    style={{
+                      transform: b.bg.zoom && b.bg.zoom !== 100 ? `scale(${b.bg.zoom / 100})` : undefined,
+                      filter: b.bg.blur ? `blur(${b.bg.blur}px)` : undefined,
+                    }}
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{ background: `rgba(9,10,15,${b.bg.dim / 100})` }}
+                  />
+                </>
+              )}
               <div className="rx-block-inner relative h-full w-full">
                 {Object.entries(partMap).map(([pid, cfg]) => cfg.detached && (
                   <div key={pid} style={{ position: "absolute", left: cfg.x, top: cfg.y, zIndex: cfg.z }} />
@@ -1441,14 +1512,14 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
               <select value={selectedBlockData.font} onChange={(e) => patchBlock(selectedBlockData.id, { font: e.target.value })}><option value="">По умолчанию</option>{FONTS.map((f) => <option key={f}>{f}</option>)}</select>
               <p className="studio-label">Фон блока</p>
               <div className="studio-row">
-                {(["default", "color", "image", "avatar"] as const).map((m) => (
-                  <button key={m} className={`studio-chip ${selectedBlockData.bg.mode === m ? "is-on" : ""}`} onClick={() => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, mode: m } })}>{m === "default" ? "Нет" : m === "color" ? "Цвет" : m === "image" ? "Фото" : "Аватар"}</button>
+                {(["default", "color", "image", "video", "avatar"] as const).map((m) => (
+                  <button key={m} className={`studio-chip ${selectedBlockData.bg.mode === m ? "is-on" : ""}`} onClick={() => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, mode: m } })}>{m === "default" ? "Нет" : m === "color" ? "Цвет" : m === "image" ? "Фото" : m === "video" ? "Видео" : "Аватар"}</button>
                 ))}
               </div>
               {selectedBlockData.bg.mode === "color" && <><input type="color" value={selectedBlockData.bg.color} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, color: e.target.value } })} /><input type="range" min={0} max={100} value={selectedBlockData.bg.alpha} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, alpha: +e.target.value } })} /></>}
-              {selectedBlockData.bg.mode === "image" && (
+              {(selectedBlockData.bg.mode === "image" || selectedBlockData.bg.mode === "video") && (
                 <>
-                  <label className="studio-file">📁 Загрузить фото<input type="file" accept="image/*" onChange={(e) => handleFile(e.target.files?.[0], (url) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, imageSrc: url } }))} /></label>
+                  <label className="studio-file">📁 Загрузить фото / видео (до {MAX_MEDIA_MB} МБ)<input type="file" accept="image/*,video/*" onChange={(e) => handleFile(e.target.files?.[0], (url, file) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, mode: isVideoFile(file) ? "video" : "image", imageSrc: url } }))} /></label>
                   <input type="range" min={0} max={30} value={selectedBlockData.bg.blur} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, blur: +e.target.value } })} />
                   <input type="range" min={0} max={95} value={selectedBlockData.bg.dim} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, dim: +e.target.value } })} />
                   <input type="range" min={100} max={250} value={selectedBlockData.bg.zoom} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, zoom: +e.target.value } })} />
@@ -1523,7 +1594,46 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                   <button className="studio-chip" onClick={() => { const v = getVariant(dataRef.current); commit(withVariant(dataRef.current, { pageBg: { ...v.pageBg, layout: "full" } })); }}>Весь экран</button>
                   <button className="studio-chip" onClick={() => { const v = getVariant(dataRef.current); commit(withVariant(dataRef.current, { pageBg: { ...v.pageBg, layout: "banner" } })); }}>Только шапка</button>
                 </div>
-                <label className="studio-file">📁 Загрузить фон<input type="file" accept="image/*" onChange={(e) => handleFile(e.target.files?.[0], (url) => { const v = getVariant(dataRef.current); commit(withVariant(dataRef.current, { pageBg: { ...v.pageBg, mode: "image", imageSrc: url } })); })} /></label>
+                <label className="studio-file">
+                  📁 Загрузить фото или видео (до {MAX_MEDIA_MB} МБ)
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    onChange={(e) => {
+                      handleFile(e.target.files?.[0], (url, file) => {
+                        const v = getVariant(dataRef.current);
+                        commit(
+                          withVariant(dataRef.current, {
+                            pageBg: {
+                              ...v.pageBg,
+                              mode: isVideoFile(file) ? "video" : "image",
+                              imageSrc: url,
+                            },
+                          })
+                        );
+                      });
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <input
+                  className="studio-input"
+                  placeholder="Или вставьте ссылку на фото, GIF или видео (.mp4, .webm)"
+                  value={activeVariant.pageBg.mode === "avatar" ? "" : activeVariant.pageBg.imageSrc || ""}
+                  onChange={(e) => {
+                    const url = e.target.value;
+                    const v = getVariant(dataRef.current);
+                    commit(
+                      withVariant(dataRef.current, {
+                        pageBg: {
+                          ...v.pageBg,
+                          mode: !url.trim() ? "default" : isVideoMediaUrl(url) ? "video" : "image",
+                          imageSrc: url,
+                        },
+                      })
+                    );
+                  }}
+                />
                 {(["blur", "dim", "zoom"] as const).map((k) => (
                   <label key={k} className="studio-range-label">{k}<input type="range" min={k === "zoom" ? 100 : 0} max={k === "zoom" ? 220 : k === "blur" ? 30 : 92} value={activeVariant.pageBg[k]} onChange={(e) => { const v = getVariant(dataRef.current); commit(withVariant(dataRef.current, { pageBg: { ...v.pageBg, [k]: +e.target.value } })); }} /></label>
                 ))}

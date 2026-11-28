@@ -3,9 +3,9 @@
 -- Запустить в SQL Editor ПОСЛЕ profile_customization.sql
 -- ============================================================
 
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('profile-media', 'profile-media', true)
-ON CONFLICT (id) DO UPDATE SET public = true;
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('profile-media', 'profile-media', true, 52428800)
+ON CONFLICT (id) DO UPDATE SET public = true, file_size_limit = 52428800;
 
 DROP POLICY IF EXISTS "profile_media_read" ON storage.objects;
 DROP POLICY IF EXISTS "profile_media_insert" ON storage.objects;

@@ -33,9 +33,12 @@ const ProfileEditor = ({ profile, open, onClose, onUpdate }: ProfileEditorProps)
     const fileExt = file.name.split('.').pop();
     const fileName = `${profile.id}/${Math.random()}.${fileExt}`;
 
-    const { error: uploadError, data } = await supabase.storage
+    const { error: uploadError } = await supabase.storage
       .from(bucket)
-      .upload(fileName, file, { upsert: true });
+      .upload(fileName, file, {
+        contentType: file.type || 'application/octet-stream',
+        upsert: true,
+      });
 
     if (uploadError) throw uploadError;
 
@@ -50,7 +53,7 @@ const ProfileEditor = ({ profile, open, onClose, onUpdate }: ProfileEditorProps)
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const maxSize = type === 'avatar' ? 5 : 10;
+    const maxSize = type === 'avatar' ? 5 : 50;
     if (file.size > maxSize * 1024 * 1024) {
       toast.error(`Файл слишком большой. Максимум ${maxSize}MB`);
       return;
@@ -58,7 +61,7 @@ const ProfileEditor = ({ profile, open, onClose, onUpdate }: ProfileEditorProps)
 
     try {
       setUploading(type);
-      const bucket = type === 'avatar' ? 'avatars' : 'backgrounds';
+      const bucket = type === 'avatar' ? 'avatars' : 'profile-media';
       const url = await uploadFile(file, bucket);
 
       setFormData(prev => ({
@@ -230,18 +233,29 @@ const ProfileEditor = ({ profile, open, onClose, onUpdate }: ProfileEditorProps)
               <div className="mt-2">
                 {formData.background_gif_url && (
                   <div className="mb-4 h-32 rounded-lg overflow-hidden">
-                    <img
-                      src={formData.background_gif_url}
-                      alt="Background preview"
-                      className="w-full h-full object-cover"
-                    />
+                    {/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(formData.background_gif_url) ? (
+                      <video
+                        src={formData.background_gif_url}
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={formData.background_gif_url}
+                        alt="Background preview"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
                 )}
                 <div>
                   <input
                     type="file"
                     id="background-upload"
-                    accept="image/gif,image/webp,image/jpeg,image/png"
+                    accept="image/*,video/*"
                     onChange={(e) => handleFileUpload(e, 'background')}
                     className="hidden"
                   />
@@ -258,7 +272,7 @@ const ProfileEditor = ({ profile, open, onClose, onUpdate }: ProfileEditorProps)
                     )}
                     Загрузить фон
                   </Button>
-                  <p className="text-xs text-muted-foreground mt-1">Максимум 10MB, GIF рекомендуется</p>
+                  <p className="text-xs text-muted-foreground mt-1">Фото, GIF или видео (MP4, WebM, MOV) до 50MB</p>
                 </div>
               </div>
             </div>

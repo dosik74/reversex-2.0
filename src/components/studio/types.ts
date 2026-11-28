@@ -4,7 +4,7 @@ export type FontName =
   | "Montserrat" | "Playfair Display" | "Caveat" | "Comfortaa" | "Marck Script"
   | "Kelly Slab" | "Alumni Sans" | "Poiret One" | "Amatic SC";
 
-export type BgMode = "default" | "color" | "image" | "avatar";
+export type BgMode = "default" | "color" | "image" | "video" | "avatar";
 
 export interface BlockBg {
   mode: BgMode;
@@ -56,7 +56,7 @@ export interface PartCfg {
 }
 
 export interface PageBg {
-  mode: "default" | "avatar" | "image";
+  mode: "default" | "avatar" | "image" | "video";
   imageSrc: string;
   layout: "full" | "banner";
   blur: number;
