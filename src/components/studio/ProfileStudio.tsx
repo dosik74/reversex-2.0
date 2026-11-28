@@ -262,6 +262,15 @@ interface StudioTextProps {
   onEdit: (key: string, html: string) => void;
 }
 
+const normalizeTextHtml = (html: string): string => {
+  const plain = html
+    .replace(/<br\s*\/?>/gi, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .trim();
+  return plain ? html : "";
+};
+
 function StudioText({ textKey, html, editable, highlight, onEdit }: StudioTextProps) {
   const element = useRef<HTMLSpanElement>(null);
 
@@ -272,11 +281,14 @@ function StudioText({ textKey, html, editable, highlight, onEdit }: StudioTextPr
     }
   }, [html]);
 
+  const hiddenEmpty = !editable && !normalizeTextHtml(html);
+
   return (
     <span
       ref={element}
       data-text-key={textKey}
       className={highlight ? "studio-t studio-text-editable" : "studio-t"}
+      style={hiddenEmpty ? { display: "none" } : undefined}
       contentEditable={editable}
       onInput={editable ? (event) => onEdit(textKey, event.currentTarget.innerHTML) : undefined}
     />
@@ -412,7 +424,11 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
             imageSrc: row.background_url,
           };
         }
-        // Синхронизируем живые данные аккаунта в оба независимых макета (десктоп и мобайл)
+        // Подставляем начальные значения только если пользователь ещё не изменял и не удалял текст
+        const setTextIfUnset = (texts: Record<string, string>, key: string, value: string) => {
+          if (texts[key] === undefined) texts[key] = value;
+        };
+
         const hydrateVariant = (variant: StudioVariantConfig): StudioVariantConfig => {
           const texts = { ...variant.texts };
           const blocks = variant.blocks.map((b) => {
@@ -420,24 +436,23 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
             const idx = STAT_LABELS.indexOf(b.meta.label);
             const values = [profile.stats.bookmarks, profile.stats.followers, profile.stats.following, profile.stats.comments];
             if (idx >= 0) {
-              const nextMeta = { ...b.meta, val: String(values[idx]) };
-              texts[`${b.id}_val`] = String(values[idx]);
-              return { ...b, meta: nextMeta };
+              setTextIfUnset(texts, `${b.id}_val`, String(values[idx]));
+              return { ...b, meta: { ...b.meta, val: texts[`${b.id}_val`] } };
             }
             return b;
           });
-          texts["blk_header_username"] = (profile.display_name || profile.username).toUpperCase();
-          texts["blk_header_handle"] = "@" + profile.username;
-          texts["blk_header_lv"] = `✦ LV.${profile.level}`;
-          texts["blk_header_xp"] = `${profile.xp}/500 XP`;
-          texts["blk_level_num"] = String(profile.level);
-          texts["blk_level_pill"] = `LV.${profile.level}`;
-          texts["blk_level_xp"] = `${profile.xp}/500 XP`;
-          texts["blk_level_next"] = `-${Math.max(0, 500 - profile.xp)} NEXT`;
-          texts["blk_friends_count"] = String(profile.friendsCount);
-          texts["blk_bio_bio"] = profile.bio || "...";
+          setTextIfUnset(texts, "blk_header_username", (profile.display_name || profile.username).toUpperCase());
+          setTextIfUnset(texts, "blk_header_handle", "@" + profile.username);
+          setTextIfUnset(texts, "blk_header_lv", `✦ LV.${profile.level}`);
+          setTextIfUnset(texts, "blk_header_xp", `${profile.xp}/500 XP`);
+          setTextIfUnset(texts, "blk_level_num", String(profile.level));
+          setTextIfUnset(texts, "blk_level_pill", `LV.${profile.level}`);
+          setTextIfUnset(texts, "blk_level_xp", `${profile.xp}/500 XP`);
+          setTextIfUnset(texts, "blk_level_next", `-${Math.max(0, 500 - profile.xp)} NEXT`);
+          setTextIfUnset(texts, "blk_friends_count", String(profile.friendsCount));
+          setTextIfUnset(texts, "blk_bio_bio", profile.bio || "...");
           profile.topLists.slice(0, 3).forEach((l, i) => {
-            texts[`blk_toplists_i${i + 1}`] = l.title;
+            setTextIfUnset(texts, `blk_toplists_i${i + 1}`, l.title);
           });
           return { ...variant, blocks, texts };
         };
@@ -667,7 +682,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
   const updateText = (key: string, html: string) => {
     const current = dataRef.current;
     const v = getVariant(current);
-    commit(withVariant(current, { texts: { ...v.texts, [key]: html } }), false);
+    commit(withVariant(current, { texts: { ...v.texts, [key]: normalizeTextHtml(html) } }), false);
   };
 
   useEffect(() => {
@@ -690,7 +705,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     const d = dataRef.current;
     const texts = { ...getVariant(d).texts };
     canvasRef.current?.querySelectorAll<HTMLElement>("[data-text-key]").forEach((el) => {
-      texts[el.dataset.textKey || ""] = el.innerHTML;
+      texts[el.dataset.textKey || ""] = normalizeTextHtml(el.innerHTML);
     });
     commit(withVariant(d, { texts }), false);
   };
@@ -732,7 +747,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     map[blockId][partId] = { ...defaultPart(), ...(map[blockId][partId] || {}), ...patch };
     commit(withVariant(d, { parts: map }));
   };
-  const deleteBlock = (id: string) => {
+  const deleteBlock = useCallback((id: string) => {
     const d = dataRef.current;
     const v = getVariant(d);
     const removed = v.blocks.find((b) => b.id === id);
@@ -746,7 +761,23 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     );
     setSelectedBlock(null);
     toast.success("Блок удалён — его можно вернуть в меню «Добавить»");
-  };
+  }, [commit, getVariant, withVariant]);
+
+  useEffect(() => {
+    if (!isOwn || !editing) return;
+    const onDeleteKey = (e: KeyboardEvent) => {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+      if (mode === "blocks" && selectedBlock && !modal) {
+        e.preventDefault();
+        deleteBlock(selectedBlock);
+      }
+    };
+    window.addEventListener("keydown", onDeleteKey);
+    return () => window.removeEventListener("keydown", onDeleteKey);
+  }, [isOwn, editing, mode, selectedBlock, modal, deleteBlock]);
 
   const restoreBlock = (id: string) => {
     const d = dataRef.current;
@@ -956,6 +987,55 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
             <div className="absolute bottom-2 right-2 h-5 w-5 rounded-full bg-emerald-400 border-[3px] border-[#090a0f]" />
           </div>
         );
+      case "headerName": {
+        const centered = b.meta?.align === "center";
+        return (
+          <div className={`flex h-full min-w-0 items-center px-3 ${centered ? "justify-center text-center" : ""}`}>
+            <div className="font-display text-2xl sm:text-[38px] font-black leading-tight tracking-tight text-white break-words">
+              {tx("blk_header_username", "DOSIKTE")}
+            </div>
+          </div>
+        );
+      }
+      case "headerHandle": {
+        const centered = b.meta?.align === "center";
+        const handleVal = activeVariant.texts["blk_header_handle"];
+        const hideEmpty = !(editing && isOwn && mode === "text") && handleVal !== undefined && !normalizeTextHtml(handleVal);
+        return (
+          <div className={`flex h-full min-w-0 items-center px-3 ${centered ? "justify-center text-center" : ""}`}>
+            {!hideEmpty && (
+              <div className="rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-300">
+                {tx("blk_header_handle", "@user")}
+              </div>
+            )}
+          </div>
+        );
+      }
+      case "headerLevel": {
+        const centered = b.meta?.align === "center";
+        const lvVal = activeVariant.texts["blk_header_lv"];
+        const xpVal = activeVariant.texts["blk_header_xp"];
+        const isTextMode = editing && isOwn && mode === "text";
+        const hideLv = !isTextMode && lvVal !== undefined && !normalizeTextHtml(lvVal);
+        const hideXp = !isTextMode && xpVal !== undefined && !normalizeTextHtml(xpVal);
+        return (
+          <div className={`flex h-full min-w-0 flex-wrap items-center gap-2 sm:gap-2.5 px-3 ${centered ? "justify-center" : ""}`}>
+            {!hideLv && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                {tx("blk_header_lv", "✦ LV.1")}
+              </div>
+            )}
+            <div className="h-1.5 w-24 sm:w-36 overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full w-1/6 rounded-full bg-gradient-to-r from-amber-400 to-amber-500" />
+            </div>
+            {!hideXp && (
+              <div className="font-mono text-[11px] text-slate-400">
+                {tx("blk_header_xp", "0/500 XP")}
+              </div>
+            )}
+          </div>
+        );
+      }
       case "header": {
         const centered = b.meta?.align === "center";
         return (

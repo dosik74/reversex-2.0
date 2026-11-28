@@ -35,7 +35,9 @@ const blk = (
 export function getDefaultBlocks(): Block[] {
   return [
     blk("blk_avatar", "avatar", "Аватарка", 24, 148, 132, 132, { z: 25, radius: 500, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
-    blk("blk_header", "header", "Шапка профиля", 174, 156, 430, 118, { z: 20, radius: 16, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
+    blk("blk_header_name", "headerName", "Имя профиля", 174, 152, 430, 52, { z: 20, radius: 14, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
+    blk("blk_header_handle", "headerHandle", "Ник (@username)", 174, 208, 220, 34, { z: 20, radius: 14, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
+    blk("blk_header_level", "headerLevel", "Уровень в шапке", 174, 246, 360, 34, { z: 20, radius: 14, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
     blk("blk_actions", "actions", "Кнопки действий", 938, 228, 400, 46, { z: 22, radius: 14, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
 
     blk("blk_stat_1", "stat", "Закладки", 24, 300, 318, 86, { z: 12, meta: { icon: "bookmark", val: "0", label: "ЗАКЛАДКИ" } }),
@@ -62,9 +64,19 @@ export const MOBILE_CANVAS_WIDTH = 376;
 export function getDefaultMobileBlocks(): Block[] {
   return [
     blk("blk_avatar", "avatar", "Аватарка", 136, 18, 104, 104, { z: 25, radius: 500, overflowHidden: false, bg: { ...defaultBg(), mode: "color", alpha: 0 } }),
-    blk("blk_header", "header", "Шапка профиля", 12, 128, 352, 108, {
-      z: 20, radius: 24, overflowHidden: false, font: "Unbounded",
+    blk("blk_header_name", "headerName", "Имя профиля", 12, 126, 352, 44, {
+      z: 20, radius: 18, overflowHidden: false, font: "Unbounded",
       bg: { ...defaultBg(), mode: "color", color: "#12101c", alpha: 78 },
+      meta: { align: "center" },
+    }),
+    blk("blk_header_handle", "headerHandle", "Ник (@username)", 106, 174, 164, 30, {
+      z: 20, radius: 18, overflowHidden: false, font: "Unbounded",
+      bg: { ...defaultBg(), mode: "color", alpha: 0 },
+      meta: { align: "center" },
+    }),
+    blk("blk_header_level", "headerLevel", "Уровень в шапке", 24, 208, 328, 30, {
+      z: 20, radius: 18, overflowHidden: false, font: "Unbounded",
+      bg: { ...defaultBg(), mode: "color", alpha: 0 },
       meta: { align: "center" },
     }),
     blk("blk_actions", "actions", "Кнопки действий", 12, 244, 352, 86, {
@@ -142,15 +154,86 @@ export const emptyData = (): StudioData => ({
   profile: null,
 });
 
+const HEADER_SPLIT_TYPES = new Set(["headerName", "headerHandle", "headerLevel"]);
+
+function splitLegacyHeaderBlocks(blocks: Block[], trash: Block[]): Block[] {
+  const hasSplit =
+    blocks.some((b) => HEADER_SPLIT_TYPES.has(b.type)) ||
+    trash.some((b) => HEADER_SPLIT_TYPES.has(b.type));
+  if (hasSplit) return blocks;
+
+  return blocks.flatMap((b) => {
+    if (b.type !== "header") return [b];
+    const centered = b.meta?.align === "center";
+    const nameH = Math.max(44, Math.round(b.h * 0.44));
+    const handleW = Math.min(b.w, 220);
+    const levelW = Math.min(b.w, 360);
+    const transparentBg: BlockBg = { ...defaultBg(), mode: "color", alpha: 0 };
+    const shared = {
+      z: b.z,
+      rotation: b.rotation,
+      opacity: b.opacity,
+      locked: b.locked,
+      pinned: b.pinned,
+      overflowHidden: false,
+      font: b.font,
+      meta: b.meta ? { ...b.meta } : undefined,
+    };
+
+    return [
+      {
+        ...shared,
+        id: "blk_header_name",
+        type: "headerName",
+        title: "Имя профиля",
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: nameH,
+        radius: Math.min(b.radius || 14, 18),
+        hidden: b.hidden,
+        bg: b.bg ? { ...b.bg } : transparentBg,
+      },
+      {
+        ...shared,
+        id: "blk_header_handle",
+        type: "headerHandle",
+        title: "Ник (@username)",
+        x: centered ? b.x + Math.round((b.w - handleW) / 2) : b.x,
+        y: b.y + nameH + 4,
+        w: handleW,
+        h: 34,
+        radius: 14,
+        hidden: b.hidden,
+        bg: transparentBg,
+      },
+      {
+        ...shared,
+        id: "blk_header_level",
+        type: "headerLevel",
+        title: "Уровень в шапке",
+        x: centered ? b.x + Math.round((b.w - levelW) / 2) : b.x,
+        y: b.y + nameH + 42,
+        w: levelW,
+        h: 34,
+        radius: 14,
+        hidden: b.hidden,
+        bg: transparentBg,
+      },
+    ];
+  });
+}
+
 export function normalizeVariant(input: any, fallback: StudioVariantConfig): StudioVariantConfig {
   if (!input || !Array.isArray(input.blocks) || !input.blocks.length) return fallback;
+  const trash = Array.isArray(input.trash) ? input.trash : [];
   return {
     globalFont: input.globalFont || fallback.globalFont,
     pageBg: { ...fallback.pageBg, ...(input.pageBg || {}) },
-    blocks: [...input.blocks],
+    blocks: splitLegacyHeaderBlocks([...input.blocks], trash),
     parts: input.parts || {},
     texts: input.texts || {},
-    trash: Array.isArray(input.trash) ? input.trash : [],
+    trash,
   };
 }
 
@@ -158,12 +241,13 @@ export function normalizeData(input: any): StudioData {
   const base = emptyData();
   if (!input || !Array.isArray(input.blocks) || !input.blocks.length) return base;
   // Сохранённые блоки — единственный источник правды: удалённые остаются удалёнными
-  const blocks = [...input.blocks];
+  const trash = Array.isArray(input.trash) ? input.trash : [];
+  const blocks = splitLegacyHeaderBlocks([...input.blocks], trash);
   const mobileBase = emptyMobileConfig();
   const mobile = input.mobile
     ? normalizeVariant(input.mobile, mobileBase)
     : Array.isArray(input.mobileBlocks) && input.mobileBlocks.length
-    ? { ...mobileBase, blocks: [...input.mobileBlocks] }
+    ? { ...mobileBase, blocks: splitLegacyHeaderBlocks([...input.mobileBlocks], []) }
     : mobileBase;
 
   return {
@@ -174,7 +258,7 @@ export function normalizeData(input: any): StudioData {
     mobile,
     parts: input.parts || {},
     texts: input.texts || {},
-    trash: Array.isArray(input.trash) ? input.trash : [],
+    trash,
     profile: input.profile || null,
   };
 }
