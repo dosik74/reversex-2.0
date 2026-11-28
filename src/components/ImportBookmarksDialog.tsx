@@ -23,11 +23,29 @@ const TYPE_LABEL: Record<string, string> = {
   game: 'Игры',
 };
 
-export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void }) {
+const formatScore = (score: number) => Number(score).toFixed(1).replace(/\.0$/, '');
+
+interface ImportBookmarksDialogProps {
+  defaultSource?: ImportSource;
+  buttonLabel?: string;
+  buttonClassName?: string;
+  ratedOnlyDefault?: boolean;
+  onDone?: () => void;
+}
+
+export default function ImportBookmarksDialog({
+  defaultSource = 'auto',
+  buttonLabel = 'Импорт',
+  buttonClassName,
+  ratedOnlyDefault = false,
+  onDone,
+}: ImportBookmarksDialogProps) {
   const { userId, refresh } = useBookmarks();
   const [open, setOpen] = useState(false);
-  const [source, setSource] = useState<ImportSource>('auto');
+  const [source, setSource] = useState<ImportSource>(defaultSource);
   const [statusOverride, setStatusOverride] = useState<'' | ContentStatus>('');
+  const [updateExistingRatings, setUpdateExistingRatings] = useState(true);
+  const [ratedOnly, setRatedOnly] = useState(ratedOnlyDefault);
   const [fileName, setFileName] = useState('');
   const [parsing, setParsing] = useState(false);
   const [matching, setMatching] = useState(false);
@@ -37,21 +55,33 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
   const inputRef = useRef<HTMLInputElement>(null);
   const runIdRef = useRef(0);
 
+  const activeItems = useMemo(() => {
+    if (!result) return [];
+    return ratedOnly
+      ? result.items.filter((i) => typeof i.userRating === 'number' && i.userRating > 0)
+      : result.items;
+  }, [result, ratedOnly]);
+
   const byType = useMemo(() => {
     const m: Record<string, number> = {};
-    result?.items.forEach((i) => {
+    activeItems.forEach((i) => {
       m[i.contentType] = (m[i.contentType] || 0) + 1;
     });
     return m;
-  }, [result]);
+  }, [activeItems]);
 
-  const matchedCount = useMemo(
-    () => result?.items.filter((i) => i.enriched).length ?? 0,
+  const ratedCount = useMemo(
+    () => result?.items.filter((i) => typeof i.userRating === 'number' && i.userRating > 0).length ?? 0,
     [result]
   );
+
+  const matchedCount = useMemo(
+    () => activeItems.filter((i) => i.enriched).length,
+    [activeItems]
+  );
   const failedCount = useMemo(
-    () => result?.items.filter((i) => i.matchFailed && !i.enriched).length ?? 0,
-    [result]
+    () => activeItems.filter((i) => i.matchFailed && !i.enriched).length,
+    [activeItems]
   );
 
   const reset = () => {
@@ -61,6 +91,12 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
     setMatching(false);
     setProgress({ done: 0, total: 0 });
     if (inputRef.current) inputRef.current.value = '';
+  };
+
+  const openModal = () => {
+    setSource(defaultSource);
+    setRatedOnly(ratedOnlyDefault);
+    setOpen(true);
   };
 
   const handleFile = async (file: File | undefined) => {
@@ -77,18 +113,24 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
         return;
       }
       // Этап 2: ищем тайтлы в каталоге (TMDB), чтобы подтянуть постеры и страницы.
-      const matchable = parsed.items.some((i) => i.contentType === 'movie' || i.contentType === 'series');
-      if (matchable) {
+      const itemsToMatch = ratedOnly
+        ? parsed.items.filter((i) => typeof i.userRating === 'number' && i.userRating > 0)
+        : parsed.items;
+      const matchable = itemsToMatch.some((i) => i.contentType === 'movie' || i.contentType === 'series');
+      if (matchable && itemsToMatch.length > 0) {
         setMatching(true);
-        setProgress({ done: 0, total: parsed.items.length });
+        setProgress({ done: 0, total: itemsToMatch.length });
         try {
-          const enriched = await enrichItems(parsed.items, (done, total) =>
+          const enriched = await enrichItems(itemsToMatch, (done, total) =>
             setProgress({ done, total })
           );
           if (runIdRef.current !== runId) return;
+          const byRef = new Map<typeof parsed.items[number], typeof enriched[number]>();
+          itemsToMatch.forEach((orig, idx) => byRef.set(orig, enriched[idx]));
+          const mergedAll = parsed.items.map((it) => byRef.get(it) || it);
           const hits = enriched.filter((i) => i.enriched).length;
           const failed = enriched.filter((i) => i.matchFailed && !i.enriched).length;
-          setResult({ ...parsed, items: enriched });
+          setResult({ ...parsed, items: mergedAll });
           if (hits > 0) toast.success(`Найдено в каталоге: ${hits} из ${enriched.length} — будут постеры и страницы`);
           else toast.warning('Совпадений в каталоге не нашли — импортируется без постеров');
           if (failed > 0) toast.warning(`Не проверено из-за сети: ${failed}. Они добавятся без постера, повторный импорт их привяжет.`);
@@ -96,16 +138,16 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
           if (runIdRef.current === runId) setMatching(false);
         }
       }
-    } catch (e) {
+    } catch (e: unknown) {
       console.error(e);
-      toast.error('Не удалось прочитать файл');
+      const message = e instanceof Error ? e.message : 'Не удалось прочитать файл';
+      toast.error(message);
     } finally {
       if (runIdRef.current === runId) setParsing(false);
     }
   };
 
   const skipMatching = () => {
-    // Отменяем применение результатов поиска — импортируем как есть.
     runIdRef.current++;
     setMatching(false);
   };
@@ -115,12 +157,15 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
       toast.error('Требуется вход');
       return;
     }
-    if (!result || result.items.length === 0) return;
+    if (!result || activeItems.length === 0) return;
+    if (matching) skipMatching();
     setImporting(true);
     try {
       const summary = await importParsedItems(userId, result.items, {
         source: IMPORT_SOURCE_LABEL[result.detectedSource],
         statusOverride: statusOverride || null,
+        updateExistingRatings,
+        ratedOnly,
         onProgress: (done, total) => setProgress({ done, total }),
       });
       await refresh();
@@ -129,12 +174,16 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
       if (byType.series) parts.push(`сериалы: ${byType.series}`);
       if (byType.anime) parts.push(`аниме: ${byType.anime}`);
       if (byType.game) parts.push(`игры: ${byType.game}`);
-      const where = parts.length ? ` (${parts.join(', ')}) — смотри вкладки типов` : '';
+      const where = parts.length ? ` (${parts.join(', ')})` : '';
       if (summary.failed > 0 && summary.created === 0 && summary.updated === 0) {
         toast.error(`Не импортировано: ошибок ${summary.failed}. Проверь подключение и попробуй ещё раз.`);
       } else {
-        const upd = summary.updated ? `, привязано к каталогу: ${summary.updated}` : '';
-        toast.success(`Импортировано: ${summary.created}${upd}${where}${summary.skipped ? `, дублей пропущено: ${summary.skipped}` : ''}${summary.failed ? `, ошибок: ${summary.failed}` : ''}`);
+        const ratUpd = summary.ratingsUpdated ? `, обновлено оценок: ${summary.ratingsUpdated}` : '';
+        const catUpd = summary.updated - summary.ratingsUpdated;
+        const upd = catUpd > 0 ? `, привязано к каталогу: ${catUpd}` : '';
+        toast.success(
+          `Импортировано: ${summary.created}${ratUpd}${upd}${where}${summary.skipped ? `, дублей пропущено: ${summary.skipped}` : ''}${summary.failed ? `, ошибок: ${summary.failed}` : ''}`
+        );
       }
       onDone?.();
       setOpen(false);
@@ -150,23 +199,29 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
   return (
     <>
       <button
-        onClick={() => setOpen(true)}
-        className="h-[46px] px-4 rounded-xl bg-gradient-to-b from-amber-200 to-amber-400 text-black text-sm font-semibold shadow-lg shadow-amber-500/25 hover:brightness-105 transition-all flex items-center gap-2 whitespace-nowrap"
+        type="button"
+        onClick={openModal}
+        className={
+          buttonClassName ||
+          'h-[46px] px-4 rounded-xl bg-gradient-to-b from-amber-200 to-amber-400 text-black text-sm font-semibold shadow-lg shadow-amber-500/25 hover:brightness-105 transition-all flex items-center gap-2 whitespace-nowrap'
+        }
       >
         <Download className="w-4 h-4" />
-        Импорт
+        {buttonLabel}
       </button>
 
       {open && (
         <div className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setOpen(false)}>
           <div
-            className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto text-left"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold text-white">Импорт закладок</h3>
-                <p className="text-xs text-zinc-500 mt-0.5">CSV / JSON / XML из Letterboxd, IMDb, Anixart, AniList, MAL, Shikimori, Кинопоиска, Steam</p>
+                <h3 className="text-lg font-bold text-white">
+                  {source === 'letterboxd' ? 'Импорт из Letterboxd' : 'Импорт закладок и оценок'}
+                </h3>
+                <p className="text-xs text-zinc-500 mt-0.5">ZIP-архив Letterboxd или CSV / JSON / XML (IMDb, Кинопоиск, Anixart, MAL, Steam)</p>
               </div>
               <button onClick={() => { setOpen(false); reset(); }} className="p-1.5 rounded-lg hover:bg-zinc-800 transition-colors">
                 <X className="w-4 h-4 text-zinc-400" />
@@ -179,6 +234,7 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
               {SOURCES.map((s) => (
                 <button
                   key={s}
+                  type="button"
                   onClick={() => { setSource(s); setResult(null); setFileName(''); if (inputRef.current) inputRef.current.value = ''; }}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                     source === s ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.1]'
@@ -188,7 +244,7 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                 </button>
               ))}
             </div>
-            <p className="text-xs text-zinc-500 mb-4">{IMPORT_SOURCE_HINT[source]}</p>
+            <p className="text-xs text-zinc-400 mb-4">{IMPORT_SOURCE_HINT[source]}</p>
 
             {/* Drop zone */}
             <div
@@ -203,13 +259,13 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
               ) : (
                 <>
                   <p className="text-sm text-zinc-300 font-medium">Выберите файл экспорта</p>
-                  <p className="text-xs text-zinc-600 mt-1">.csv, .json (AniList), .xml (MyAnimeList)</p>
+                  <p className="text-xs text-zinc-500 mt-1">.zip (архив Letterboxd), .csv, .json, .xml</p>
                 </>
               )}
               <input
                 ref={inputRef}
                 type="file"
-                accept=".csv,.json,.xml,.txt"
+                accept=".zip,.csv,.json,.xml,.txt"
                 className="hidden"
                 onChange={(e) => handleFile(e.target.files?.[0])}
               />
@@ -226,7 +282,8 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                 <div className="flex items-center gap-2 text-xs text-zinc-400 mb-2">
                   <Check className="w-3.5 h-3.5 text-emerald-300" />
                   Распознано как <b className="text-white">{IMPORT_SOURCE_LABEL[result.detectedSource]}</b>
-                  — найдено тайтлов: <b className="text-white">{result.items.length}</b>
+                  — найдено: <b className="text-white">{activeItems.length}</b>
+                  {ratedCount > 0 && <span className="text-amber-300">· с оценкой: {ratedCount}</span>}
                 </div>
                 <div className="flex flex-wrap gap-1.5 mb-3">
                   {Object.entries(byType).map(([t, n]) => (
@@ -239,12 +296,34 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                   <p key={i} className="text-[11px] text-orange-300/90 mb-1">⚠ {w}</p>
                 ))}
 
+                {/* Опции импорта */}
+                <div className="mt-2 mb-3 space-y-1.5 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+                  <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={updateExistingRatings}
+                      onChange={(e) => setUpdateExistingRatings(e.target.checked)}
+                      className="rounded accent-amber-400"
+                    />
+                    <span>Обновлять оценки у уже добавленных фильмов (4.5 → 9, 5 → 10)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ratedOnly}
+                      onChange={(e) => setRatedOnly(e.target.checked)}
+                      className="rounded accent-amber-400"
+                    />
+                    <span>Импортировать только оценённые фильмы</span>
+                  </label>
+                </div>
+
                 {/* Matching progress */}
                 {matching && (
                   <div className="mt-2 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
                     <p className="text-xs text-zinc-300 flex items-center gap-2">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
-                      Ищем в каталоге... <span className="tabular-nums text-zinc-500">{progress.done} / {progress.total}</span>
+                      Подтягиваем постеры и страницы... <span className="tabular-nums text-zinc-500">{progress.done} / {progress.total}</span>
                     </p>
                     <div className="h-1.5 mt-2 rounded-full bg-zinc-800 overflow-hidden">
                       <div
@@ -252,26 +331,26 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                         style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }}
                       />
                     </div>
-                    <button onClick={skipMatching} className="mt-2 text-[11px] text-zinc-500 hover:text-zinc-200 underline">
-                      Пропустить поиск (импортировать без постеров)
+                    <button type="button" onClick={skipMatching} className="mt-2 text-[11px] text-zinc-400 hover:text-zinc-200 underline">
+                      Пропустить поиск (импортировать сразу)
                     </button>
                   </div>
                 )}
                 {!matching && matchedCount > 0 && (
                   <p className="mt-2 text-[11px] text-emerald-300/90 flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5" />
-                    Совпало с каталогом: {matchedCount} из {result.items.length} — у них будут постеры, описания и страницы. Остальные добавятся без постера.
+                    Совпало с каталогом: {matchedCount} из {activeItems.length} — будут постеры, описания и страницы.
                   </p>
                 )}
                 {!matching && failedCount > 0 && (
                   <p className="mt-2 text-[11px] text-orange-300/90">
-                    ⚠ Не проверено из-за сети: {failedCount}. Добавятся без постера — повторный импорт того же файла их привяжет.
+                    ⚠ Не проверено из-за сети: {failedCount}. Добавятся без постера — повторный импорт их привяжет.
                   </p>
                 )}
 
                 {/* Preview */}
                 <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-white/[0.07] divide-y divide-white/[0.05]">
-                  {result.items.slice(0, 20).map((it, i) => (
+                  {activeItems.slice(0, 20).map((it, i) => (
                     <div key={i} className="px-3 py-2 flex items-center gap-2 text-xs">
                       {it.enriched?.posterUrl ? (
                         <img src={it.enriched.posterUrl} alt="" className="w-7 h-10 rounded object-cover shrink-0" loading="lazy" />
@@ -283,18 +362,19 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                       <span className="text-white truncate flex-1">{it.enriched?.title || it.title}{it.year ? ` (${it.year})` : ''}</span>
                       <span className="text-zinc-500 shrink-0">{TYPE_LABEL[it.contentType]}</span>
                       <span className="text-zinc-500 shrink-0">→ {CONTENT_STATUS_CONFIG[statusOverride || it.status].label}</span>
-                      {it.userRating ? <span className="text-amber-300 shrink-0 tabular-nums">★{it.userRating.toFixed(1)}</span> : null}
+                      {it.userRating ? <span className="text-amber-300 shrink-0 tabular-nums font-bold">★{formatScore(it.userRating)}/10</span> : null}
                     </div>
                   ))}
                 </div>
-                {result.items.length > 20 && (
-                  <p className="text-[11px] text-zinc-600 mt-1">...и ещё {result.items.length - 20}</p>
+                {activeItems.length > 20 && (
+                  <p className="text-[11px] text-zinc-600 mt-1">...и ещё {activeItems.length - 20}</p>
                 )}
 
                 {/* Status override */}
                 <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-zinc-500 mt-4 mb-1.5">Статус для всех (необязательно)</p>
                 <div className="flex flex-wrap gap-1.5">
                   <button
+                    type="button"
                     onClick={() => setStatusOverride('')}
                     className={`px-3 py-1.5 rounded-full text-xs font-semibold ${!statusOverride ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.1]'}`}
                   >
@@ -303,6 +383,7 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                   {(Object.keys(CONTENT_STATUS_CONFIG) as ContentStatus[]).map((s) => (
                     <button
                       key={s}
+                      type="button"
                       onClick={() => setStatusOverride(s)}
                       className={`px-3 py-1.5 rounded-full text-xs font-semibold ${statusOverride === s ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.1]'}`}
                     >
@@ -325,6 +406,7 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
 
                 <div className="flex gap-2 mt-4">
                   <button
+                    type="button"
                     onClick={() => { reset(); }}
                     disabled={importing}
                     className="flex-1 px-4 py-2.5 rounded-xl bg-zinc-800 text-white text-sm font-medium hover:bg-zinc-700 transition-colors disabled:opacity-50"
@@ -332,15 +414,16 @@ export default function ImportBookmarksDialog({ onDone }: { onDone?: () => void 
                     Другой файл
                   </button>
                   <button
+                    type="button"
                     onClick={handleImport}
-                    disabled={importing || matching || result.items.length === 0}
+                    disabled={importing || activeItems.length === 0}
                     className="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-b from-amber-200 to-amber-400 text-black text-sm font-semibold shadow-lg shadow-amber-500/25 hover:brightness-105 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {importing && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Импортировать ({result.items.length})
+                    {matching ? `Импортировать сейчас (${activeItems.length})` : `Импортировать (${activeItems.length})`}
                   </button>
                 </div>
-                <p className="text-[11px] text-zinc-600 mt-2">Дубли пропускаются, ваши оценки и статусы не перезаписываются. Повторный импорт привяжет старые записи без постеров к каталогу.</p>
+                <p className="text-[11px] text-zinc-600 mt-2">Оценки Letterboxd переводятся из 5-балльной шкалы в 10-балльную (4.5 → 9, 5 → 10). Дубли не создаются.</p>
               </div>
             )}
           </div>

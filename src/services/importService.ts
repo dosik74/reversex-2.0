@@ -30,6 +30,7 @@
 import supabase from '@/lib/supabase';
 import type { ContentStatus, ContentType } from '@/types/anime';
 import type { Enrichment } from '@/services/enrichService';
+import { isZipFile, readZipTextEntries } from '@/utils/zipReader';
 
 export type ImportSource =
   | 'auto'
@@ -89,8 +90,8 @@ export const IMPORT_SOURCE_LABEL: Record<ImportSource, string> = {
 };
 
 export const IMPORT_SOURCE_HINT: Record<ImportSource, string> = {
-  auto: 'Сам определим формат по заголовкам файла.',
-  letterboxd: 'Letterboxd → Settings → Import/Export → diary.csv, ratings.csv или watchlist.csv.',
+  auto: 'Загрузите .zip архив Letterboxd или CSV/JSON/XML — формат определится автоматически.',
+  letterboxd: 'Letterboxd → Settings → Data → Export Your Data: загрузите весь .zip архив или ratings.csv / watched.csv / watchlist.csv. Оценки 0.5–5 переводятся в 1–10 (4.5 → 9, 5 → 10).',
   imdb: 'IMDb → Your Ratings / Watchlist → Export (ratings.csv, watchlist.csv).',
   anime: 'Anixart (Bookmarks CSV), AniList (Export JSON), MyAnimeList (Export XML), Shikimori CSV. Сериалы попадут во вкладку «Сериалы», полнометражки — в «Фильмы».',
   kinopoisk: 'CSV из расширений-экспортёров Кинопоиска (Название, Год, Тип, Оценка, Статус).',
@@ -271,24 +272,32 @@ export function classifyAnimeContentType(
   return 'series';
 }
 
-function parseLetterboxd(headers: string[], rows: Record<string, string>[]): ParsedImportItem[] {
-  const hasRatingCol = headers.some((h) => normHeader(h) === 'rating');
-  const isWatchlist = headers.some((h) => normHeader(h) === 'date added');
+function parseLetterboxd(
+  headers: string[],
+  rows: Record<string, string>[],
+  fileNameHint?: string
+): ParsedImportItem[] {
+  const isWatchlist =
+    headers.some((h) => normHeader(h) === 'date added') ||
+    /(^|\/)watchlist\.csv$/i.test(fileNameHint || '');
   return rows
     .map((r) => {
       const title = getCol(r, ['Name', 'Title', 'Film']);
       if (!title) return null;
       const year = getCol(r, ['Year']);
       const lbRating = parseNum(getCol(r, ['Rating']));
+      const review = getCol(r, ['Review']);
       const item: ParsedImportItem = {
         title,
-        year: year || undefined,
+        year: year ? year.slice(0, 4) : undefined,
         contentType: 'movie', // Letterboxd — только фильмы
         status: isWatchlist ? 'planned' : 'watched',
+        notes: review || undefined,
         sourceUrl: getCol(r, ['Letterboxd URI', 'Letterboxd URL', 'URL']) || undefined,
-        rawStatus: isWatchlist ? 'watchlist' : 'diary',
+        rawStatus: isWatchlist ? 'watchlist' : 'watched',
       };
-      if (lbRating != null) item.userRating = clampRating(lbRating * 2); // 0.5–5 → 0–10
+      // Шкала Letterboxd 0.5–5 → шкала сайта 1–10 (4.5 → 9, 5 → 10)
+      if (lbRating != null && lbRating > 0) item.userRating = clampRating(lbRating * 2);
       return item;
     })
     .filter((x): x is ParsedImportItem => !!x);
@@ -590,8 +599,11 @@ export function detectSource(
   return 'generic';
 }
 
-export async function parseImportFile(file: File, source: ImportSource): Promise<ParseResult> {
-  const text = await file.text();
+function parseTextContent(
+  text: string,
+  source: ImportSource,
+  fileNameHint?: string
+): ParseResult {
   const trimmed = text.trimStart();
   const warnings: string[] = [];
 
@@ -615,7 +627,7 @@ export async function parseImportFile(file: File, source: ImportSource): Promise
   let items: ParsedImportItem[] = [];
   switch (detected) {
     case 'letterboxd':
-      items = parseLetterboxd(headers, rows);
+      items = parseLetterboxd(headers, rows, fileNameHint);
       break;
     case 'imdb':
       items = parseImdb(headers, rows);
@@ -639,6 +651,71 @@ export async function parseImportFile(file: File, source: ImportSource): Promise
   return { items, detectedSource: detected, warnings, fileKind: 'csv' };
 }
 
+function mergeLetterboxdEntries(entries: Record<string, string>[]): ParseResult {
+  const priorityFiles = ['ratings.csv', 'reviews.csv', 'diary.csv', 'watched.csv', 'watchlist.csv'];
+  const findEntry = (target: string) =>
+    Object.entries(entries).find(([name]) => name.toLowerCase() === target)?.[1];
+
+  const byKey = new Map<string, ParsedImportItem>();
+  const keyOf = (it: ParsedImportItem) =>
+    it.sourceUrl?.trim().toLowerCase() || `${normTitle(it.title)}|${it.year || ''}`;
+
+  for (const fileName of priorityFiles) {
+    const csvText = findEntry(fileName);
+    if (!csvText) continue;
+    const { headers, rows } = parseCsv(csvText);
+    if (headers.length === 0 || rows.length === 0) continue;
+    const parsed = parseLetterboxd(headers, rows, fileName);
+    for (const it of parsed) {
+      const k = keyOf(it);
+      const existing = byKey.get(k);
+      if (!existing) {
+        byKey.set(k, it);
+      } else {
+        // Объединяем: просмотренное/оценка приоритетнее watchlist, сохраняем максимум оценки и отзыв
+        const mergedStatus: ContentStatus =
+          existing.status === 'watched' || it.status === 'watched' ? 'watched' : existing.status;
+        byKey.set(k, {
+          ...existing,
+          status: mergedStatus,
+          userRating: it.userRating && (!existing.userRating || it.userRating > existing.userRating)
+            ? it.userRating
+            : existing.userRating,
+          notes: existing.notes || it.notes,
+        });
+      }
+    }
+  }
+
+  return {
+    items: [...byKey.values()],
+    detectedSource: 'letterboxd',
+    warnings: byKey.size === 0 ? ['В архиве Letterboxd не найдено фильмов в ratings.csv / watched.csv / watchlist.csv.'] : [],
+    fileKind: 'csv',
+  };
+}
+
+export async function parseImportFile(file: File, source: ImportSource): Promise<ParseResult> {
+  if (await isZipFile(file)) {
+    const entries = await readZipTextEntries(file);
+    const entryNames = Object.keys(entries).map((n) => n.toLowerCase());
+    const hasLetterboxdCore = ['ratings.csv', 'watched.csv', 'watchlist.csv', 'diary.csv', 'reviews.csv']
+      .some((f) => entryNames.includes(f));
+    if (source === 'letterboxd' || hasLetterboxdCore) {
+      return mergeLetterboxdEntries(entries);
+    }
+    // Если это архив с одним CSV/JSON/XML другого сервиса — разбираем первый непустой файл
+    const first = Object.entries(entries).find(([n]) => !/^(deleted|orphaned|likes)\//i.test(n));
+    if (first) {
+      return parseTextContent(first[1], source, first[0]);
+    }
+    return { items: [], detectedSource: 'generic', warnings: ['В ZIP-архиве нет поддерживаемых файлов'], fileKind: 'csv' };
+  }
+
+  const text = await file.text();
+  return parseTextContent(text, source, file.name);
+}
+
 // ─────────────────────────── import into DB ───────────────────────────
 
 export const normTitle = (t: string) =>
@@ -652,6 +729,8 @@ export interface ImportSummary {
   created: number;
   /** Старые «пустышки» (imp-*), привязанные к каталогу при повторном импорте */
   updated: number;
+  /** Существующие закладки, которым обновили/добавили оценку */
+  ratingsUpdated: number;
   skipped: number;
   failed: number;
 }
@@ -662,6 +741,8 @@ interface ExistingRow {
   content_id: string;
   title: string;
   release_year: string | null;
+  user_rating?: number | null;
+  status?: string | null;
 }
 
 const IMPORT_STATUS_PRIO: Record<string, number> = {
@@ -732,16 +813,23 @@ export async function importParsedItems(
   opts?: {
     source?: string;
     statusOverride?: ContentStatus | null;
+    updateExistingRatings?: boolean;
+    ratedOnly?: boolean;
     onProgress?: (done: number, total: number) => void;
   }
 ): Promise<ImportSummary> {
-  // Загружаем существующие закладки для дедупликации (не затираем своё).
+  const sourceItems = opts?.ratedOnly
+    ? items.filter((it) => typeof it.userRating === 'number' && it.userRating > 0)
+    : items;
+
+  // Загружаем существующие закладки для дедупликации и обновления оценок.
   const { data: existing } = await supabase
     .from('content_bookmarks')
-    .select('id,content_type,content_id,title,release_year')
+    .select('id,content_type,content_id,title,release_year,user_rating,status')
     .eq('user_id', userId);
   const rows: ExistingRow[] = existing || [];
-  const byId = new Set(rows.map((e) => `${e.content_type}|${e.content_id}`));
+  const byIdMap = new Map<string, ExistingRow>(rows.map((e) => [`${e.content_type}|${e.content_id}`, e]));
+  const byId = new Set(byIdMap.keys());
   const titleKey = (type: string, title: string, year?: string) =>
     `${type}|${normTitle(title)}|${year || ''}`;
   const byTitle = new Map<string, ExistingRow[]>();
@@ -757,6 +845,7 @@ export async function importParsedItems(
 
   let created = 0;
   let updated = 0;
+  let ratingsUpdated = 0;
   let skipped = 0;
   let failed = 0;
 
@@ -795,11 +884,25 @@ export async function importParsedItems(
 
   // Вставляем пачками по 50 через upsert (идемпотентно при повторном импорте).
   const BATCH = 50;
-  const toUpdate: { id: string; fields: Record<string, any> }[] = [];
+  const toUpdate: { id: string; fields: Record<string, any>; isRatingUpdate?: boolean }[] = [];
   const toDelete: string[] = [];
   // Сначала привязанные к каталогу — они главные, «пустышки»-дубли после них пропускаются.
   // Сезоны одного шоу уже слиты в одну запись (mergeImportGroups).
-  const { items: mergedItems, seasonsByKey } = mergeImportGroups(items);
+  const { items: mergedItems, seasonsByKey } = mergeImportGroups(sourceItems);
+  const maybeQueueRatingUpdate = (existingRow: ExistingRow | undefined, it: ParsedImportItem, targetStatus: ContentStatus) => {
+    if (!existingRow || !it.userRating || it.userRating <= 0) return false;
+    const prevRating = Number(existingRow.user_rating || 0);
+    const shouldUpdate =
+      prevRating <= 0 || (opts?.updateExistingRatings === true && prevRating !== it.userRating);
+    if (!shouldUpdate) return false;
+    const fields: Record<string, any> = { user_rating: it.userRating };
+    if (existingRow.status === 'planned' && targetStatus === 'watched') {
+      fields.status = 'watched';
+    }
+    toUpdate.push({ id: existingRow.id, fields, isRatingUpdate: true });
+    existingRow.user_rating = it.userRating;
+    return true;
+  };
   const findHollows = (type: string, titles: string[]): ExistingRow[] => {
     const found: ExistingRow[] = [];
     for (const t of titles) {
@@ -829,21 +932,26 @@ export async function importParsedItems(
         const seasonTitles = seasonsByKey.get(idKey) || [baseTitle];
         const hollows = findHollows(type, seasonTitles);
         if (byId.has(idKey)) {
-          // Уже привязано — чистим оставшиеся пустышки сезонов, ничего не создаём.
+          // Уже привязано — чистим оставшиеся пустышки сезонов и при необходимости обновляем оценку
           for (const h of hollows) {
             if (!toDelete.includes(h.id)) toDelete.push(h.id);
           }
-          skipped++;
+          if (!maybeQueueRatingUpdate(byIdMap.get(idKey), it, status)) {
+            skipped++;
+          }
           continue;
         }
         // Старая «пустышка» с тем же названием (прошлый импорт без мэтчинга)?
-        // Привязываем её к каталогу вместо создания дубля. Статус/оценку юзера не трогаем.
-        // Остальные пустышки группы (другие сезоны) удаляем — их данные уже слиты в survivor.
+        // Привязываем её к каталогу вместо создания дубля. Если оценки не было — подтягиваем новую.
         if (hollows.length > 0) {
           const [first, ...rest] = hollows;
           const full = buildRow(it, status, it.enriched.contentId, title);
           const { user_id: _u, content_type: _t, user_rating: _r, status: _s, is_favorite: _f, ...catalogFields } = full;
-          toUpdate.push({ id: first.id, fields: catalogFields });
+          const prevRating = Number(first.user_rating || 0);
+          if (it.userRating && it.userRating > 0 && (prevRating <= 0 || opts?.updateExistingRatings)) {
+            catalogFields.user_rating = it.userRating;
+          }
+          toUpdate.push({ id: first.id, fields: catalogFields, isRatingUpdate: catalogFields.user_rating != null });
           for (const h of rest) {
             if (!toDelete.includes(h.id)) toDelete.push(h.id);
           }
@@ -852,7 +960,9 @@ export async function importParsedItems(
         }
         const dups = byTitle.get(titleKey(type, baseTitle, year || '')) || [];
         if (dups.length > 0) {
-          skipped++; // у юзера уже есть этот тайтл под другим id — не трогаем
+          if (!maybeQueueRatingUpdate(dups[0], it, status)) {
+            skipped++; // у юзера уже есть этот тайтл под другим id — не трогаем
+          }
           continue;
         }
         toInsert.push(buildRow(it, status, it.enriched.contentId, title));
@@ -866,7 +976,9 @@ export async function importParsedItems(
       const keyNoYear = titleKey(it.contentType, baseTitle, '');
       const dups = byTitle.get(key) || byTitle.get(keyNoYear) || [];
       if (dups.length > 0) {
-        skipped++;
+        if (!maybeQueueRatingUpdate(dups[0], it, status)) {
+          skipped++;
+        }
         continue;
       }
       byTitle.set(key, [{ id: '', content_type: it.contentType, content_id: '', title: baseTitle, release_year: year || null }]);
@@ -884,21 +996,25 @@ export async function importParsedItems(
         created += toInsert.length;
       }
     }
-    opts?.onProgress?.(Math.min(i + BATCH, items.length), items.length);
+    opts?.onProgress?.(Math.min(i + BATCH, sourceItems.length), sourceItems.length);
   }
 
-  // Привязка старых пустышек — пачками по 20.
+  // Привязка старых пустышек и обновление оценок — пачками по 20.
   for (let i = 0; i < toUpdate.length; i += 20) {
     const chunk = toUpdate.slice(i, i + 20);
     const results = await Promise.all(
-      chunk.map(async ({ id, fields }) => {
+      chunk.map(async ({ id, fields, isRatingUpdate }) => {
         const { error } = await supabase.from('content_bookmarks').update(fields).eq('id', id);
-        return !error;
+        return { ok: !error, isRatingUpdate: Boolean(isRatingUpdate) };
       })
     );
-    results.forEach((ok) => {
-      if (ok) updated++;
-      else failed++;
+    results.forEach(({ ok, isRatingUpdate }) => {
+      if (ok) {
+        updated++;
+        if (isRatingUpdate) ratingsUpdated++;
+      } else {
+        failed++;
+      }
     });
   }
 
@@ -919,5 +1035,5 @@ export async function importParsedItems(
     });
   }
 
-  return { created, updated, skipped, failed };
+  return { created, updated, ratingsUpdated, skipped, failed };
 }

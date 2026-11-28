@@ -21,6 +21,7 @@ import supabase from '@/lib/supabase';
 import { loadUserRatedItems, RatedItem } from '@/services/ratedService';
 import PosterImage from '@/components/PosterImage';
 import ContentActionsButton from '@/components/ContentActionsButton';
+import ImportBookmarksDialog from '@/components/ImportBookmarksDialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -93,7 +94,7 @@ export default function Rated() {
   const queryUserId = searchParams.get('user') || targetUserId || null;
 
   const { user, profile: myProfile, loading: authLoading } = useAppContext();
-  const { bookmarks, loading: bookmarksLoading } = useBookmarks();
+  const { bookmarks, loading: bookmarksLoading, refresh: refreshBookmarks } = useBookmarks();
 
   const [resolvedTarget, setResolvedTarget] = useState<{
     id: string;
@@ -405,6 +406,17 @@ export default function Rated() {
                   <Share2 className="w-3.5 h-3.5" />
                   Поделиться оценками
                 </Button>
+              )}
+              {!isOtherUser && user && (
+                <ImportBookmarksDialog
+                  defaultSource="letterboxd"
+                  buttonLabel="Импорт из Letterboxd"
+                  ratedOnlyDefault
+                  buttonClassName="h-9 px-3.5 rounded-full bg-gradient-to-b from-amber-200 to-amber-400 text-black text-xs font-bold shadow-md shadow-amber-500/20 hover:brightness-105 transition-all inline-flex items-center gap-1.5 whitespace-nowrap"
+                  onDone={() => {
+                    void refreshBookmarks();
+                  }}
+                />
               )}
             </div>
           )}

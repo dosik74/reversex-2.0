@@ -35,6 +35,7 @@ export interface Enrichment {
 export interface EnrichableItem {
   title: string;
   originalTitle?: string;
+  year?: string;
   contentType: 'movie' | 'series' | 'game' | 'anime';
   enriched?: Enrichment;
   /** true — сверить с каталогом не удалось из-за сети (не «нет совпадения», а «не проверено») */
@@ -47,12 +48,8 @@ const norm = (s: string | undefined): string =>
     .replace(/ё/g, 'е')
     .replace(/[^a-z0-9а-я]+/gi, '');
 
-// ── Троттлинг TMDB: не чаще 1 запроса в 400мс, ретраи с backoff ──
-// Причина: раньше 429-е и обрывы сети молча превращались в «нет совпадения»,
-// и один и тот же файл давал разный результат при каждом импорте.
-// Теперь сетевые ошибки КИДАЮТСЯ (а не глотаются): айтем помечается matchFailed,
-// повторный импорт его долечивает, а диалог честно показывает счётчик.
-const MIN_GAP_MS = 400;
+// ── Троттлинг TMDB: не чаще 1 запроса в 120мс, ретраи с backoff ──
+const MIN_GAP_MS = 120;
 let lastStart = 0;
 
 export class TmdbNetworkError extends Error {
@@ -108,12 +105,19 @@ interface TmdbCandidate {
 
 async function searchTmdb(
   query: string,
-  kind: 'movie' | 'series'
+  kind: 'movie' | 'series',
+  year?: string
 ): Promise<TmdbCandidate[]> {
+  const yearParam =
+    year && /^\d{4}$/.test(year)
+      ? kind === 'movie'
+        ? `&primary_release_year=${year}`
+        : `&first_air_date_year=${year}`
+      : '';
   const url =
     kind === 'movie'
-      ? `${TMDB_BASE_URL}/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=ru-RU&page=1`
-      : `${TMDB_BASE_URL}/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=ru-RU&page=1`;
+      ? `${TMDB_BASE_URL}/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=ru-RU&page=1${yearParam}`
+      : `${TMDB_BASE_URL}/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=ru-RU&page=1${yearParam}`;
   const res = await tmdbFetch(url); // кидает TmdbNetworkError — это fail, а не miss
   const data = await res.json();
   return kind === 'movie' ? data.results || [] : (data.results || []).map(normalizeTvItem);
@@ -139,15 +143,30 @@ async function genreMap(kind: 'movie' | 'series'): Promise<Map<number, string>> 
   return kind === 'movie' ? genreCache.movie : genreCache.tv;
 }
 
-/** Точное совпадение по любому из названий кандидата с любым из названий айтема. */
+/** Точное совпадение по любому из названий кандидата с любым из названий айтема (с учётом года). */
 function pickExact(
   candidates: TmdbCandidate[],
-  wanted: Set<string>
+  wanted: Set<string>,
+  year?: string
 ): TmdbCandidate | null {
   const exact = candidates.filter(
     (c) => wanted.has(norm(c.title)) || wanted.has(norm(c.original_title))
   );
   if (exact.length === 0) return null;
+  if (year && /^\d{4}$/.test(year)) {
+    const yNum = Number(year);
+    const sameYear = exact.filter((c) => (c.release_date || '').startsWith(year));
+    if (sameYear.length > 0) {
+      return sameYear.sort((a, b) => b.vote_count - a.vote_count || b.popularity - a.popularity)[0];
+    }
+    const nearYear = exact.filter((c) => {
+      const cy = Number((c.release_date || '').slice(0, 4));
+      return cy > 0 && Math.abs(cy - yNum) <= 1;
+    });
+    if (nearYear.length > 0) {
+      return nearYear.sort((a, b) => b.vote_count - a.vote_count || b.popularity - a.popularity)[0];
+    }
+  }
   // При нескольких точных совпадениях — самый известный (голоса, популярность).
   return exact.sort(
     (a, b) => b.vote_count - a.vote_count || b.popularity - a.popularity
@@ -343,10 +362,17 @@ export async function matchOne(
     const g = kind === 'movie' ? genreMaps.movie : genreMaps.tv;
     const allCandidates: TmdbCandidate[] = [];
     const queryTops: TmdbCandidate[] = [];
+    const itemYear = item.year?.slice(0, 4);
     for (const q of queries) {
       // searchTmdb кидает TmdbNetworkError — пробрасываем выше как fail (не miss)
-      const candidates = await searchTmdb(q, kind);
-      const hit = pickExact(candidates, wanted);
+      let candidates = await searchTmdb(q, kind, itemYear);
+      let hit = pickExact(candidates, wanted, itemYear);
+      if (!hit && itemYear) {
+        // Fallback без фильтра года (на случай смещения даты релиза на ±1 год в TMDB)
+        const wideCandidates = await searchTmdb(q, kind);
+        hit = pickExact(wideCandidates, wanted, itemYear);
+        candidates = [...candidates, ...wideCandidates];
+      }
       if (hit) return toEnrichment(hit, g);
       if (candidates[0] && (candidates[0].vote_count || 0) >= 5) queryTops.push(candidates[0]);
       allCandidates.push(...candidates);
@@ -428,8 +454,8 @@ export async function enrichItems<T extends EnrichableItem>(
       tick();
       return r;
     });
-  // Проход 1: всё параллельно (2 воркера + 400мс гейт ≈ в пределах лимита TMDB)
-  let results = await run(items, 2);
+  // Проход 1: параллельно по 4 воркера с гейтом 120мс
+  let results = await run(items, 4);
   // Проход 2 (добивка): только упавшие по сети — медленно и надёжно
   const failedIdx = results
     .map((r, i) => (r.matchFailed ? i : -1))

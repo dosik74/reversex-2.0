@@ -822,6 +822,11 @@ export default function BookmarksNew() {
                   <span>Мой профиль</span>
                 </Link>
               )}
+              <ImportBookmarksDialog
+                defaultSource="letterboxd"
+                buttonLabel="Letterboxd"
+                buttonClassName="h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black transition-all border border-white/15 flex items-center gap-2 whitespace-nowrap"
+              />
               <ImportBookmarksDialog />
             </div>
           </div>
