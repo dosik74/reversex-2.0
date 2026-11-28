@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import supabase from '@/lib/supabase';
+import GiphyPicker from './GiphyPicker';
 
 /* ═══ Типы ═══ */
 export interface ShowcaseBlock {
@@ -186,6 +187,7 @@ type TabKey = 'avatar' | 'background' | 'theme' | 'about' | 'showcase' | 'awards
 const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: ProfileSettingsEditorProps) => {
   const [tab, setTab] = useState<TabKey>('avatar');
   const [saving, setSaving] = useState(false);
+  const [showGiphyBg, setShowGiphyBg] = useState(false);
   const [slug, setSlug] = useState('');
 
   const [data, setData] = useState<ProfileCustomizationData>(initial);
@@ -386,10 +388,31 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
                     set('background_url', url);
                   }}
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowGiphyBg((v) => !v)}
+                >
+                  {showGiphyBg ? 'Скрыть GIPHY' : 'Выбрать GIF из GIPHY'}
+                </Button>
                 <span className="text-xs text-muted-foreground">
                   Видео (MP4, WebM, MOV) или фото/GIF до 50 МБ
                 </span>
               </div>
+              {showGiphyBg && (
+                <div className="rounded-xl border border-white/10 bg-zinc-950/80 p-3">
+                  <GiphyPicker
+                    allowStickers={false}
+                    maxHeightClass="max-h-52"
+                    onSelect={(item) => {
+                      set('background_type', 'image');
+                      set('background_url', item.fullUrl);
+                      setShowGiphyBg(false);
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             {data.background_url && (

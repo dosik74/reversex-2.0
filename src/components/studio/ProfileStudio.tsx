@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import supabase from "@/lib/supabase";
 import { loadUserRatedItems } from "@/services/ratedService";
+import GiphyPicker from "@/components/GiphyPicker";
 import { FONTS, MOBILE_CANVAS_WIDTH, defaultBg, defaultPageBg, defaultPart, emptyData, emptyMobileConfig, getDefaultBlocks, getDefaultMobileBlocks, normalizeData, normalizeVariant } from "./defaults";
 import type { Block, EditorMode, PartCfg, StudioData, StudioProfile, StudioVariantConfig, StudioWallComment } from "./types";
 import "./studio.css";
@@ -378,6 +379,9 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     ? Math.min(1.15, Math.max(0.75, viewportWidth / MOBILE_CANVAS_WIDTH))
     : 1;
   const [modal, setModal] = useState<"fonts" | "bg" | "json" | "reset" | "add" | null>(null);
+  const [showBgGiphy, setShowBgGiphy] = useState(false);
+  const [showBlockGiphy, setShowBlockGiphy] = useState(false);
+  const [showAddGiphy, setShowAddGiphy] = useState(false);
   const [jsonText, setJsonText] = useState("");
   const [fontSample, setFontSample] = useState("DOSIKTE — Закладки 37");
   const [drag, setDrag] = useState<DragState>(null);
@@ -1693,6 +1697,28 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
               {(selectedBlockData.bg.mode === "image" || selectedBlockData.bg.mode === "video") && (
                 <>
                   <label className="studio-file">📁 Загрузить фото / видео (до {MAX_MEDIA_MB} МБ)<input type="file" accept="image/*,video/*" onChange={(e) => handleFile(e.target.files?.[0], (url, file) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, mode: isVideoFile(file) ? "video" : "image", imageSrc: url } }))} /></label>
+                  {selectedBlockData.bg.mode === "image" && (
+                    <>
+                      <button type="button" className="studio-chip" onClick={() => setShowBlockGiphy((v) => !v)}>
+                        <Sparkles /> {showBlockGiphy ? "Скрыть GIPHY" : "Выбрать GIF из GIPHY"}
+                      </button>
+                      {showBlockGiphy && (
+                        <div className="rounded-xl border border-white/10 bg-black/40 p-2">
+                          <GiphyPicker
+                            allowStickers={false}
+                            columns={2}
+                            maxHeightClass="max-h-48"
+                            onSelect={(item) => {
+                              patchBlock(selectedBlockData.id, {
+                                bg: { ...selectedBlockData.bg, mode: "image", imageSrc: item.fullUrl },
+                              });
+                              setShowBlockGiphy(false);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                   <input type="range" min={0} max={30} value={selectedBlockData.bg.blur} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, blur: +e.target.value } })} />
                   <input type="range" min={0} max={95} value={selectedBlockData.bg.dim} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, dim: +e.target.value } })} />
                   <input type="range" min={100} max={250} value={selectedBlockData.bg.zoom} onChange={(e) => patchBlock(selectedBlockData.id, { bg: { ...selectedBlockData.bg, zoom: +e.target.value } })} />
@@ -1807,6 +1833,30 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                     );
                   }}
                 />
+                <button
+                  type="button"
+                  className="studio-chip"
+                  onClick={() => setShowBgGiphy((v) => !v)}
+                >
+                  <Sparkles /> {showBgGiphy ? "Скрыть GIPHY" : "Выбрать GIF из GIPHY"}
+                </button>
+                {showBgGiphy && (
+                  <div className="rounded-xl border border-white/10 bg-black/40 p-3">
+                    <GiphyPicker
+                      allowStickers={false}
+                      maxHeightClass="max-h-56"
+                      onSelect={(item) => {
+                        const v = getVariant(dataRef.current);
+                        commit(
+                          withVariant(dataRef.current, {
+                            pageBg: { ...v.pageBg, mode: "image", imageSrc: item.fullUrl },
+                          })
+                        );
+                        setShowBgGiphy(false);
+                      }}
+                    />
+                  </div>
+                )}
                 {(["blur", "dim", "zoom"] as const).map((k) => (
                   <label key={k} className="studio-range-label">{k}<input type="range" min={k === "zoom" ? 100 : 0} max={k === "zoom" ? 220 : k === "blur" ? 30 : 92} value={activeVariant.pageBg[k]} onChange={(e) => { const v = getVariant(dataRef.current); commit(withVariant(dataRef.current, { pageBg: { ...v.pageBg, [k]: +e.target.value } })); }} /></label>
                 ))}
@@ -1847,9 +1897,22 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                   <button onClick={() => addBlock("stat")}><b><Bookmark /> Статистика</b></button>
                   <button onClick={() => addBlock("text")}><b><Type /> Текст</b></button>
                   <button onClick={() => addBlock("image")}><b><ImageIcon /> Изображение</b></button>
+                  <button type="button" onClick={() => setShowAddGiphy((v) => !v)}><b><Sparkles /> GIF / Стикер GIPHY</b><small>Добавить гифку на профиль</small></button>
                   <label className="studio-add-upload"><b><Upload className="inline h-4 w-4" /> Загрузить фото</b><input type="file" accept="image/*" onChange={(e) => handleFile(e.target.files?.[0], (url) => addBlock("image", url))} /></label>
                   <label className="studio-add-upload"><b><Video className="inline h-4 w-4" /> Загрузить видео</b><input type="file" accept="video/*" onChange={(e) => handleFile(e.target.files?.[0], (url) => addBlock("video", url))} /></label>
                 </div>
+
+                {showAddGiphy && (
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/40 p-3">
+                    <GiphyPicker
+                      maxHeightClass="max-h-60"
+                      onSelect={(item) => {
+                        addBlock("image", item.fullUrl);
+                        setShowAddGiphy(false);
+                      }}
+                    />
+                  </div>
+                )}
 
                 {activeVariant.trash.length > 0 && (
                   <div className="studio-trash">

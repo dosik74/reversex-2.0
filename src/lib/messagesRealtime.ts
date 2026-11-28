@@ -70,6 +70,8 @@ export const messagePreview = (content: string): string => {
         return "🎤 Голосовое сообщение";
       case "sticker":
         return `${rich.emoji || "✨"} Стикер`;
+      case "giphy_sticker":
+        return "✨ GIF-стикер";
       case "movie_link":
         return `🎬 ${rich.title || "Фильм"}`;
       case "series_link":

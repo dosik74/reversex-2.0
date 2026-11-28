@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { searchMovies, searchSeries, getMoviePosterUrl } from "@/utils/tmdbApi";
 import { fetchRawg, RAWG_API_KEY } from "@/utils/rawgApi";
+import GiphyPicker from "@/components/GiphyPicker";
 import {
   type DirectMessage,
   broadcastDirectMessage,
@@ -103,14 +104,6 @@ const EMOJIS = [
   "🎬", "🍿", "🎮", "🏆", "⭐", "🎉", "👀", "🚀", "💡", "☕",
 ];
 const STICKERS = ["😀", "😂", "😍", "😎", "🥳", "😭", "😡", "🤯", "🫡", "🤔", "🙃", "🥺", "😴", "🤗", "👻", "💀", "🐱", "🐶", "🍕", "⚽", "🎬", "🎮", "🔥", "✨"];
-const GIFS = [
-  "https://media.giphy.com/media/3o7TKMt1VVNkHV2PaE/giphy.gif",
-  "https://media.giphy.com/media/26BRv0ThflsHCqDrG/giphy.gif",
-  "https://media.giphy.com/media/l0HlE5Q7MFOl6xceQ/giphy.gif",
-  "https://media.giphy.com/media/5yLgoc7N67J6M/giphy.gif",
-  "https://media.giphy.com/media/xT9IgG50Fb7Mi0prBC/giphy.gif",
-  "https://media.giphy.com/media/3o6Zt481isNVuQI1l6/giphy.gif",
-];
 
 const CONTENT_PATH: Record<string, string> = {
   movie_link: "/movie/",
@@ -134,6 +127,7 @@ const ChatWindow = ({
   const [uploading, setUploading] = useState(false);
   const [friendTyping, setFriendTyping] = useState(false);
   const [panel, setPanel] = useState<"emoji" | "sticker" | "gif" | "attach" | null>(null);
+  const [stickerTab, setStickerTab] = useState<"emoji" | "giphy">("emoji");
   const [attachTab, setAttachTab] = useState<"movie" | "series" | "game" | "lists">("movie");
   const [attachQuery, setAttachQuery] = useState("");
   const [attachResults, setAttachResults] = useState<AttachResult[]>([]);
@@ -578,6 +572,14 @@ const ChatWindow = ({
         );
       case "sticker":
         return <div className="text-5xl leading-none py-1">{rich.emoji}</div>;
+      case "giphy_sticker":
+        return (
+          <img
+            src={rich.url}
+            alt={rich.name || "Стикер"}
+            className="max-h-40 max-w-full rounded-lg object-contain"
+          />
+        );
       case "movie_link":
       case "series_link":
       case "game_link": {
@@ -704,10 +706,10 @@ const ChatWindow = ({
         </div>
 
         {panel && (
-          <div className="border-t border-white/10 bg-zinc-900/95 p-3 max-h-56 overflow-y-auto">
+          <div className="border-t border-white/10 bg-zinc-900/95 p-3 max-h-72 overflow-y-auto">
             <div className="flex items-center justify-between mb-2">
               <span className="bk-eyebrow text-zinc-400">
-                {panel === "emoji" ? "Эмодзи" : panel === "sticker" ? "Стикеры" : panel === "gif" ? "GIF" : "Прикрепить"}
+                {panel === "emoji" ? "Эмодзи" : panel === "sticker" ? "Стикеры" : panel === "gif" ? "GIPHY GIF" : "Прикрепить"}
               </span>
               <button type="button" onClick={() => setPanel(null)} className="text-zinc-400 hover:text-white">
                 <X className="w-4 h-4" />
@@ -725,28 +727,67 @@ const ChatWindow = ({
             )}
 
             {panel === "sticker" && (
-              <div className="grid grid-cols-8 gap-1">
-                {STICKERS.map((e) => (
+              <div className="space-y-2.5">
+                <div className="flex gap-1">
                   <button
                     type="button"
-                    key={e}
-                    onClick={() => void sendRich({ kind: "sticker", emoji: e })}
-                    className="text-3xl rounded-lg hover:bg-white/10 p-1"
+                    onClick={() => setStickerTab("emoji")}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                      stickerTab === "emoji" ? "bg-white text-black" : "bg-white/10 text-zinc-300"
+                    }`}
                   >
-                    {e}
+                    Смайлы
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setStickerTab("giphy")}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                      stickerTab === "giphy" ? "bg-white text-black" : "bg-white/10 text-zinc-300"
+                    }`}
+                  >
+                    GIPHY Стикеры
+                  </button>
+                </div>
+                {stickerTab === "emoji" ? (
+                  <div className="grid grid-cols-8 gap-1">
+                    {STICKERS.map((e) => (
+                      <button
+                        type="button"
+                        key={e}
+                        onClick={() => void sendRich({ kind: "sticker", emoji: e })}
+                        className="text-3xl rounded-lg hover:bg-white/10 p-1"
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <GiphyPicker
+                    defaultKind="stickers"
+                    allowStickers={false}
+                    maxHeightClass="max-h-48"
+                    onSelect={(item) =>
+                      void sendRich({ kind: "giphy_sticker", url: item.fullUrl, name: item.title })
+                    }
+                  />
+                )}
               </div>
             )}
 
             {panel === "gif" && (
-              <div className="grid grid-cols-3 gap-2">
-                {GIFS.map((url) => (
-                  <button type="button" key={url} onClick={() => void sendRich({ kind: "image", url, name: "GIF" })} className="rounded-lg overflow-hidden h-20 hover:opacity-80">
-                    <img src={url} alt="GIF" className="w-full h-full object-cover" />
-                  </button>
-                ))}
-              </div>
+              <GiphyPicker
+                defaultKind="gifs"
+                allowStickers
+                maxHeightClass="max-h-52"
+                showFallbackOnMissingKey
+                onSelect={(item) =>
+                  void sendRich({
+                    kind: item.isSticker ? "giphy_sticker" : "image",
+                    url: item.fullUrl,
+                    name: item.isSticker ? item.title : "GIF",
+                  })
+                }
+              />
             )}
 
             {panel === "attach" && (
