@@ -26,6 +26,27 @@
 
 .studio-canvas { position: relative; z-index: 1; padding-bottom: 120px; }
 
+.studio-canvas[data-editing="true"] .rx-block-inner a,
+.studio-canvas[data-editing="true"] .rx-block-inner button,
+.studio-canvas[data-editing="true"] .rx-block-inner input,
+.studio-canvas[data-editing="true"] .rx-block-inner select,
+.studio-canvas[data-editing="true"] .rx-block-inner textarea,
+.studio-canvas[data-editing="true"] .rx-block-inner video[controls] {
+  pointer-events: none !important;
+  cursor: inherit !important;
+}
+
+.studio-canvas[data-editing="true"][data-mode="blocks"] .rx-block-inner [data-text-key],
+.studio-canvas[data-editing="true"][data-mode="parts"] .rx-block-inner [data-text-key] {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+.studio-canvas[data-editing="true"][data-mode="text"] .rx-block-inner [data-text-key] {
+  pointer-events: auto !important;
+  cursor: text !important;
+}
+
 .rx-block { transition: outline-color 0.15s ease; }
 .rx-block.is-selected {
   outline: 2px solid #ffb800;

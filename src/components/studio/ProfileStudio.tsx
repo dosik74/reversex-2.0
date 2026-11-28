@@ -847,7 +847,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     <StudioText
       textKey={key}
       html={activeVariant.texts[key] ?? fallback}
-      editable={editing && isOwn}
+      editable={editing && isOwn && mode === "text"}
       highlight={editing && isOwn && mode === "text"}
       onEdit={updateText}
     />
@@ -1358,6 +1358,8 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
       <div
         ref={canvasRef}
         data-grid={editing && isOwn && snap}
+        data-editing={editing && isOwn ? "true" : "false"}
+        data-mode={mode}
         className="studio-canvas relative mx-auto"
         style={{
           width: canvasWidth,
@@ -1393,7 +1395,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
               }}
               onPointerDown={(e) => {
                 if (!editing || !isOwn || mode !== "blocks" || b.locked) return;
-                if ((e.target as HTMLElement).closest(".studio-ui, [data-text-key], button, input, select")) return;
+                if ((e.target as HTMLElement).closest(".studio-ui")) return;
                 e.preventDefault();
                 setSelectedBlock(b.id);
                 setSelectedPart(null);
@@ -1421,7 +1423,21 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                   />
                 </>
               )}
-              <div className="rx-block-inner relative h-full w-full">
+              <div
+                className="rx-block-inner relative h-full w-full"
+                onClickCapture={(e) => {
+                  if (editing && isOwn) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
+                }}
+                onSubmitCapture={(e) => {
+                  if (editing && isOwn) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
+                }}
+              >
                 {Object.entries(partMap).map(([pid, cfg]) => cfg.detached && (
                   <div key={pid} style={{ position: "absolute", left: cfg.x, top: cfg.y, zIndex: cfg.z }} />
                 ))}
