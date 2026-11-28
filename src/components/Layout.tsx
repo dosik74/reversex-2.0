@@ -17,6 +17,15 @@ import NotificationsPanel from "./NotificationsPanel";
 import MessagesPanel from "./MessagesPanel";
 import { useTheme } from "@/context/ThemeContext";
 import { useBeta } from "@/context/BetaContext";
+import { toast } from "sonner";
+import {
+  type DirectMessage,
+  MESSAGES_CHANGED_EVENT,
+  countUnreadMessages,
+  getActiveChatFriendId,
+  getInboxChannelName,
+  messagePreview,
+} from "@/lib/messagesRealtime";
 
 const Layout = () => {
   const { isDark, toggleTheme } = useTheme();
@@ -25,6 +34,7 @@ const Layout = () => {
   const [profile, setProfile] = useState<any>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   const [scrollPosition, setScrollPosition] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
@@ -130,7 +140,95 @@ const Layout = () => {
     await supabase.auth.signOut();
     setSession(null);
     setProfile(null);
+    setUnreadMessages(0);
   };
+
+  useEffect(() => {
+    const userId = session?.user?.id;
+    if (!userId) {
+      setUnreadMessages(0);
+      return;
+    }
+
+    let cancelled = false;
+    const seenToastIds = new Set<string>();
+    const refreshUnread = async () => {
+      const count = await countUnreadMessages(userId);
+      if (!cancelled) setUnreadMessages(count);
+    };
+
+    void refreshUnread();
+
+    const notifyIncomingToast = async (msg: DirectMessage) => {
+      if (!msg.id || seenToastIds.has(msg.id)) return;
+      seenToastIds.add(msg.id);
+      if (getActiveChatFriendId() === msg.sender_id) return;
+      let senderName = "Новое сообщение";
+      try {
+        const { data } = await supabase
+          .from("profiles")
+          .select("display_name, username")
+          .eq("id", msg.sender_id)
+          .maybeSingle();
+        if (data) senderName = data.display_name || data.username || senderName;
+      } catch {
+        // ignore
+      }
+      toast(senderName, {
+        description: messagePreview(msg.content),
+        action: {
+          label: "Открыть",
+          onClick: () => setShowMessages(true),
+        },
+      });
+    };
+
+    const channel = supabase
+      .channel(getInboxChannelName(userId))
+      .on("broadcast", { event: "new_message" }, ({ payload }) => {
+        const msg = payload as DirectMessage | undefined;
+        if (!msg || msg.receiver_id !== userId) return;
+        void refreshUnread();
+        void notifyIncomingToast(msg);
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "messages",
+          filter: `receiver_id=eq.${userId}`,
+        },
+        (payload) => {
+          void refreshUnread();
+          if (payload.eventType === "INSERT" && payload.new) {
+            void notifyIncomingToast(payload.new as DirectMessage);
+          }
+        }
+      )
+      .subscribe();
+
+    const onLocalChange = () => void refreshUnread();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") void refreshUnread();
+    };
+    window.addEventListener(MESSAGES_CHANGED_EVENT, onLocalChange);
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") void refreshUnread();
+    }, 15_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+      window.removeEventListener(MESSAGES_CHANGED_EVENT, onLocalChange);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id]);
 
   const hideMobileNav = location.pathname.startsWith('/tusau');
 
@@ -193,10 +291,15 @@ const Layout = () => {
                   variant="ghost"
                   size="icon"
                   onClick={() => setShowMessages(!showMessages)}
-                  className="h-9 w-9 rounded-full"
+                  className="relative h-9 w-9 rounded-full"
                   title="Сообщения"
                 >
                   <MessageSquare className="w-4 h-4" />
+                  {unreadMessages > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-cyan-400 text-black text-[10px] font-bold flex items-center justify-center leading-none">
+                      {unreadMessages > 99 ? "99+" : unreadMessages}
+                    </span>
+                  )}
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -339,9 +442,15 @@ const Layout = () => {
                     variant="ghost" 
                     size="icon"
                     onClick={() => setShowMessages(!showMessages)}
+                    className="relative"
                     title="Messages"
                   >
                     <MessageSquare className="w-5 h-5" />
+                    {unreadMessages > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-cyan-400 text-black text-[10px] font-bold flex items-center justify-center leading-none">
+                        {unreadMessages > 99 ? "99+" : unreadMessages}
+                      </span>
+                    )}
                   </Button>
 
                   <DropdownMenu>

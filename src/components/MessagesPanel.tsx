@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import supabase from "@/utils/supabase";
 import {
   Sheet,
@@ -7,44 +7,34 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { formatDistanceToNow } from "date-fns";
+import { ru } from "date-fns/locale";
 import { toast } from "sonner";
-import { MessageSquare } from "lucide-react";
 import ChatWindow from "./ChatWindow";
+import {
+  type DirectMessage,
+  MESSAGES_CHANGED_EVENT,
+  fetchUserRecentMessages,
+  getInboxChannelName,
+  isMessageRead,
+  messagePreview,
+} from "@/lib/messagesRealtime";
 
-interface Message {
+interface PeerProfile {
   id: string;
-  content: string;
-  is_read: boolean;
-  created_at: string;
-  sender: {
-    id: string;
-    username: string;
-    avatar_url: string | null;
-  };
+  username: string;
+  display_name: string | null;
+  avatar_url: string | null;
 }
 
-const messagePreview = (content: string) => {
-  if (!content?.startsWith("RXMSG:")) return content;
-  try {
-    const rich = JSON.parse(content.slice(6));
-    switch (rich.kind) {
-      case "image": return "📷 Фото";
-      case "voice": return "🎤 Голосовое сообщение";
-      case "sticker": return `${rich.emoji} Стикер`;
-      case "movie_link": return `🎬 ${rich.title}`;
-      case "series_link": return `📺 ${rich.title}`;
-      case "game_link": return `🎮 ${rich.title}`;
-      case "list_share": return `📋 ${rich.title}`;
-      default: return "Вложение";
-    }
-  } catch {
-    return "Вложение";
-  }
-};
+interface ConversationItem {
+  peer: PeerProfile;
+  messages: DirectMessage[];
+  unreadCount: number;
+  lastAt: string;
+}
 
 const MessagesPanel = ({
   open,
@@ -55,100 +45,139 @@ const MessagesPanel = ({
   onClose: () => void;
   userId: string;
 }) => {
-  const [conversations, setConversations] = useState<any[]>([]);
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedChat, setSelectedChat] = useState<{ friendId: string; friendUsername: string; friendAvatar: string | null } | null>(null);
+  const [selectedChat, setSelectedChat] = useState<{
+    friendId: string;
+    friendUsername: string;
+    friendAvatar: string | null;
+  } | null>(null);
+
+  const fetchConversations = useCallback(
+    async (silent = false) => {
+      if (!userId) return;
+      if (!silent) setLoading(true);
+      try {
+        const rows = await fetchUserRecentMessages(userId, 150);
+
+        const peerIds = Array.from(
+          new Set(
+            rows.map((m) => (m.sender_id !== userId ? m.sender_id : m.receiver_id)).filter(Boolean)
+          )
+        );
+
+        const profilesMap: Record<string, PeerProfile> = {};
+        if (peerIds.length > 0) {
+          const { data: profilesData } = await supabase
+            .from("profiles")
+            .select("id, username, display_name, avatar_url")
+            .in("id", peerIds);
+          for (const p of profilesData || []) {
+            profilesMap[p.id] = p as PeerProfile;
+          }
+        }
+
+        const grouped = new Map<string, ConversationItem>();
+        for (const msg of rows) {
+          const incoming = msg.sender_id !== userId;
+          const otherId = incoming ? msg.sender_id : msg.receiver_id;
+          if (!otherId) continue;
+
+          if (!grouped.has(otherId)) {
+            const profile = profilesMap[otherId] || {
+              id: otherId,
+              username: "Пользователь",
+              display_name: null,
+              avatar_url: null,
+            };
+            grouped.set(otherId, {
+              peer: profile,
+              messages: [],
+              unreadCount: 0,
+              lastAt: msg.created_at,
+            });
+          }
+
+          const conv = grouped.get(otherId)!;
+          conv.messages.push(msg);
+          if (incoming && !isMessageRead(msg)) {
+            conv.unreadCount++;
+          }
+        }
+
+        setConversations(
+          [...grouped.values()].sort(
+            (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime()
+          )
+        );
+      } catch (error) {
+        console.error("Error loading conversations:", error);
+        if (!silent) toast.error("Не удалось загрузить сообщения");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [userId]
+  );
 
   useEffect(() => {
-    if (open && userId) {
-      fetchConversations();
-      subscribeToMessages();
-    }
-  }, [open, userId]);
+    if (!open || !userId) return;
 
-  const fetchConversations = async () => {
-    try {
-      const base = `id, content, created_at, sender_id, receiver_id,
-          sender:sender_id ( id, username, avatar_url ),
-          receiver:receiver_id ( id, username, avatar_url )`;
-      let result = await supabase
-        .from('messages')
-        .select(`${base}, is_read`)
-        .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
-        .order('created_at', { ascending: false })
-        .limit(100);
-      if (result.error?.code === '42703') {
-        result = await supabase
-          .from('messages')
-          .select(`${base}, read`)
-          .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
-          .order('created_at', { ascending: false })
-          .limit(100);
-      }
-      if (result.error) throw result.error;
-      const data = result.data;
+    void fetchConversations(false);
 
-      // Группируем по собеседнику — учитываем и входящие, и исходящие
-      const grouped = new Map<string, any>();
-      for (const msg of data || []) {
-        const incoming = msg.sender_id !== userId;
-        const other = incoming ? msg.sender : msg.receiver;
-        if (!other) continue;
-        if (!grouped.has(other.id)) {
-          grouped.set(other.id, {
-            sender: other,
-            messages: [],
-            unreadCount: 0,
-            lastAt: msg.created_at,
-          });
-        }
-        const conv = grouped.get(other.id);
-        conv.messages.push(msg);
-        if (incoming && !(msg.is_read ?? (msg as any).read)) conv.unreadCount++;
-      }
-
-      setConversations(
-        [...grouped.values()].sort(
-          (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime()
-        )
-      );
-    } catch (error: any) {
-      toast.error('Failed to load messages');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const subscribeToMessages = () => {
     const channel = supabase
-      .channel('messages')
+      .channel(`panel_${getInboxChannelName(userId)}`)
+      .on("broadcast", { event: "new_message" }, () => {
+        void fetchConversations(true);
+      })
       .on(
-        'postgres_changes',
+        "postgres_changes",
         {
-          event: '*',
-          schema: 'public',
-          table: 'messages',
+          event: "*",
+          schema: "public",
+          table: "messages",
           filter: `receiver_id=eq.${userId}`,
         },
         () => {
-          fetchConversations();
+          void fetchConversations(true);
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "messages",
+          filter: `sender_id=eq.${userId}`,
+        },
+        () => {
+          void fetchConversations(true);
         }
       )
       .subscribe();
 
+    const onLocalChange = () => void fetchConversations(true);
+    window.addEventListener(MESSAGES_CHANGED_EVENT, onLocalChange);
+
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchConversations(true);
+      }
+    }, 4000);
+
     return () => {
+      clearInterval(poll);
+      window.removeEventListener(MESSAGES_CHANGED_EVENT, onLocalChange);
       supabase.removeChannel(channel);
     };
-  };
+  }, [open, userId, fetchConversations]);
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Messages</SheetTitle>
-          <SheetDescription>
-            Your private conversations
-          </SheetDescription>
+          <SheetTitle>Сообщения</SheetTitle>
+          <SheetDescription>Ваши личные переписки</SheetDescription>
         </SheetHeader>
 
         <ScrollArea className="h-[calc(100vh-120px)] mt-6">
@@ -166,46 +195,50 @@ const MessagesPanel = ({
             </div>
           ) : conversations.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
-              No messages yet
+              Пока нет сообщений
             </div>
           ) : (
             <div className="space-y-2">
               {conversations.map((conv) => {
                 const latestMessage = conv.messages[0];
+                const displayName = conv.peer.display_name || conv.peer.username;
+                const isOwnLatest = latestMessage.sender_id === userId;
                 return (
                   <div
-                    key={conv.sender.id}
+                    key={conv.peer.id}
                     className="p-3 rounded-lg hover:bg-accent cursor-pointer transition-colors"
                     onClick={() =>
                       setSelectedChat({
-                        friendId: conv.sender.id,
-                        friendUsername: conv.sender.username,
-                        friendAvatar: conv.sender.avatar_url,
+                        friendId: conv.peer.id,
+                        friendUsername: displayName,
+                        friendAvatar: conv.peer.avatar_url,
                       })
                     }
                   >
                     <div className="flex gap-3">
                       <Avatar className="w-12 h-12">
-                        <AvatarImage src={conv.sender.avatar_url || undefined} />
+                        <AvatarImage src={conv.peer.avatar_url || undefined} />
                         <AvatarFallback>
-                          {conv.sender.username[0].toUpperCase()}
+                          {(displayName?.[0] ?? "U").toUpperCase()}
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between mb-1">
-                          <p className="font-semibold text-sm">{conv.sender.username}</p>
+                          <p className="font-semibold text-sm truncate">{displayName}</p>
                           {conv.unreadCount > 0 && (
-                            <span className="bg-primary text-primary-foreground text-xs rounded-full w-5 h-5 flex items-center justify-center">
+                            <span className="bg-primary text-primary-foreground text-xs rounded-full min-w-5 h-5 px-1.5 flex items-center justify-center">
                               {conv.unreadCount}
                             </span>
                           )}
                         </div>
                         <p className="text-sm text-muted-foreground truncate">
+                          {isOwnLatest ? "Вы: " : ""}
                           {messagePreview(latestMessage.content)}
                         </p>
                         <p className="text-xs text-muted-foreground mt-1">
                           {formatDistanceToNow(new Date(latestMessage.created_at), {
                             addSuffix: true,
+                            locale: ru,
                           })}
                         </p>
                       </div>
@@ -220,7 +253,10 @@ const MessagesPanel = ({
       {selectedChat && (
         <ChatWindow
           open={!!selectedChat}
-          onClose={() => setSelectedChat(null)}
+          onClose={() => {
+            setSelectedChat(null);
+            void fetchConversations(true);
+          }}
           friendId={selectedChat.friendId}
           friendUsername={selectedChat.friendUsername}
           friendAvatar={selectedChat.friendAvatar}
