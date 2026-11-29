@@ -19,6 +19,7 @@ declare global {
 
 const WEBTOR_SDK_URL = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/index.min.js';
 const TORRSERVER_KEY = 'rx-torrserver-url';
+const CUSTOM_WEBTOR_KEY = 'rx-custom-webtor-url';
 
 function ensureWebtorSdk(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -58,13 +59,7 @@ export default function TorrentPlayer({
   const [selected, setSelected] = useState<TorrentOption | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'ru' | '4k' | '1080p' | '720p'>('all');
-  const [engine, setEngine] = useState<'webtor' | 'torrserver'>(() => {
-    try {
-      return localStorage.getItem(TORRSERVER_KEY) ? 'torrserver' : 'webtor';
-    } catch {
-      return 'webtor';
-    }
-  });
+
   const [torrServerUrl, setTorrServerUrl] = useState<string>(() => {
     try {
       return localStorage.getItem(TORRSERVER_KEY) || 'http://127.0.0.1:8090';
@@ -72,10 +67,46 @@ export default function TorrentPlayer({
       return 'http://127.0.0.1:8090';
     }
   });
-  const [webtorError, setWebtorError] = useState(false);
+  const [customWebtorUrl, setCustomWebtorUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(CUSTOM_WEBTOR_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [torrServerStatus, setTorrServerStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [showSettings, setShowSettings] = useState(false);
 
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
   const notifiedNoRuRef = useRef('');
+
+  // Check if local/configured TorrServer is reachable
+  useEffect(() => {
+    const base = torrServerUrl.trim().replace(/\/+$/, '');
+    if (!base) {
+      setTorrServerStatus('offline');
+      return;
+    }
+    let cancelled = false;
+    setTorrServerStatus('checking');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+
+    fetch(`${base}/echo`, { signal: controller.signal })
+      .then((res) => {
+        if (!cancelled) setTorrServerStatus(res.ok ? 'online' : 'offline');
+      })
+      .catch(() => {
+        if (!cancelled) setTorrServerStatus('offline');
+      })
+      .finally(() => clearTimeout(timer));
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [torrServerUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,7 +126,6 @@ export default function TorrentPlayer({
         setTorrents(res.torrents);
         setImdbId(res.imdbId);
 
-        // Prefer 1080p Russian first (faster & reliable in browser), otherwise best available
         const best1080Ru = res.torrents.find((t) => t.isRussian && t.qualityRank === 1080 && t.seeds >= 2);
         const bestAny = best1080Ru || res.torrents[0] || null;
         setSelected(bestAny);
@@ -118,13 +148,13 @@ export default function TorrentPlayer({
     };
   }, [mediaType, tmdbId, title, season, episode]);
 
-  // Mount Webtor browser torrent player
+  // Mount self-hosted Webtor ONLY when user configured a custom Webtor server URL
   useEffect(() => {
-    if (engine !== 'webtor' || !selected) return;
+    const cleanWebtor = customWebtorUrl.trim().replace(/\/+$/, '');
+    if (torrServerStatus === 'online' || !cleanWebtor || !selected) return;
     const container = webtorMountRef.current;
     if (!container) return;
 
-    setWebtorError(false);
     const mountId = `rx-webtor-${selected.infoHash}-${selected.fileIdx}`;
     container.innerHTML = `<div id="${mountId}" style="width:100%;height:100%;"></div>`;
 
@@ -135,6 +165,7 @@ export default function TorrentPlayer({
         window.webtor = window.webtor || [];
         window.webtor.push({
           id: mountId,
+          baseUrl: cleanWebtor,
           magnet: selected.magnet,
           width: '100%',
           height: '100%',
@@ -143,21 +174,15 @@ export default function TorrentPlayer({
           title: selected.title,
           poster: posterUrl || undefined,
           imdbId: imdbId || undefined,
-          features: {
-            continue: false,
-            embed: false,
-          },
         });
       })
-      .catch(() => {
-        if (!cancelled) setWebtorError(true);
-      });
+      .catch(() => {});
 
     return () => {
       cancelled = true;
       container.innerHTML = '';
     };
-  }, [engine, selected, posterUrl, imdbId]);
+  }, [torrServerStatus, customWebtorUrl, selected, posterUrl, imdbId]);
 
   const filteredTorrents = useMemo(() => {
     return torrents.filter((t) => {
@@ -178,10 +203,27 @@ export default function TorrentPlayer({
     return `${base}/stream/${fileName}?link=${encodeURIComponent(selected.magnet)}&index=${selected.fileIdx + 1}&play`;
   }, [selected, torrServerUrl]);
 
+  const webtorExternalUrl = useMemo(() => {
+    if (!selected) return '#';
+    const fileArg = selected.filename ? `file=${encodeURIComponent(selected.filename)}&` : '';
+    return `https://webtor.io/#/show?${fileArg}magnet=${encodeURIComponent(selected.magnet)}`;
+  }, [selected]);
+
   const saveTorrServerUrl = (val: string) => {
     setTorrServerUrl(val);
     try {
       if (val.trim()) localStorage.setItem(TORRSERVER_KEY, val.trim());
+      else localStorage.removeItem(TORRSERVER_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const saveCustomWebtorUrl = (val: string) => {
+    setCustomWebtorUrl(val);
+    try {
+      if (val.trim()) localStorage.setItem(CUSTOM_WEBTOR_KEY, val.trim());
+      else localStorage.removeItem(CUSTOM_WEBTOR_KEY);
     } catch {
       // ignore
     }
@@ -196,6 +238,8 @@ export default function TorrentPlayer({
       toast.error('Не удалось скопировать ссылку');
     }
   };
+
+  const hasCustomWebtor = Boolean(customWebtorUrl.trim());
 
   return (
     <div className="space-y-4">
@@ -216,50 +260,49 @@ export default function TorrentPlayer({
               </span>
             )
           )}
+          <span className="inline-flex items-center rounded-full bg-white/[0.04] border border-white/[0.08] px-3 py-1 text-xs text-zinc-400">
+            TorrServer: {torrServerStatus === 'online' ? 'подключён' : torrServerStatus === 'checking' ? 'проверка…' : 'не запущен'}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-zinc-500 mr-1">Движок:</span>
-          <button
-            type="button"
-            onClick={() => setEngine('webtor')}
-            className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
-              engine === 'webtor'
-                ? 'bg-white text-black border-white'
-                : 'bg-[#050507] text-zinc-300 border-white/[0.08] hover:bg-white/[0.08]'
-            }`}
-          >
-            Браузер (Webtor)
-          </button>
-          <button
-            type="button"
-            onClick={() => setEngine('torrserver')}
-            className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
-              engine === 'torrserver'
-                ? 'bg-white text-black border-white'
-                : 'bg-[#050507] text-zinc-300 border-white/[0.08] hover:bg-white/[0.08]'
-            }`}
-          >
-            TorrServer
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowSettings((v) => !v)}
+          className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-300 hover:bg-white/[0.08] transition-colors"
+        >
+          Настройки сервера
+        </button>
       </div>
 
-      {/* Engine extra controls */}
-      {engine === 'torrserver' && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-black px-3.5 py-2.5 text-xs">
-          <span className="text-zinc-400">Адрес TorrServer:</span>
-          <input
-            type="url"
-            value={torrServerUrl}
-            onChange={(e) => saveTorrServerUrl(e.target.value)}
-            placeholder="http://127.0.0.1:8090"
-            className="flex-1 min-w-[200px] rounded-lg border border-white/[0.1] bg-[#050507] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-white/40"
-          />
+      {showSettings && (
+        <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black p-4 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <span className="text-zinc-400 sm:w-44 shrink-0">Адрес TorrServer:</span>
+            <input
+              type="url"
+              value={torrServerUrl}
+              onChange={(e) => saveTorrServerUrl(e.target.value)}
+              placeholder="http://127.0.0.1:8090"
+              className="flex-1 rounded-lg border border-white/[0.1] bg-[#050507] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-white/40"
+            />
+          </div>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <span className="text-zinc-400 sm:w-44 shrink-0">Свой сервер Webtor (опц.):</span>
+            <input
+              type="url"
+              value={customWebtorUrl}
+              onChange={(e) => saveCustomWebtorUrl(e.target.value)}
+              placeholder="https://webtor.your-domain.com"
+              className="flex-1 rounded-lg border border-white/[0.1] bg-[#050507] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-white/40"
+            />
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Если у вас запущен локальный TorrServer (порт 8090) или свой сервер Webtor, видео воспроизведётся прямо внутри этой страницы в полном качестве (4K / 1080p, все русские дорожки). Иначе откройте выбранную раздачу в Webtor в новой вкладке.
+          </p>
         </div>
       )}
 
-      {/* Player Area */}
+      {/* Player / Launch Card */}
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
         {loading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black text-sm text-zinc-300">
@@ -269,7 +312,7 @@ export default function TorrentPlayer({
           <div className="absolute inset-0 flex items-center justify-center bg-black text-sm text-zinc-400 p-6 text-center">
             Подходящие торрент-раздачи для этого тайтла не найдены.
           </div>
-        ) : engine === 'torrserver' ? (
+        ) : torrServerStatus === 'online' ? (
           <video
             key={torrServerStreamUrl}
             src={torrServerStreamUrl}
@@ -278,29 +321,66 @@ export default function TorrentPlayer({
             poster={posterUrl}
             className="w-full h-full bg-black"
           />
-        ) : webtorError ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black p-6 text-center">
-            <p className="text-sm text-zinc-300 max-w-md">
-              Не удалось загрузить встроенный торрент-плеер Webtor. Вы можете переключиться на TorrServer или открыть Magnet-ссылку в своём торрент-клиенте.
-            </p>
-            <div className="flex flex-wrap gap-2 justify-center">
-              <button
-                type="button"
-                onClick={copyMagnet}
-                className="rounded-full bg-white px-4 py-2 text-xs font-bold text-black hover:bg-white/90"
-              >
-                Копировать Magnet
-              </button>
-              <a
-                href={selected.magnet}
-                className="rounded-full border border-white/20 bg-[#050507] px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
-              >
-                Открыть в клиенте
-              </a>
+        ) : hasCustomWebtor ? (
+          <div ref={webtorMountRef} className="w-full h-full bg-black" />
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black">
+            {posterUrl && (
+              <img
+                src={posterUrl}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
+              />
+            )}
+            <div className="relative z-10 max-w-lg space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-xs uppercase tracking-widest text-zinc-400">
+                  Выбрана раздача · {selected.quality}{selected.size ? ` · ${selected.size}` : ''}{selected.isRussian ? ' · Русский' : ''}
+                </p>
+                <p className="text-sm sm:text-base font-semibold text-white line-clamp-2">
+                  {selected.title}
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Внешнее встраивание Webtor ограничено самим сервисом, а локальный TorrServer не обнаружен. Запустите просмотр онлайн в Webtor (в новой вкладке) или через ваш торрент-плеер:
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <a
+                  href={webtorExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full bg-white px-5 py-2.5 text-xs sm:text-sm font-bold text-black hover:bg-white/90 transition"
+                >
+                  Смотреть онлайн в Webtor
+                </a>
+                <a
+                  href={selected.magnet}
+                  className="rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                >
+                  Открыть Magnet
+                </a>
+                <button
+                  type="button"
+                  onClick={copyMagnet}
+                  className="rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                >
+                  Копировать Magnet
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                Для просмотра прямо внутри страницы без перехода в Webtor запустите{' '}
+                <a
+                  href="https://github.com/YouROK/TorrServer/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-zinc-400 hover:text-white"
+                >
+                  TorrServer
+                </a>{' '}
+                на порту 8090 и обновите страницу.
+              </p>
             </div>
           </div>
-        ) : (
-          <div ref={webtorMountRef} className="w-full h-full bg-black" />
         )}
       </div>
 
@@ -317,7 +397,15 @@ export default function TorrentPlayer({
               {selected.isRussian ? ' · Русский' : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={webtorExternalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition-colors"
+            >
+              Webtor
+            </a>
             <button
               type="button"
               onClick={copyMagnet}
@@ -327,7 +415,7 @@ export default function TorrentPlayer({
             </button>
             <a
               href={selected.magnet}
-              className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition-colors"
+              className="rounded-full border border-white/[0.12] bg-[#050507] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.08] transition-colors"
             >
               Открыть Magnet
             </a>

@@ -291,11 +291,6 @@ function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean)
   const s = query.season || 1;
   const e = query.episode || 1;
 
-  const vixsrcUrl =
-    query.mediaType === 'movie'
-      ? `https://vixsrc.to/movie/${query.tmdbId}?lang=ru`
-      : `https://vixsrc.to/tv/${query.tmdbId}/${s}/${e}?lang=ru`;
-
   const vidsrcUrl =
     query.mediaType === 'movie'
       ? `https://vidsrc.to/embed/movie/${query.tmdbId}`
@@ -303,32 +298,23 @@ function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean)
 
   const vidlinkUrl =
     query.mediaType === 'movie'
-      ? `https://vidlink.pro/movie/${query.tmdbId}?primaryColor=f59e0b&autoplay=false`
-      : `https://vidlink.pro/tv/${query.tmdbId}/${s}/${e}?primaryColor=f59e0b&autoplay=false`;
+      ? `https://vidlink.pro/movie/${query.tmdbId}?primaryColor=ffffff&autoplay=false`
+      : `https://vidlink.pro/tv/${query.tmdbId}/${s}/${e}?primaryColor=ffffff&autoplay=false`;
 
-  const twoEmbedUrl =
+  const nontongoUrl =
     query.mediaType === 'movie'
-      ? `https://www.2embed.cc/embed/${query.tmdbId}`
-      : `https://www.2embed.cc/embedtv/${query.tmdbId}&s=${s}&e=${e}`;
+      ? `https://www.nontongo.win/embed/movie/${query.tmdbId}`
+      : `https://www.nontongo.win/embed/tv/${query.tmdbId}/${s}/${e}`;
 
-  const smashyUrl =
+  const vixsrcUrl =
     query.mediaType === 'movie'
-      ? `https://player.smashystream.com/movie/${query.tmdbId}?subLang=ru`
-      : `https://player.smashystream.com/tv/${query.tmdbId}?s=${s}&e=${e}&subLang=ru`;
+      ? `https://vixsrc.to/movie/${query.tmdbId}?lang=ru`
+      : `https://vixsrc.to/tv/${query.tmdbId}/${s}/${e}?lang=ru`;
 
   return [
     {
-      id: 'vixsrc',
-      name: isOriginalRussian ? 'VixSrc (Русский)' : 'VixSrc (RU приоритет)',
-      provider: 'vixsrc',
-      kind: 'iframe',
-      language: langTag,
-      languageLabel: langLabel,
-      url: vixsrcUrl,
-    },
-    {
       id: 'vidsrc',
-      name: 'VidSrc',
+      name: isOriginalRussian ? 'VidSrc (Русский)' : 'VidSrc',
       provider: 'vidsrc',
       kind: 'iframe',
       language: langTag,
@@ -345,22 +331,22 @@ function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean)
       url: vidlinkUrl,
     },
     {
-      id: 'smashystream',
-      name: 'SmashyStream',
+      id: 'nontongo',
+      name: 'Nontongo',
       provider: 'smashystream',
       kind: 'iframe',
       language: langTag,
       languageLabel: langLabel,
-      url: smashyUrl,
+      url: nontongoUrl,
     },
     {
-      id: '2embed',
-      name: '2Embed',
-      provider: '2embed',
+      id: 'vixsrc',
+      name: 'VixSrc (RU приоритет)',
+      provider: 'vixsrc',
       kind: 'iframe',
       language: langTag,
       languageLabel: langLabel,
-      url: twoEmbedUrl,
+      url: vixsrcUrl,
     },
   ];
 }

@@ -453,24 +453,32 @@ export function PremiumPlayerFrame({
           setRussianLabel((audio || source)?.label || 'Русский');
         }
 
-        // Initial setup: automatically escape 360p-only servers & prefer Russian + HD
+        // Initial setup: automatically escape 360p-only servers & prefer Russian + HD quickly
         if (!setupDoneRef.current && !isPaused && typeof msg.server === 'string') {
+          const allServers = Array.isArray(msg.servers) ? (msg.servers as Track[]) : [];
+          const orionServer = allServers.find((s) => /orion/i.test(s.label));
+          const orionAlreadyChecked = orionServer ? triedServers.has(orionServer.value) : true;
+
           if (hasRussian && maxHeight >= 720) {
             setupDoneRef.current = true;
             window.clearTimeout(probeTimer);
             const field = audio ? 'audio' : 'source';
             const track = audio || source;
             if (track && msg[field] !== track.value) setOption(field, track.value);
+          } else if (orionAlreadyChecked && maxHeight >= 1080) {
+            // Already checked Orion for Russian, and current server has 1080p/4K -> lock immediately
+            setupDoneRef.current = true;
+            window.clearTimeout(probeTimer);
+            if (!hasRussian) markRussianMissing();
           } else {
-            const allServers = Array.isArray(msg.servers) ? (msg.servers as Track[]) : [];
             const untried = allServers.filter(
               (s) => s.state !== 'failed' && !triedServers.has(s.value)
             );
-            // Probe Orion first if untried (for Russian), otherwise try other servers (Vela/Titan/Atlas/Lyra) for HD
+            // Probe Orion first if untried (for Russian), otherwise try HD servers (Vela/Titan/Atlas/Lyra)
             const nextServer =
               untried.find((s) => /orion/i.test(s.label)) || untried[0];
 
-            if (nextServer && triedServers.size < 5) {
+            if (nextServer && triedServers.size < 4) {
               window.clearTimeout(probeTimer);
               triedServers.add(nextServer.value);
               frame.current?.contentWindow?.postMessage(
@@ -488,7 +496,7 @@ export function PremiumPlayerFrame({
                   );
                 }
                 if (!best?.hasRussian) markRussianMissing();
-              }, 4500);
+              }, 4000);
             } else {
               setupDoneRef.current = true;
               window.clearTimeout(probeTimer);
