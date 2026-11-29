@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
+import TorrentPlayer from '@/components/TorrentPlayer';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import CommentsList from '@/components/CommentsList';
 import { loadSeasons, seasonQuery, type Entry } from '@/components/episodeSeasons';
@@ -29,7 +30,7 @@ export default function Watch({ mediaType }: WatchProps) {
   const parsedEpisode = episodeParam ? Math.max(1, Number(episodeParam)) : undefined;
 
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
-  const [useAltPlayer, setUseAltPlayer] = useState(false);
+  const [playerMode, setPlayerMode] = useState<'primary' | 'torrents' | 'backup'>('primary');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
 
   // Fetch movie or series TMDB details
@@ -255,69 +256,102 @@ export default function Watch({ mediaType }: WatchProps) {
           {/* Centered Player */}
           {details && (
             <div className="space-y-3">
-              {premiumOwner && !useAltPlayer ? (
-                <>
-                  <PremiumPlayerFrame
-                    owner={premiumOwner}
-                    kind={mediaType === 'movie' ? 'movie' : 'tv'}
-                    id={contentId}
-                    title={details.title}
-                    season={mediaType === 'series' ? activeSeasonNumber : undefined}
-                    episode={
-                      mediaType === 'series'
-                        ? activeEpisode?.episode_number ?? activeEpisodeNumber
-                        : undefined
-                    }
-                    onEpisodeChange={(s, e) => goToEpisode(s, e)}
-                    onUnavailable={() => setUseAltPlayer(true)}
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setUseAltPlayer(true)}
-                      className="text-xs text-zinc-500 hover:text-white underline transition-colors"
-                    >
-                      Переключить на резервные плееры (AniLibria / Kodik / VixSrc)
-                    </button>
-                  </div>
-                </>
-              ) : !premiumChecked ? (
+              {/* Source mode tabs (darkest black, no icons) */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPlayerMode('primary')}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
+                    playerMode === 'primary'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
+                  }`}
+                >
+                  Основной плеер
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayerMode('torrents')}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
+                    playerMode === 'torrents'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
+                  }`}
+                >
+                  Торренты (4K / 1080p)
+                </button>
+                {premiumOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setPlayerMode('backup')}
+                    className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
+                      playerMode === 'backup'
+                        ? 'bg-white text-black border-white'
+                        : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    Резервные плееры
+                  </button>
+                )}
+              </div>
+
+              {playerMode === 'torrents' ? (
+                <TorrentPlayer
+                  mediaType={mediaType}
+                  tmdbId={contentId}
+                  title={details.title}
+                  season={mediaType === 'series' ? activeSeasonNumber : undefined}
+                  episode={
+                    mediaType === 'series'
+                      ? activeEpisode?.episode_number ?? activeEpisodeNumber
+                      : undefined
+                  }
+                  posterUrl={
+                    activeEpisode?.still_path
+                      ? `https://image.tmdb.org/t/p/w780${activeEpisode.still_path}`
+                      : backdropUrl || undefined
+                  }
+                />
+              ) : playerMode === 'primary' && premiumOwner ? (
+                <PremiumPlayerFrame
+                  owner={premiumOwner}
+                  kind={mediaType === 'movie' ? 'movie' : 'tv'}
+                  id={contentId}
+                  title={details.title}
+                  season={mediaType === 'series' ? activeSeasonNumber : undefined}
+                  episode={
+                    mediaType === 'series'
+                      ? activeEpisode?.episode_number ?? activeEpisodeNumber
+                      : undefined
+                  }
+                  onEpisodeChange={(s, e) => goToEpisode(s, e)}
+                  onUnavailable={() => setPlayerMode('backup')}
+                  onOpenTorrents={() => setPlayerMode('torrents')}
+                />
+              ) : !premiumChecked && playerMode === 'primary' ? (
                 <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">
                   Загрузка плеера…
                 </div>
               ) : (
-                <>
-                  <VideoPlayer
-                    mediaType={mediaType}
-                    tmdbId={contentId}
-                    title={details.title}
-                    originalTitle={details.original_title}
-                    year={releaseYear}
-                    season={mediaType === 'series' ? activeSeasonNumber : undefined}
-                    episode={
-                      mediaType === 'series'
-                        ? activeEpisode?.episode_number ?? activeEpisodeNumber
-                        : undefined
-                    }
-                    posterUrl={
-                      activeEpisode?.still_path
-                        ? `https://image.tmdb.org/t/p/w780${activeEpisode.still_path}`
-                        : backdropUrl || undefined
-                    }
-                    isAnimeHint={isAnimeHint}
-                  />
-                  {premiumOwner && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setUseAltPlayer(false)}
-                        className="text-xs text-zinc-300 hover:text-white underline transition-colors"
-                      >
-                        Вернуться к основному плееру
-                      </button>
-                    </div>
-                  )}
-                </>
+                <VideoPlayer
+                  mediaType={mediaType}
+                  tmdbId={contentId}
+                  title={details.title}
+                  originalTitle={details.original_title}
+                  year={releaseYear}
+                  season={mediaType === 'series' ? activeSeasonNumber : undefined}
+                  episode={
+                    mediaType === 'series'
+                      ? activeEpisode?.episode_number ?? activeEpisodeNumber
+                      : undefined
+                  }
+                  posterUrl={
+                    activeEpisode?.still_path
+                      ? `https://image.tmdb.org/t/p/w780${activeEpisode.still_path}`
+                      : backdropUrl || undefined
+                  }
+                  isAnimeHint={isAnimeHint}
+                />
               )}
             </div>
           )}

@@ -30,6 +30,13 @@ function russianTrack(tracks?: Track[]) {
   );
 }
 
+function parseQualityHeight(label: string): number {
+  const m = /(\d{3,4})p/i.exec(label);
+  if (m) return Number(m[1]);
+  if (/4k|uhd/i.test(label)) return 2160;
+  return 0;
+}
+
 export function useCanWatchPremium() {
   const [state, setState] = useState<{ owner: string; checked: boolean }>({
     owner: '',
@@ -215,6 +222,7 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   episode?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
   onUnavailable?: () => void;
+  onOpenTorrents?: () => void;
 }
 
 export function PremiumPlayerFrame({
@@ -226,19 +234,25 @@ export function PremiumPlayerFrame({
   episode,
   onEpisodeChange,
   onUnavailable,
+  onOpenTorrents,
 }: PremiumPlayerFrameProps) {
   const [player, setPlayer] = useState<Playback | null>(null);
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [russianStatus, setRussianStatus] = useState<'checking' | 'found' | 'missing'>('checking');
   const [russianLabel, setRussianLabel] = useState('');
+  const [servers, setServers] = useState<Track[]>([]);
+  const [activeServer, setActiveServer] = useState('');
+  const [maxQualityLabel, setMaxQualityLabel] = useState('');
+  const [onlyLowQuality, setOnlyLowQuality] = useState(false);
+
   const generation = useRef(0);
   const pendingSave = useRef(Promise.resolve());
   const frame = useRef<HTMLIFrameElement>(null);
   const missingNotifiedRef = useRef('');
   const didInitialResumeRef = useRef(false);
+  const setupDoneRef = useRef(false);
 
-  // Keep callbacks in refs so inline arrows from parent never re-trigger playback start
   const onEpisodeChangeRef = useRef(onEpisodeChange);
   onEpisodeChangeRef.current = onEpisodeChange;
   const onUnavailableRef = useRef(onUnavailable);
@@ -248,11 +262,16 @@ export function PremiumPlayerFrame({
     async (s?: number, e?: number) => {
       const current = ++generation.current;
       didInitialResumeRef.current = false;
+      setupDoneRef.current = false;
       setLoading(true);
       setNotice('');
       setPlayer(null);
       setRussianStatus('checking');
       setRussianLabel('');
+      setServers([]);
+      setActiveServer('');
+      setMaxQualityLabel('');
+      setOnlyLowQuality(false);
       await pendingSave.current;
       const { data, error } = await supabase.rpc('start_premium_playback', {
         p_kind: kind,
@@ -282,14 +301,14 @@ export function PremiumPlayerFrame({
     let ended = false;
     let isPaused = false;
     let qualitySource = '';
-    let languageChosen = false;
     let receivedState = false;
-    let originalServer = '';
-    let probeServer = '';
-    let restoreTimer: number | undefined;
+    let probeTimer: number | undefined;
     let languageCommand: { field: string; value: string } | undefined;
     let needsPlayerClick = false;
     let didRetryAfterPause = false;
+
+    const triedServers = new Set<string>();
+    const serverStats = new Map<string, { maxHeight: number; hasRussian: boolean }>();
 
     const markRussianMissing = () => {
       setRussianStatus('missing');
@@ -297,7 +316,7 @@ export function PremiumPlayerFrame({
       if (missingNotifiedRef.current !== key) {
         missingNotifiedRef.current = key;
         toast.warning('Русская озвучка не найдена', {
-          description: 'В этом плеере нет русской звуковой дорожки для данного видео.',
+          description: 'В этом плеере нет русской звуковой дорожки. Можно переключиться на «Торренты (4K / 1080p)».',
           duration: 5000,
         });
       }
@@ -313,6 +332,23 @@ export function PremiumPlayerFrame({
       needsPlayerClick = false;
       didRetryAfterPause = true;
       setOption(languageCommand.field, languageCommand.value);
+    };
+
+    const pickBestRecordedServer = (currentServer: string) => {
+      const entries = Array.from(serverStats.entries());
+      if (entries.length === 0) return null;
+      entries.sort(([, a], [, b]) => {
+        const aGood = a.hasRussian && a.maxHeight >= 720 ? 1 : 0;
+        const bGood = b.hasRussian && b.maxHeight >= 720 ? 1 : 0;
+        if (aGood !== bGood) return bGood - aGood;
+        const aHd = a.maxHeight >= 720 ? 1 : 0;
+        const bHd = b.maxHeight >= 720 ? 1 : 0;
+        if (aHd !== bHd) return bHd - aHd;
+        if (a.maxHeight !== b.maxHeight) return b.maxHeight - a.maxHeight;
+        return Number(b.hasRussian) - Number(a.hasRussian);
+      });
+      const [bestServer, bestStat] = entries[0];
+      return { server: bestServer, ...bestStat, isCurrent: bestServer === currentServer };
     };
 
     const retryTimer = window.setInterval(() => {
@@ -368,6 +404,8 @@ export function PremiumPlayerFrame({
       if (msg.type === 'vidrift:state') {
         receivedState = true;
         window.clearInterval(retryTimer);
+        if (Array.isArray(msg.servers)) setServers(msg.servers);
+        if (typeof msg.server === 'string') setActiveServer(msg.server);
       }
 
       if (msg.type === 'vidrift:state' && languageCommand && msg[languageCommand.field] === languageCommand.value) {
@@ -375,61 +413,106 @@ export function PremiumPlayerFrame({
         languageCommand = undefined;
       }
 
-      if (msg.type === 'vidrift:state' && !languageChosen) {
+      if (msg.type === 'vidrift:state') {
+        const availableQualities = Array.isArray(msg.qualities)
+          ? msg.qualities
+              .map((q: { label: string; value: string }) => ({
+                label: q.label,
+                height: parseQualityHeight(q.label),
+                value: q.value,
+              }))
+              .sort((a: { height: number }, b: { height: number }) => b.height - a.height)
+          : [];
+        const bestQ = availableQualities[0];
+        const maxHeight = bestQ?.height || 0;
+        if (bestQ?.label) {
+          setMaxQualityLabel(bestQ.height >= 2160 ? '4K' : bestQ.height > 0 ? `${bestQ.height}p` : bestQ.label);
+        }
+        setOnlyLowQuality(maxHeight > 0 && maxHeight <= 480);
+
+        // Select highest available resolution >= 720p immediately (don't stay on Auto/360p)
+        if (bestQ && bestQ.height >= 720 && !isPaused) {
+          const key = [msg.server, msg.source, bestQ.value, bestQ.height].join('/');
+          if (qualitySource !== key) {
+            qualitySource = key;
+            frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', quality: bestQ.value }, VIDRIFT_ORIGIN);
+          }
+        }
+
         const audio = russianTrack(msg.audios);
         const source = russianTrack(msg.sources);
-        if (audio || source) {
-          languageChosen = true;
-          window.clearTimeout(restoreTimer);
-          const field = audio ? 'audio' : 'source';
-          const track = audio || source;
+        const hasRussian = Boolean(audio || source);
+
+        if (typeof msg.server === 'string' && msg.server) {
+          triedServers.add(msg.server);
+          serverStats.set(msg.server, { maxHeight, hasRussian });
+        }
+
+        if (hasRussian) {
           setRussianStatus('found');
-          setRussianLabel(track?.label || 'Русский');
-          if (track && msg[field] !== track.value && !isPaused) setOption(field, track.value);
-        } else if (!probeServer && msg.server && msg.sources?.length && Array.isArray(msg.servers)) {
-          const multiAudio = msg.servers.find((server: Track) => server.label === 'Orion' && server.state !== 'failed');
-          if (multiAudio && multiAudio.value !== msg.server && !isPaused) {
-            originalServer = msg.server;
-            probeServer = multiAudio.value;
-            setOption('server', probeServer);
+          setRussianLabel((audio || source)?.label || 'Русский');
+        }
+
+        // Initial setup: automatically escape 360p-only servers & prefer Russian + HD
+        if (!setupDoneRef.current && !isPaused && typeof msg.server === 'string') {
+          if (hasRussian && maxHeight >= 720) {
+            setupDoneRef.current = true;
+            window.clearTimeout(probeTimer);
+            const field = audio ? 'audio' : 'source';
+            const track = audio || source;
+            if (track && msg[field] !== track.value) setOption(field, track.value);
           } else {
-            languageChosen = true;
-            markRussianMissing();
+            const allServers = Array.isArray(msg.servers) ? (msg.servers as Track[]) : [];
+            const untried = allServers.filter(
+              (s) => s.state !== 'failed' && !triedServers.has(s.value)
+            );
+            // Probe Orion first if untried (for Russian), otherwise try other servers (Vela/Titan/Atlas/Lyra) for HD
+            const nextServer =
+              untried.find((s) => /orion/i.test(s.label)) || untried[0];
+
+            if (nextServer && triedServers.size < 5) {
+              window.clearTimeout(probeTimer);
+              triedServers.add(nextServer.value);
+              frame.current?.contentWindow?.postMessage(
+                { type: 'vidrift:set', server: nextServer.value },
+                VIDRIFT_ORIGIN
+              );
+              probeTimer = window.setTimeout(() => {
+                if (setupDoneRef.current) return;
+                setupDoneRef.current = true;
+                const best = pickBestRecordedServer(msg.server);
+                if (best && !best.isCurrent && !isPaused) {
+                  frame.current?.contentWindow?.postMessage(
+                    { type: 'vidrift:set', server: best.server },
+                    VIDRIFT_ORIGIN
+                  );
+                }
+                if (!best?.hasRussian) markRussianMissing();
+              }, 4500);
+            } else {
+              setupDoneRef.current = true;
+              window.clearTimeout(probeTimer);
+              const best = pickBestRecordedServer(msg.server);
+              if (best && !best.isCurrent && !isPaused) {
+                frame.current?.contentWindow?.postMessage(
+                  { type: 'vidrift:set', server: best.server },
+                  VIDRIFT_ORIGIN
+                );
+              }
+              if (hasRussian) {
+                const field = audio ? 'audio' : 'source';
+                const track = audio || source;
+                if (track && msg[field] !== track.value) setOption(field, track.value);
+              } else if (!best?.hasRussian) {
+                markRussianMissing();
+              }
+            }
           }
-        } else if (probeServer && msg.server === probeServer && restoreTimer === undefined) {
-          restoreTimer = window.setTimeout(() => {
-            languageChosen = true;
-            if (!isPaused) setOption('server', originalServer);
-            markRussianMissing();
-          }, 8000);
-        } else if (probeServer && msg.server !== probeServer && msg.server !== originalServer) {
-          window.clearTimeout(restoreTimer);
-          languageChosen = true;
-          markRussianMissing();
-        } else if (Array.isArray(msg.audios) && msg.audios.length > 0) {
-          languageChosen = true;
-          markRussianMissing();
         }
       }
 
       if (msg.type === 'vidrift:wont-play') {
-        setNotice('У плеера сейчас нет доступного источника для этого видео.');
-        return;
-      }
-
-      if (msg.type === 'vidrift:state' && Array.isArray(msg.qualities) && !isPaused) {
-        const available = msg.qualities
-          .map((q: { label: string; value: string }) => ({
-            height: Number(/(\d{3,4})p/i.exec(q.label)?.[1]) || (/4k/i.test(q.label) ? 2160 : 0),
-            value: q.value,
-          }))
-          .sort((a: { height: number }, b: { height: number }) => b.height - a.height);
-        const best = available[0];
-        const key = [msg.server, msg.source, best?.value, best?.height].join('/');
-        if (best?.height >= 1080 && qualitySource !== key) {
-          qualitySource = key;
-          frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', quality: best.value }, VIDRIFT_ORIGIN);
-        }
+        setNotice('У текущего сервера нет источника для этого видео — попробуйте другой сервер или «Торренты».');
         return;
       }
 
@@ -465,13 +548,22 @@ export function PremiumPlayerFrame({
 
     window.addEventListener('message', receive);
     return () => {
-      window.clearTimeout(restoreTimer);
+      window.clearTimeout(probeTimer);
       window.clearInterval(retryTimer);
       window.removeEventListener('message', receive);
     };
   }, [owner, player, start]);
 
   useEffect(() => () => { ++generation.current; }, []);
+
+  const handleManualServerClick = (serverValue: string) => {
+    setupDoneRef.current = true;
+    setRussianStatus('checking');
+    frame.current?.contentWindow?.postMessage(
+      { type: 'vidrift:set', server: serverValue },
+      VIDRIFT_ORIGIN
+    );
+  };
 
   return (
     <div className="space-y-3">
@@ -490,18 +582,85 @@ export function PremiumPlayerFrame({
               Русской озвучки нет
             </span>
           )}
+          {maxQualityLabel && (
+            <span
+              className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold border ${
+                onlyLowQuality
+                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                  : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
+              }`}
+            >
+              Макс. качество: {maxQualityLabel}
+            </span>
+          )}
         </div>
+
+        {servers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-zinc-500 mr-1">Сервер:</span>
+            {servers
+              .filter((s) => s.state !== 'failed')
+              .map((srv) => (
+                <button
+                  key={srv.value}
+                  type="button"
+                  onClick={() => handleManualServerClick(srv.value)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                    activeServer === srv.value
+                      ? 'bg-white text-black border-white'
+                      : 'bg-[#050507] text-zinc-300 border-white/[0.08] hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {srv.label}
+                </button>
+              ))}
+          </div>
+        )}
       </div>
+
+      {onlyLowQuality && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-black px-4 py-3 text-sm text-amber-100"
+        >
+          <div>
+            <p className="font-semibold text-amber-300">Доступно только низкое качество ({maxQualityLabel})</p>
+            <p className="text-xs sm:text-sm text-amber-100/85 mt-0.5">
+              Попробуйте другой сервер выше или переключитесь на источник «Торренты (4K / 1080p)» для высокого качества.
+            </p>
+          </div>
+          {onOpenTorrents && (
+            <button
+              type="button"
+              onClick={onOpenTorrents}
+              className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
+            >
+              Открыть торренты
+            </button>
+          )}
+        </div>
+      )}
 
       {russianStatus === 'missing' && (
         <div
           role="alert"
-          className="rounded-xl border border-amber-500/35 bg-black px-4 py-3 text-sm text-amber-100"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-black px-4 py-3 text-sm text-amber-100"
         >
-          <p className="font-semibold text-amber-300">Русская озвучка не найдена</p>
-          <p className="text-xs sm:text-sm text-amber-100/85 mt-0.5">
-            Для этого видео нет русской звуковой дорожки. Воспроизведение идёт на языке оригинала (можно включить русские субтитры в настройках плеера).
-          </p>
+          <div>
+            <p className="font-semibold text-amber-300">Русская озвучка не найдена</p>
+            <p className="text-xs sm:text-sm text-amber-100/85 mt-0.5">
+              Для этого видео нет русской звуковой дорожки. Воспроизведение идёт на языке оригинала (можно выбрать русские субтитры или открыть торренты с русской озвучкой).
+            </p>
+          </div>
+          {onOpenTorrents && (
+            <button
+              type="button"
+              onClick={onOpenTorrents}
+              className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
+            >
+              Смотреть через торренты
+            </button>
+          )}
         </div>
       )}
 
