@@ -8,6 +8,12 @@ type Title = { kind: 'movie' | 'tv'; id: number; title: string };
 type Playback = Title & { url: string; seconds: number; season: number; episode: number };
 type Entry = { kind: Title['kind']; tmdb_id: number; title: string; season: number; episode: number; seconds: number; finished: boolean };
 const origin = 'https://embed.vidrift.net';
+type Track = { label: string; value: string; state?: string };
+
+function russianTrack(tracks?: Track[]) {
+  return Array.isArray(tracks) && tracks.find(track =>
+    /(?:^|[^\p{L}])(?:russian|rus|ru|рус(?:ский|ская|ское)?)(?:$|[^\p{L}])/iu.test(track?.label));
+}
 
 export default function PremiumWatch(props: Title) {
   const [owner, setOwner] = useState('');
@@ -89,6 +95,12 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
     let lastSeconds = player.seconds;
     let ended = false;
     let qualitySource = '';
+    let languageChosen = false;
+    let originalServer = '';
+    let probeServer = '';
+    let restoreTimer: number | undefined;
+    const setOption = (field: string, value: string) =>
+      frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', [field]: value }, origin);
     const receive = (event: MessageEvent) => {
       const msg = event.data;
       if (event.origin !== origin || event.source !== frame.current?.contentWindow ||
@@ -100,6 +112,33 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
         void start(player, season, episode); return;
       }
       if (season !== player.season || episode !== player.episode) return;
+      if (msg.type === 'vidrift:state' && !languageChosen) {
+        const audio = russianTrack(msg.audios);
+        const source = russianTrack(msg.sources);
+        if (audio || source) {
+          languageChosen = true;
+          window.clearTimeout(restoreTimer);
+          const field = audio ? 'audio' : 'source';
+          const track = audio || source;
+          if (track && msg[field] !== track.value) setOption(field, track.value);
+        } else if (!probeServer && msg.server && msg.sources?.length && Array.isArray(msg.servers)) {
+          // Orion labels its alternate-language releases as sources, even on single-track streams.
+          const multiAudio = msg.servers.find((server: Track) => server.label === 'Orion' && server.state !== 'failed');
+          if (multiAudio && multiAudio.value !== msg.server) {
+            originalServer = msg.server;
+            probeServer = multiAudio.value;
+            setOption('server', probeServer);
+            restoreTimer = window.setTimeout(() => {
+              languageChosen = true;
+              setOption('server', originalServer);
+            }, 8000);
+          }
+        } else if (probeServer && msg.server !== probeServer && msg.server !== originalServer) {
+          // Respect a manual switch or the player's own failover.
+          window.clearTimeout(restoreTimer);
+          languageChosen = true;
+        }
+      }
       if (msg.type === 'vidrift:wont-play') { setNotice('У плеера сейчас нет доступного источника для этого видео.'); return; }
       if (msg.type === 'vidrift:state' && Array.isArray(msg.qualities)) {
         const available = msg.qualities.map((q: {label: string; value: string}) => ({
@@ -132,7 +171,10 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
       }).catch(() => { if (generation.current === revision) setNotice('Не удалось сохранить позицию просмотра.'); });
     };
     window.addEventListener('message', receive);
-    return () => window.removeEventListener('message', receive);
+    return () => {
+      window.clearTimeout(restoreTimer);
+      window.removeEventListener('message', receive);
+    };
   }, [owner, player, start]);
 
   useEffect(() => () => { ++generation.current; }, []);
