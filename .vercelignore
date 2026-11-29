@@ -15,6 +15,7 @@ yarn-error.log*
 *.mp4
 *.mov
 *.avi
+сервер торрент
 api/*
 !api/episode-rating.js
 !api/russian-players.js

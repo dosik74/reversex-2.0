@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
+  Activity,
+  Download,
+  ExternalLink,
   Languages,
   Maximize,
   Minimize,
@@ -10,6 +13,7 @@ import {
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
+  Trash2,
   Volume1,
   Volume2,
   VolumeX,
@@ -44,8 +48,8 @@ const WEBTOR_SDK_URL = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/i
 const TORRSERVER_KEY = 'rx-torrserver-url';
 const CUSTOM_WEBTOR_KEY = 'rx-custom-webtor-url';
 const VOLUME_KEY = 'rx-torrent-volume-v2';
-const TORRSERVER_GST_WIN_URL =
-  'https://github.com/YouROK/TorrServer/releases/latest/download/TorrServer-gst-windows-amd64.exe';
+const TORRSERVER_GST_WIN_URL = '/torrent-server/TorrServer-gst-windows-amd64.exe';
+const VLC_WIN64_URL = '/torrent-server/vlc-3.0.24-win64.exe';
 const DEFAULT_TORRSERVER_URL =
   (import.meta.env.VITE_TORRSERVER_URL as string | undefined) || 'http://127.0.0.1:8090';
 
@@ -54,6 +58,35 @@ interface GstAudioTrack {
   title: string;
   language: string;
   codec: string;
+}
+
+interface TorrServerStatItem {
+  hash?: string;
+  title?: string;
+  name?: string;
+  stat_string?: string;
+  download_speed?: number;
+  upload_speed?: number;
+  active_peers?: number;
+  connected_seeders?: number;
+  total_peers?: number;
+  preloaded_bytes?: number;
+  torrent_size?: number;
+}
+
+function formatMonitorBytes(bytes?: number): string {
+  const b = Number(bytes || 0);
+  if (!Number.isFinite(b) || b <= 0) return '0 МБ';
+  if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} ГБ`;
+  if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(1)} МБ`;
+  return `${Math.round(b / 1024)} КБ`;
+}
+
+function formatMonitorSpeed(bytesPerSec?: number): string {
+  const b = Number(bytesPerSec || 0);
+  if (!Number.isFinite(b) || b <= 0) return '0 КБ/с';
+  if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(2)} МБ/с`;
+  return `${Math.round(b / 1024)} КБ/с`;
 }
 
 function ensureWebtorSdk(): Promise<void> {
@@ -146,6 +179,8 @@ export default function TorrentPlayer({
   const [streamBuffering, setStreamBuffering] = useState(false);
   const [videoDecodeError, setVideoDecodeError] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showMonitor, setShowMonitor] = useState(false);
+  const [monitorTorrents, setMonitorTorrents] = useState<TorrServerStatItem[]>([]);
 
   // Custom player HUD state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -289,6 +324,56 @@ export default function TorrentPlayer({
   useEffect(() => {
     void checkTorrServer(torrServerUrl);
   }, [torrServerUrl, checkTorrServer]);
+
+  // Live monitoring of TorrServer active torrents & speeds when online
+  useEffect(() => {
+    if (torrServerStatus !== 'online') {
+      setMonitorTorrents([]);
+      return;
+    }
+    const base = torrServerUrl.trim().replace(/\/+$/, '');
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const res = await fetch(`${base}/torrents`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'list' }),
+          signal: AbortSignal.timeout(1800),
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as TorrServerStatItem[];
+        if (!cancelled && Array.isArray(data)) {
+          setMonitorTorrents(data);
+        }
+      } catch {
+        // ignore transient polling errors
+      }
+    };
+
+    void poll();
+    const id = window.setInterval(() => void poll(), 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [torrServerStatus, torrServerUrl]);
+
+  const dropTorrServerItem = async (hash?: string) => {
+    if (!hash) return;
+    const base = torrServerUrl.trim().replace(/\/+$/, '');
+    try {
+      await fetch(`${base}/torrents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'drop', hash }),
+      });
+      setMonitorTorrents((prev) => prev.filter((item) => item.hash !== hash));
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -716,6 +801,12 @@ export default function TorrentPlayer({
 
   const downloadM3U = () => {
     if (!selected || !torrServerStreamUrl) return;
+    if (torrServerStatus !== 'online') {
+      toast.warning('Сначала запустите TorrServer', {
+        description: 'Скачайте и запустите TorrServer-gst на ПК, затем нажмите «Проверить».',
+      });
+      return;
+    }
     const content = `#EXTM3U\n#EXTINF:-1,${selected.title}\n${torrServerStreamUrl}\n`;
     const blob = new Blob([content], { type: 'audio/x-mpegurl;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -724,7 +815,13 @@ export default function TorrentPlayer({
     a.download = `${(selected.title || 'stream').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.m3u`;
     a.click();
     URL.revokeObjectURL(url);
+    toast.success('Плейлист для VLC скачан', {
+      description: 'Откройте скачанный .m3u файл — видео запустится в VLC со всеми аудиодорожками.',
+    });
   };
+
+  const cleanTorrServerUrl = torrServerUrl.trim().replace(/\/+$/, '') || 'http://127.0.0.1:8090';
+  const totalSpeedBytes = monitorTorrents.reduce((acc, item) => acc + (item.download_speed || 0), 0);
 
   const hasCustomWebtor = Boolean(customWebtorUrl.trim());
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
@@ -767,14 +864,61 @@ export default function TorrentPlayer({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {torrServerStatus !== 'online' && (
             <button
               type="button"
               onClick={() => void checkTorrServer(torrServerUrl)}
               className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-200 hover:bg-white/[0.08] transition-colors"
             >
-              Проверить
+              Проверить сервер
+            </button>
+          )}
+          <a
+            href={cleanTorrServerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Открыть веб-мониторинг TorrServer в новой вкладке браузера"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.12] bg-[#050507] text-zinc-200 hover:bg-white/[0.1] transition-colors"
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>Мониторинг в браузере</span>
+          </a>
+          {torrServerStatus === 'online' && (
+            <button
+              type="button"
+              onClick={() => setShowMonitor((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                showMonitor
+                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
+                  : 'border-white/[0.1] bg-[#050507] text-zinc-200 hover:bg-white/[0.08]'
+              }`}
+            >
+              <Activity className="w-3 h-3" />
+              <span>
+                Статус
+                {totalSpeedBytes > 0 ? ` · ${formatMonitorSpeed(totalSpeedBytes)}` : ''}
+              </span>
+            </button>
+          )}
+          {selected && (
+            <button
+              type="button"
+              onClick={downloadM3U}
+              disabled={torrServerStatus !== 'online'}
+              title={
+                torrServerStatus === 'online'
+                  ? 'Запустить текущую раздачу в плеере VLC'
+                  : 'Сначала запустите TorrServer на ПК'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-colors ${
+                torrServerStatus === 'online'
+                  ? 'bg-white text-black hover:bg-white/90'
+                  : 'border border-white/[0.08] bg-[#050507] text-zinc-500 cursor-not-allowed'
+              }`}
+            >
+              <Play className="w-3 h-3 fill-current" />
+              <span>Запустить через VLC</span>
             </button>
           )}
           <button
@@ -782,13 +926,71 @@ export default function TorrentPlayer({
             onClick={() => setShowSettings((v) => !v)}
             className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-300 hover:bg-white/[0.08] transition-colors"
           >
-            Настройки сервера
+            Настройки и файлы
           </button>
         </div>
       </div>
 
+      {/* Live TorrServer Monitoring Panel */}
+      {torrServerStatus === 'online' && showMonitor && (
+        <div className="space-y-2.5 rounded-xl border border-emerald-500/25 bg-black p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              <span className="font-semibold text-white">Мониторинг TorrServer</span>
+              <span className="text-zinc-400">({cleanTorrServerUrl})</span>
+            </div>
+            <a
+              href={cleanTorrServerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white hover:bg-white/20 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Открыть веб-панель TorrServer ↗</span>
+            </a>
+          </div>
+          {monitorTorrents.length > 0 ? (
+            <div className="space-y-1.5">
+              {monitorTorrents.map((item, idx) => (
+                <div
+                  key={item.hash || idx}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#050507] px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-white truncate">
+                      {item.title || item.name || item.hash}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {item.stat_string || 'Активен'} · ↓ {formatMonitorSpeed(item.download_speed)} · Пиры:{' '}
+                      {item.active_peers || 0} (сиды: {item.connected_seeders || 0}/{item.total_peers || 0}) · Кэш:{' '}
+                      {formatMonitorBytes(item.preloaded_bytes)}
+                      {item.torrent_size ? ` / ${formatMonitorBytes(item.torrent_size)}` : ''}
+                    </p>
+                  </div>
+                  {item.hash && (
+                    <button
+                      type="button"
+                      onClick={() => void dropTorrServerItem(item.hash)}
+                      title="Остановить поток"
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-white/10 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-zinc-500">
+              Сервер работает в сети, активных потоков сейчас нет. Откройте панель по ссылке выше, чтобы посмотреть все настройки и статистику.
+            </p>
+          )}
+        </div>
+      )}
+
       {showSettings && (
-        <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black p-4 text-xs">
+        <div className="space-y-3 rounded-xl border border-white/[0.08] bg-black p-4 text-xs">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <span className="text-zinc-400 sm:w-44 shrink-0">Адрес TorrServer:</span>
             <input
@@ -798,6 +1000,15 @@ export default function TorrentPlayer({
               placeholder="http://127.0.0.1:8090"
               className="flex-1 rounded-lg border border-white/[0.1] bg-[#050507] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-white/40"
             />
+            <a
+              href={cleanTorrServerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/[0.12] bg-[#050507] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Открыть мониторинг</span>
+            </a>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <span className="text-zinc-400 sm:w-44 shrink-0">Свой сервер Webtor (опц.):</span>
@@ -809,8 +1020,26 @@ export default function TorrentPlayer({
               className="flex-1 rounded-lg border border-white/[0.1] bg-[#050507] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-white/40"
             />
           </div>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <a
+              href={TORRSERVER_GST_WIN_URL}
+              download="TorrServer-gst-windows-amd64.exe"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Скачать TorrServer-gst (Windows x64)</span>
+            </a>
+            <a
+              href={VLC_WIN64_URL}
+              download="vlc-3.0.24-win64.exe"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-[#050507] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Скачать VLC 3.0.24 (Windows x64)</span>
+            </a>
+          </div>
           <p className="text-[11px] text-zinc-500">
-            Скачайте и запустите TorrServer на ПК (порт 8090) — сайт автоматически подключится к нему и запустит 4K / 1080p поток прямо здесь. Для MKV с несколькими русскими дорожками можно открыть поток в VLC/PotPlayer через кнопку .m3u.
+            1) Запустите TorrServer-gst на ПК (порт 8090). 2) Если нужна максимальная совместимость со звуком и переключением дорожек — установите VLC и жмите «Запустить через VLC».
           </p>
         </div>
       )}
@@ -1393,11 +1622,19 @@ export default function TorrentPlayer({
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <a
                   href={TORRSERVER_GST_WIN_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full bg-white px-5 py-2.5 text-xs sm:text-sm font-bold text-black hover:bg-white/90 transition"
+                  download="TorrServer-gst-windows-amd64.exe"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-xs sm:text-sm font-bold text-black hover:bg-white/90 transition"
                 >
-                  Скачать TorrServer-gst для ПК (со звуком)
+                  <Download className="w-4 h-4" />
+                  <span>Скачать TorrServer-gst</span>
+                </a>
+                <a
+                  href={VLC_WIN64_URL}
+                  download="vlc-3.0.24-win64.exe"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Скачать VLC 3.0.24</span>
                 </a>
                 <button
                   type="button"
@@ -1407,12 +1644,13 @@ export default function TorrentPlayer({
                   Я запустил — проверить
                 </button>
                 <a
-                  href={webtorExternalUrl}
+                  href={cleanTorrServerUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
                 >
-                  Смотреть в Webtor
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Мониторинг TorrServer</span>
                 </a>
               </div>
             </div>
@@ -1437,18 +1675,24 @@ export default function TorrentPlayer({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a
               href={TORRSERVER_GST_WIN_URL}
-              target="_blank"
-              rel="noopener noreferrer"
+              download="TorrServer-gst-windows-amd64.exe"
               className="rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
             >
-              Скачать TorrServer-gst (.exe)
+              Скачать TorrServer-gst
+            </a>
+            <a
+              href={VLC_WIN64_URL}
+              download="vlc-3.0.24-win64.exe"
+              className="rounded-full border border-white/20 bg-black px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition"
+            >
+              Скачать VLC
             </a>
             <button
               type="button"
               onClick={downloadM3U}
               className="rounded-full border border-white/20 bg-black px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition"
             >
-              Открыть в VLC (.m3u)
+              Запустить через VLC
             </button>
             <button
               type="button"
@@ -1476,15 +1720,30 @@ export default function TorrentPlayer({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {torrServerStatus === 'online' && (
-              <button
-                type="button"
-                onClick={downloadM3U}
-                className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition-colors"
-              >
-                Открыть в VLC (.m3u)
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={downloadM3U}
+              disabled={torrServerStatus !== 'online'}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                torrServerStatus === 'online'
+                  ? 'bg-white text-black hover:bg-white/90'
+                  : 'border border-white/[0.08] bg-[#050507] text-zinc-500 cursor-not-allowed'
+              }`}
+            >
+              <Play className="w-3 h-3 fill-current" />
+              <span>
+                {torrServerStatus === 'online' ? 'Запустить через VLC' : 'VLC (запустите TorrServer)'}
+              </span>
+            </button>
+            <a
+              href={cleanTorrServerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#050507] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.08] transition-colors"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Мониторинг TorrServer</span>
+            </a>
             <a
               href={webtorExternalUrl}
               target="_blank"
