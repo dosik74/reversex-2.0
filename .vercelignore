@@ -17,3 +17,4 @@ yarn-error.log*
 *.avi
 api/*
 !api/episode-rating.js
+!api/russian-players.js

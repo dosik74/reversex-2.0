@@ -53,6 +53,7 @@ interface MediaQuery {
 }
 
 const ANILIBERTY_BASE = 'https://aniliberty.top/api/v1';
+const KODIK_PUBLIC_TOKEN = '447d179e875efe44217f20d1ee2146be';
 
 const normalizeTitle = (s: string) =>
   s
@@ -302,6 +303,50 @@ async function fetchAniLibertySources(query: MediaQuery, runtimeSeconds: number)
   return sources;
 }
 
+async function fetchKodikDirectSource(
+  query: MediaQuery,
+  imdbId: string | null
+): Promise<PlayerSource | null> {
+  const attempts: Array<Record<string, string>> = [];
+  if (imdbId) attempts.push({ imdbID: imdbId });
+  if (query.title) attempts.push({ title: query.title, ...(query.year ? { year: query.year } : {}) });
+  if (query.originalTitle && query.originalTitle !== query.title) {
+    attempts.push({ title: query.originalTitle, ...(query.year ? { year: query.year } : {}) });
+  }
+
+  for (const base of attempts) {
+    const params = new URLSearchParams({ token: KODIK_PUBLIC_TOKEN, ...base });
+    if (query.mediaType === 'series') {
+      params.set('season', String(query.season || 1));
+      params.set('episode', String(query.episode || 1));
+    }
+    const data = await fetchJsonWithTimeout<{ found?: boolean; link?: string; translation?: string }>(
+      `https://v1.kod-api.com/get-player?${params.toString()}`,
+      4500
+    );
+    if (data?.found && data?.link) {
+      const rawUrl = data.link.startsWith('//') ? `https:${data.link}` : data.link;
+      const urlObj = new URL(rawUrl);
+      urlObj.searchParams.set('translations', 'true');
+      if (query.mediaType === 'series') {
+        if (query.season) urlObj.searchParams.set('season', String(query.season));
+        if (query.episode) urlObj.searchParams.set('episode', String(query.episode));
+      }
+      return {
+        id: `kodik-direct-${imdbId || query.tmdbId}`,
+        name: 'Kodik (Все русские озвучки)',
+        provider: 'kodik',
+        kind: 'iframe',
+        language: 'ru',
+        languageLabel: 'Русский',
+        url: urlObj.toString(),
+        translation: data.translation || 'Все русские озвучки',
+      };
+    }
+  }
+  return null;
+}
+
 function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean): PlayerSource[] {
   const langTag: PlayerLanguage = isOriginalRussian ? 'ru' : 'orig';
   const langLabel = isOriginalRussian ? 'Русский (оригинал)' : 'Оригинал / Субтитры';
@@ -375,9 +420,13 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
   // Prefer server-side aggregator (/api/russian-players: Kodik + AniLibria + AnimeVost + Alloha + Kinobox)
   let russianSources = await fetchServerRussianPlayers(query, meta.imdbId, isAnime, meta.runtimeSeconds);
 
-  // Fallback directly from browser if /api route is unavailable (e.g., static preview)
+  // Fallback directly from browser if /api route is unavailable (e.g., static preview / APK)
   if (!russianSources) {
-    russianSources = isAnime ? await fetchAniLibertySources(query, meta.runtimeSeconds) : [];
+    const [kodikDirect, aniSources] = await Promise.all([
+      fetchKodikDirectSource(query, meta.imdbId),
+      isAnime ? fetchAniLibertySources(query, meta.runtimeSeconds) : Promise.resolve([]),
+    ]);
+    russianSources = [kodikDirect, ...aniSources].filter((s): s is PlayerSource => Boolean(s));
   }
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
