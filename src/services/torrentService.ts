@@ -15,6 +15,8 @@ export interface TorrentOption {
   voices?: string[];
   hdr?: string;
   sourceApi?: string;
+  browserAudioFriendly?: boolean;
+  unsupportedAudioLikely?: boolean;
   seasonMatch?: boolean;
   magnet: string;
   filename?: string;
@@ -160,6 +162,10 @@ function mapTorrentioStreams(
 
       const infoHash = st.infoHash!.toLowerCase();
       const fileIdx = typeof st.fileIdx === 'number' ? st.fileIdx : 0;
+      const explicitFriendly = /\b(aac|mp3|opus|vorbis|mp4)\b/i.test(combined) || /^yts$/i.test(tracker);
+      const unsupportedCodec = /\b(ac3|e-?ac3|eac3|dts(?:-?hd)?|truehd|atmos|dd5\.?1|ddp5\.?1|remux|bdremux|blu-?ray)\b/i.test(
+        combined
+      );
 
       return {
         id: `${infoHash}-${fileIdx}-${idx}`,
@@ -176,6 +182,8 @@ function mapTorrentioStreams(
         voices,
         hdr,
         sourceApi,
+        browserAudioFriendly: explicitFriendly || (!unsupportedCodec && /\b(web-?dl|webrip|hdrip)\b/i.test(combined)),
+        unsupportedAudioLikely: unsupportedCodec && !explicitFriendly,
         seasonMatch: true,
         magnet: parseMagnet(infoHash, st.behaviorHints?.filename || firstLine, st.sources),
         filename: st.behaviorHints?.filename,

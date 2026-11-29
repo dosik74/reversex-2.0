@@ -41,7 +41,7 @@ type QualityFilter = 'all' | '4k' | '1080p' | '720p' | 'sd';
 const WEBTOR_SDK_URL = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/index.min.js';
 const TORRSERVER_KEY = 'rx-torrserver-url';
 const CUSTOM_WEBTOR_KEY = 'rx-custom-webtor-url';
-const VOLUME_KEY = 'rx-torrent-volume';
+const VOLUME_KEY = 'rx-torrent-volume-v2';
 const DEFAULT_TORRSERVER_URL =
   (import.meta.env.VITE_TORRSERVER_URL as string | undefined) || 'http://127.0.0.1:8090';
 
@@ -89,6 +89,7 @@ function matchesVoice(t: TorrentOption, vf: string): boolean {
     return Boolean(t.hasSubtitles || (t.voices || []).some((v) => /субтитр|sub/i.test(v)));
   }
   if (vf === 'orig') return !t.isRussian;
+  if (vf === 'browser_audio') return !t.unsupportedAudioLikely;
   return (t.voices || []).some((v) => v === vf);
 }
 
@@ -138,7 +139,9 @@ export default function TorrentPlayer({
   const [bufferedEnd, setBufferedEnd] = useState(0);
   const [volume, setVolume] = useState<number>(() => {
     try {
-      const saved = Number(localStorage.getItem(VOLUME_KEY));
+      const raw = localStorage.getItem(VOLUME_KEY);
+      if (raw === null || raw.trim() === '') return 1;
+      const saved = Number(raw);
       return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 1;
     } catch {
       return 1;
@@ -150,6 +153,8 @@ export default function TorrentPlayer({
   const [showControls, setShowControls] = useState(true);
   const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'speed'>('none');
   const [skipFeedback, setSkipFeedback] = useState<string | null>(null);
+  const [audioUnsupported, setAudioUnsupported] = useState(false);
+  const triedSilentIdsRef = useRef<Set<string>>(new Set());
 
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
@@ -282,11 +287,24 @@ export default function TorrentPlayer({
         setTorrents(res.torrents);
         setSourcesUsed(res.sourcesUsed || []);
         setImdbId(res.imdbId);
+        triedSilentIdsRef.current.clear();
+
+        // Prefer browser-audio-compatible (AAC/MP4/WEB-DL/HDRip) Russian HD release first so Chrome/Edge plays sound
+        const bestFriendlyRu =
+          res.torrents.find(
+            (t) =>
+              t.isRussian &&
+              !t.unsupportedAudioLikely &&
+              (t.browserAudioFriendly || t.qualityRank <= 1080) &&
+              t.qualityRank >= 720 &&
+              t.seeds >= 2
+          ) ||
+          res.torrents.find((t) => t.isRussian && !t.unsupportedAudioLikely && t.seeds >= 2);
 
         const best1080Ru = res.torrents.find(
           (t) => t.isRussian && t.qualityRank === 1080 && t.seeds >= 2
         );
-        const bestAny = best1080Ru || res.torrents[0] || null;
+        const bestAny = bestFriendlyRu || best1080Ru || res.torrents[0] || null;
         setSelected(bestAny);
 
         const hasRu = res.torrents.some((t) => t.isRussian);
@@ -309,6 +327,7 @@ export default function TorrentPlayer({
 
   useEffect(() => {
     setVideoDecodeError(false);
+    setAudioUnsupported(false);
     setActiveMenu('none');
     if (torrServerStatus === 'online' && selected) {
       setStreamBuffering(true);
@@ -447,6 +466,32 @@ export default function TorrentPlayer({
     setActiveMenu('none');
     toast.success(`Качество: ${nextTorrent.quality}`, {
       description: nextTorrent.title.slice(0, 70),
+    });
+  };
+
+  const switchToBrowserAudioTorrent = () => {
+    if (selected) triedSilentIdsRef.current.add(selected.id);
+    const v = torrVideoRef.current;
+    if (v && Number.isFinite(v.currentTime) && v.currentTime > 2) {
+      pendingSeekRef.current = v.currentTime;
+    }
+    const candidates = torrents.filter((t) => !triedSilentIdsRef.current.has(t.id));
+    const next =
+      candidates.find((t) => t.isRussian && t.browserAudioFriendly && t.seeds >= 2) ||
+      candidates.find((t) => t.isRussian && !t.unsupportedAudioLikely && t.seeds >= 2) ||
+      candidates.find((t) => t.browserAudioFriendly && t.seeds >= 2) ||
+      candidates[0];
+
+    if (!next) {
+      toast.error('Другие совместимые раздачи не найдены', {
+        description: 'Откройте раздачу в VLC / PotPlayer через .m3u — там звук работает всегда.',
+      });
+      return;
+    }
+    setAudioUnsupported(false);
+    setSelected(next);
+    toast.success(`Переключено: ${next.quality}`, {
+      description: next.title.slice(0, 70),
     });
   };
 
@@ -776,6 +821,11 @@ export default function TorrentPlayer({
                 onLoadedData={() => setStreamBuffering(false)}
                 onCanPlay={() => setStreamBuffering(false)}
                 onPlay={() => {
+                  const v = torrVideoRef.current;
+                  if (v) {
+                    v.volume = volume;
+                    v.muted = muted;
+                  }
                   setIsPlaying(true);
                   kickHideTimer();
                 }}
@@ -803,6 +853,29 @@ export default function TorrentPlayer({
                   setCurrentTime(v.currentTime || 0);
                   if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
                   handleTorrentVideoProgress(false);
+
+                  if (v.currentTime >= 1.8 && !v.muted && v.volume > 0 && selected) {
+                    const anyV = v as unknown as {
+                      webkitAudioDecodedByteCount?: number;
+                      mozHasAudio?: boolean;
+                      audioTracks?: { length: number };
+                    };
+                    const zeroWebkitAudio =
+                      typeof anyV.webkitAudioDecodedByteCount === 'number' &&
+                      anyV.webkitAudioDecodedByteCount === 0;
+                    const noMozAudio = anyV.mozHasAudio === false;
+                    const emptyAudioTracks =
+                      anyV.audioTracks !== undefined && anyV.audioTracks.length === 0;
+                    if (zeroWebkitAudio || noMozAudio || emptyAudioTracks) {
+                      triedSilentIdsRef.current.add(selected.id);
+                      setAudioUnsupported(true);
+                    } else if (
+                      typeof anyV.webkitAudioDecodedByteCount === 'number' &&
+                      anyV.webkitAudioDecodedByteCount > 0
+                    ) {
+                      setAudioUnsupported(false);
+                    }
+                  }
                 }}
                 onEnded={() => {
                   setIsPlaying(false);
@@ -1152,6 +1225,36 @@ export default function TorrentPlayer({
         )}
       </div>
 
+      {/* Audio codec unsupported warning (AC3 / DTS in Chrome/Edge) */}
+      {torrServerStatus === 'online' && selected && audioUnsupported && !videoDecodeError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+          <div className="space-y-0.5 min-w-0">
+            <p className="font-semibold text-amber-300">
+              В этой раздаче нет звука в браузере (аудиокодек AC3 / DTS)
+            </p>
+            <p className="text-zinc-300">
+              Браузер не декодирует Dolby AC3/DTS из MKV. Переключитесь на совместимую раздачу (AAC / MP4 / WEB) или откройте поток в VLC.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={switchToBrowserAudioTorrent}
+              className="rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
+            >
+              Подобрать раздачу со звуком
+            </button>
+            <button
+              type="button"
+              onClick={downloadM3U}
+              className="rounded-full border border-white/20 bg-black px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition"
+            >
+              Открыть в VLC (.m3u)
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Selected torrent action strip */}
       {selected && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black px-3.5 py-2.5 text-xs">
@@ -1279,6 +1382,7 @@ export default function TorrentPlayer({
               [
                 ['all', 'Любая'],
                 ['ru', 'Русская'],
+                ['browser_audio', 'Со звуком в браузере'],
                 ['dub', 'Дубляж'],
                 ['sub', 'Субтитры'],
                 ['orig', 'Оригинал'],
@@ -1356,6 +1460,14 @@ export default function TorrentPlayer({
                             {v}
                           </span>
                         ))}
+                      {t.unsupportedAudioLikely && (
+                        <span
+                          title="В этой MKV/Remux раздаче вероятна дорожка AC3/DTS — для звука может понадобиться VLC (.m3u)"
+                          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                        >
+                          AC3/DTS
+                        </span>
+                      )}
                       {t.size && <span className="text-zinc-400">{t.size}</span>}
                       <span className="text-zinc-400">Сиды: {t.seeds}</span>
                       <span className="text-zinc-500">{t.tracker}</span>

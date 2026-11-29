@@ -133,6 +133,17 @@ function extractHashFromMagnet(magnet) {
   return m ? m[1].toLowerCase() : '';
 }
 
+function detectBrowserAudio(text, tracker) {
+  const explicitFriendly = /\b(aac|mp3|opus|vorbis|mp4)\b/i.test(text) || /^yts$/i.test(tracker);
+  const unsupportedCodec = /\b(ac3|e-?ac3|eac3|dts(?:-?hd)?|truehd|atmos|dd5\.?1|ddp5\.?1|remux|bdremux|blu-?ray)\b/i.test(
+    text
+  );
+  return {
+    browserAudioFriendly: explicitFriendly || (!unsupportedCodec && /\b(web-?dl|webrip|hdrip)\b/i.test(text)),
+    unsupportedAudioLikely: unsupportedCodec && !explicitFriendly,
+  };
+}
+
 function parseTorrentio(data, fallbackTitle, targetSeason, isSeries, sourceApi) {
   const streams = Array.isArray(data?.streams) ? data.streams : [];
   const list = [];
@@ -167,6 +178,7 @@ function parseTorrentio(data, fallbackTitle, targetSeason, isSeries, sourceApi) 
     const extraTrackers = (st.sources || [])
       .filter((s) => typeof s === 'string' && s.startsWith('tracker:'))
       .map((s) => s.slice('tracker:'.length));
+    const audioInfo = detectBrowserAudio(combined, tracker);
 
     list.push({
       id: `${infoHash}-${fileIdx}`,
@@ -183,6 +195,8 @@ function parseTorrentio(data, fallbackTitle, targetSeason, isSeries, sourceApi) 
       voices,
       hdr: hdr || undefined,
       sourceApi,
+      browserAudioFriendly: audioInfo.browserAudioFriendly,
+      unsupportedAudioLikely: audioInfo.unsupportedAudioLikely,
       seasonMatch: isSeries ? detectSeasonMatch(combined, [], targetSeason) : true,
       magnet: buildMagnet(infoHash, st.behaviorHints?.filename || firstLine, extraTrackers),
       filename: st.behaviorHints?.filename,
@@ -233,6 +247,7 @@ function parseJacRed(items, mediaType, targetSeason) {
     } catch {
       // ignore
     }
+    const audioInfo = detectBrowserAudio(item.title, tracker);
 
     list.push({
       id: `${infoHash}-0`,
@@ -249,6 +264,8 @@ function parseJacRed(items, mediaType, targetSeason) {
       voices,
       hdr: hdr || undefined,
       sourceApi: 'JacRed',
+      browserAudioFriendly: audioInfo.browserAudioFriendly,
+      unsupportedAudioLikely: audioInfo.unsupportedAudioLikely,
       seasonMatch,
       magnet: buildMagnet(infoHash, item.title, existingTrackers),
       typesMatched: itemTypes.includes(wantedType) ? 1 : 0,
