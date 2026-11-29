@@ -96,6 +96,7 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
     let ended = false;
     let qualitySource = '';
     let languageChosen = false;
+    let receivedState = false;
     let originalServer = '';
     let probeServer = '';
     let restoreTimer: number | undefined;
@@ -111,6 +112,7 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
       setOption(languageCommand.field, languageCommand.value);
     };
     const retryTimer = window.setInterval(() => {
+      if (!receivedState) frame.current?.contentWindow?.postMessage({ type: 'vidrift:get-state' }, origin);
       if (document.activeElement === frame.current) retryLanguage();
     }, 1500);
     const receive = (event: MessageEvent) => {
@@ -128,6 +130,7 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
         void start(player, season, episode); return;
       }
       if (season !== player.season || episode !== player.episode) return;
+      if (msg.type === 'vidrift:state') receivedState = true;
       if (msg.type === 'vidrift:state' && languageCommand && msg[languageCommand.field] === languageCommand.value) {
         needsPlayerClick = false;
         languageCommand = undefined;
