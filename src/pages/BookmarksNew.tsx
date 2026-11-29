@@ -543,7 +543,11 @@ function KinopoiskBookmarkRow({
           onSave={(r) => {
             updateRating(bookmark.id, r);
             setRatingOpen(false);
-            toast.success(`Оценка ${r} сохранена`);
+            toast.success(
+              r > 0 && bookmark.status !== 'watched' && bookmark.status !== 'favorite'
+                ? `Оценка ${r} сохранена • Статус → «Просмотрено»`
+                : `Оценка ${r} сохранена`
+            );
           }}
         />
       )}

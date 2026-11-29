@@ -720,6 +720,8 @@ export async function parseImportFile(file: File, source: ImportSource): Promise
 
 export const normTitle = (t: string) =>
   t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/ё/g, 'е')
     .replace(/[^a-z0-9а-я]+/gi, '')
@@ -896,7 +898,7 @@ export async function importParsedItems(
       prevRating <= 0 || (opts?.updateExistingRatings === true && prevRating !== it.userRating);
     if (!shouldUpdate) return false;
     const fields: Record<string, any> = { user_rating: it.userRating };
-    if (existingRow.status === 'planned' && targetStatus === 'watched') {
+    if (existingRow.status !== 'favorite' && targetStatus === 'watched') {
       fields.status = 'watched';
     }
     toUpdate.push({ id: existingRow.id, fields, isRatingUpdate: true });
@@ -950,6 +952,9 @@ export async function importParsedItems(
           const prevRating = Number(first.user_rating || 0);
           if (it.userRating && it.userRating > 0 && (prevRating <= 0 || opts?.updateExistingRatings)) {
             catalogFields.user_rating = it.userRating;
+            if (first.status !== 'favorite' && status === 'watched') {
+              catalogFields.status = 'watched';
+            }
           }
           toUpdate.push({ id: first.id, fields: catalogFields, isRatingUpdate: catalogFields.user_rating != null });
           for (const h of rest) {

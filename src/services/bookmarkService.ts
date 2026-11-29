@@ -12,11 +12,21 @@ export const addToBookmarks = async (
     // Check if already exists
     const existing = await checkBookmarkExists(userId, bookmark.contentId, bookmark.contentType);
 
+    const hasRating = (bookmark.userRating || 0) > 0;
+    const effectiveStatus: ContentStatus =
+      hasRating && bookmark.status !== 'favorite' ? 'watched' : bookmark.status;
+
     if (existing) {
-      // Update existing bookmark's status
+      const resolvedStatus: ContentStatus = hasRating
+        ? existing.status === 'favorite'
+          ? 'favorite'
+          : 'watched'
+        : bookmark.status;
+      // Update existing bookmark's status (and rating if provided)
       return await updateBookmark(existing.id, {
-        status: bookmark.status,
-        isFavorite: bookmark.status === 'favorite',
+        status: resolvedStatus,
+        isFavorite: resolvedStatus === 'favorite',
+        ...(hasRating ? { userRating: bookmark.userRating } : {}),
       });
     }
 
@@ -26,8 +36,8 @@ export const addToBookmarks = async (
       content_type: bookmark.contentType,
       content_id: String(bookmark.contentId),
       title: bookmark.title,
-      status: bookmark.status,
-      is_favorite: bookmark.isFavorite || false,
+      status: effectiveStatus,
+      is_favorite: effectiveStatus === 'favorite' || bookmark.isFavorite || false,
       user_rating: bookmark.userRating || 0,
       progress: bookmark.progress || 0,
       total_items: bookmark.totalItems || 0,
@@ -222,7 +232,19 @@ export const updateBookmarkRating = async (
   bookmarkId: string,
   newRating: number
 ): Promise<ContentBookmark | null> => {
-  return updateBookmark(bookmarkId, { userRating: newRating });
+  const updates: Partial<ContentBookmark> = { userRating: newRating };
+  if (newRating > 0) {
+    const { data: row } = await supabase
+      .from('content_bookmarks')
+      .select('status')
+      .eq('id', bookmarkId)
+      .maybeSingle();
+    if (!row || row.status !== 'favorite') {
+      updates.status = 'watched';
+      updates.isFavorite = false;
+    }
+  }
+  return updateBookmark(bookmarkId, updates);
 };
 
 /**

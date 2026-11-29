@@ -612,7 +612,7 @@ const Movies = () => {
               )}
               <div className="mv-hero-text flex flex-wrap items-center gap-2.5 mt-6" style={{ animationDelay: '240ms' }}>
                 <Link
-                  to={`/movie/${hero.id}`}
+                  to={`/watch/movie/${hero.id}`}
                   className="inline-flex items-center h-11 px-6 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-black text-sm font-black shadow-[0_10px_30px_-8px_rgba(251,191,36,0.7)] hover:brightness-110 active:scale-95 transition-all"
                 >
                   Смотреть

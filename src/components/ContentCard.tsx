@@ -29,6 +29,9 @@ const ContentCard = ({ bookmark, onUpdate, onDelete, onFavorite }: ContentCardPr
     onUpdate({
       ...bookmark,
       userRating: newRating,
+      ...(newRating > 0 && bookmark.status !== 'favorite'
+        ? { status: 'watched', isFavorite: false }
+        : {}),
     });
   };
 

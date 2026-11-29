@@ -44,6 +44,8 @@ export interface EnrichableItem {
 
 const norm = (s: string | undefined): string =>
   (s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/ё/g, 'е')
     .replace(/[^a-z0-9а-я]+/gi, '');
@@ -106,7 +108,8 @@ interface TmdbCandidate {
 async function searchTmdb(
   query: string,
   kind: 'movie' | 'series',
-  year?: string
+  year?: string,
+  language: 'ru-RU' | 'en-US' = 'ru-RU'
 ): Promise<TmdbCandidate[]> {
   const yearParam =
     year && /^\d{4}$/.test(year)
@@ -116,8 +119,8 @@ async function searchTmdb(
       : '';
   const url =
     kind === 'movie'
-      ? `${TMDB_BASE_URL}/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=ru-RU&page=1${yearParam}`
-      : `${TMDB_BASE_URL}/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=ru-RU&page=1${yearParam}`;
+      ? `${TMDB_BASE_URL}/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=${language}&page=1${yearParam}`
+      : `${TMDB_BASE_URL}/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}&language=${language}&page=1${yearParam}`;
   const res = await tmdbFetch(url); // кидает TmdbNetworkError — это fail, а не miss
   const data = await res.json();
   return kind === 'movie' ? data.results || [] : (data.results || []).map(normalizeTvItem);
@@ -362,29 +365,55 @@ export async function matchOne(
     const g = kind === 'movie' ? genreMaps.movie : genreMaps.tv;
     const allCandidates: TmdbCandidate[] = [];
     const queryTops: TmdbCandidate[] = [];
+    const ruById = new Map<number, TmdbCandidate>();
     const itemYear = item.year?.slice(0, 4);
+
+    const rememberRu = (list: TmdbCandidate[]) => {
+      for (const c of list) {
+        if (!ruById.has(c.id)) ruById.set(c.id, c);
+      }
+    };
+
     for (const q of queries) {
-      // searchTmdb кидает TmdbNetworkError — пробрасываем выше как fail (не miss)
-      let candidates = await searchTmdb(q, kind, itemYear);
+      // 1) Поиск на русском (предпочитаем русское название и описание)
+      let candidates = await searchTmdb(q, kind, itemYear, 'ru-RU');
+      rememberRu(candidates);
       let hit = pickExact(candidates, wanted, itemYear);
       if (!hit && itemYear) {
-        // Fallback без фильтра года (на случай смещения даты релиза на ±1 год в TMDB)
-        const wideCandidates = await searchTmdb(q, kind);
-        hit = pickExact(wideCandidates, wanted, itemYear);
-        candidates = [...candidates, ...wideCandidates];
+        const wideRu = await searchTmdb(q, kind, undefined, 'ru-RU');
+        rememberRu(wideRu);
+        hit = pickExact(wideRu, wanted, itemYear);
+        candidates = [...candidates, ...wideRu];
       }
       if (hit) return toEnrichment(hit, g);
+
+      // 2) Поиск на английском (критично для Letterboxd: Suzume, Léon: The Professional, аниме/неанглоязычного кино)
+      if (/[a-z]/i.test(q)) {
+        let enCandidates = await searchTmdb(q, kind, itemYear, 'en-US');
+        let enHit = pickExact(enCandidates, wanted, itemYear);
+        if (!enHit && itemYear) {
+          const wideEn = await searchTmdb(q, kind, undefined, 'en-US');
+          enHit = pickExact(wideEn, wanted, itemYear);
+          enCandidates = [...enCandidates, ...wideEn];
+        }
+        if (enHit) {
+          return toEnrichment(ruById.get(enHit.id) || enHit, g);
+        }
+        if (enCandidates[0] && (enCandidates[0].vote_count || 0) >= 5) queryTops.push(enCandidates[0]);
+        allCandidates.push(...enCandidates);
+      }
+
       if (candidates[0] && (candidates[0].vote_count || 0) >= 5) queryTops.push(candidates[0]);
       allCandidates.push(...candidates);
     }
     if (allowBase) {
       const base = pickBase(allCandidates, wantedBase);
-      if (base) return toEnrichment(base, g);
+      if (base) return toEnrichment(ruById.get(base.id) || base, g);
     }
     // Alt-check: сначала топ-1 каждого запроса, затем остальные по голосам
     const rest = [...allCandidates].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0));
     const altHit = await checkAltTitles([...queryTops, ...rest], kind, allowBase ? wantedBase : wanted);
-    if (altHit) return toEnrichment(altHit, g);
+    if (altHit) return toEnrichment(ruById.get(altHit.id) || altHit, g);
     return null;
   };
 

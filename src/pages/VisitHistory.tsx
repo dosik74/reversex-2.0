@@ -11,7 +11,7 @@ const sections: Record<string,string> = {
   '/music':'Музыка', '/books':'Книги', '/ws':'Watch', '/recommendations':'Рекомендации',
   '/tier-lists':'Тир-листы', '/admin':'Управление сайтом', '/tusau':'Тұсау',
 };
-const detailNames: Record<string,string> = { movie:'Фильм', series:'Сериал', game:'Игра',
+const detailNames: Record<string,string> = { movie:'Фильм', series:'Сериал', watch:'Просмотр', game:'Игра',
   person:'Персона', company:'Компания', studio:'Студия', profile:'Профиль', id:'Профиль', ws:'Сериал', bookmarks:'Закладки' };
 
 function readVisits(key:string): Visit[] {

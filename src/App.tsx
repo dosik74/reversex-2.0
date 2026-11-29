@@ -21,6 +21,7 @@ import ExploreMovies from "./pages/ExploreMovies";
 import MovieDetail from "./pages/MovieDetail";
 import SeriesPage from "./pages/Series";
 import SeriesDetail from "./pages/SeriesDetail";
+import Watch from "./pages/Watch";
 import PersonPage from "./pages/PersonPage";
 import CompanyPage from "./pages/CompanyPage";
 import StudioPage from "./pages/StudioPage";
@@ -204,6 +205,9 @@ const App = () => {
                     <Route path="/movie/:id" element={<MovieDetail />} />
                     <Route path="/series" element={<SeriesPage />} />
                     <Route path="/series/:id" element={<SeriesDetail />} />
+                    <Route path="/watch/movie/:id" element={<Watch mediaType="movie" />} />
+                    <Route path="/watch/series/:id" element={<Watch mediaType="series" />} />
+                    <Route path="/watch/series/:id/:season/:episode" element={<Watch mediaType="series" />} />
                     <Route path="/person/:id" element={<PersonPage />} />
                     <Route path="/company/:id" element={<CompanyPage />} />
                     <Route path="/studio/:type/:id" element={<StudioPage />} />

@@ -100,21 +100,41 @@ function ShowPage({ id }: { id?: string }) {
                 />
               )}
 
-              <a
-                href={show.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group relative flex items-center justify-center gap-4 w-full md:w-auto md:inline-flex bg-pink-600 hover:bg-pink-500 text-white font-bold py-5 px-10 rounded-2xl shadow-[0_0_40px_rgba(236,72,153,0.8)] transition-all transform hover:scale-105 border border-pink-400/50"
-              >
-              <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out rounded-2xl" />
-              <Play className="w-8 h-8 md:w-10 md:h-10 fill-white relative z-10" />
-              <span className="relative z-10 text-2xl md:text-3xl uppercase tracking-wider">
-                Смотреть сериал
-              </span>
-            </a>
-            <p className="text-gray-400 text-sm md:ml-2 mt-3 md:mt-0">
-              Откроется в новой вкладке (внешний плеер)
-            </p>
+              {tmdbId > 0 ? (
+                <Link
+                  to={`/watch/series/${tmdbId}/1/1`}
+                  className="group relative flex items-center justify-center gap-4 w-full md:w-auto md:inline-flex bg-pink-600 hover:bg-pink-500 text-white font-bold py-5 px-10 rounded-2xl shadow-[0_0_40px_rgba(236,72,153,0.8)] transition-all transform hover:scale-105 border border-pink-400/50"
+                >
+                  <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out rounded-2xl" />
+                  <Play className="w-8 h-8 md:w-10 md:h-10 fill-white relative z-10" />
+                  <span className="relative z-10 text-2xl md:text-3xl uppercase tracking-wider">
+                    Смотреть сериал
+                  </span>
+                </Link>
+              ) : (
+                <a
+                  href={show.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group relative flex items-center justify-center gap-4 w-full md:w-auto md:inline-flex bg-pink-600 hover:bg-pink-500 text-white font-bold py-5 px-10 rounded-2xl shadow-[0_0_40px_rgba(236,72,153,0.8)] transition-all transform hover:scale-105 border border-pink-400/50"
+                >
+                  <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-in-out rounded-2xl" />
+                  <Play className="w-8 h-8 md:w-10 md:h-10 fill-white relative z-10" />
+                  <span className="relative z-10 text-2xl md:text-3xl uppercase tracking-wider">
+                    Смотреть сериал
+                  </span>
+                </a>
+              )}
+              {tmdbId > 0 && (
+                <a
+                  href={show.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-400 hover:text-white text-sm md:ml-2 mt-3 md:mt-0 underline"
+                >
+                  Внешний источник
+                </a>
+              )}
             </div>
           </motion.div>
         </div>

@@ -157,6 +157,15 @@ export default function ContentActionsButton({
       toast.error('Оценка должна быть от 0 до 10');
       return;
     }
+    const prevStatus = bookmark?.status;
+    // Не просмотрев оценку не ставят: при выставлении оценки (> 0) автоматически переводим в «Просмотрено» (кроме «Избранное»)
+    const nextStatus: ContentStatus =
+      rating > 0
+        ? prevStatus === 'favorite'
+          ? 'favorite'
+          : 'watched'
+        : prevStatus || 'watched';
+
     setStatus({
       contentType,
       contentId,
@@ -166,11 +175,17 @@ export default function ContentActionsButton({
       genre,
       releaseYear,
       synopsis,
-      status: bookmark ? bookmark.status : 'watched',
+      status: nextStatus,
       userRating: rating,
       totalItems,
     });
-    toast.success(`Оценка ${rating} сохранена`);
+    toast.success(
+      prevStatus && prevStatus !== nextStatus && nextStatus === 'watched'
+        ? `Оценка ${rating} сохранена • Статус → «Просмотрено»`
+        : !prevStatus && nextStatus === 'watched'
+        ? `Оценка ${rating} сохранена • Добавлено в «Просмотрено»`
+        : `Оценка ${rating} сохранена`
+    );
     setShowRateModal(false);
     setRatingInput('');
     setOpen(false);

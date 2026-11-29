@@ -181,14 +181,18 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
       const existing = bookmarks.find(
         (b) => b.contentType === data.contentType && b.contentId === String(data.contentId)
       );
+      const nextStatus: ContentStatus =
+        data.userRating !== undefined && data.userRating > 0 && data.status !== 'favorite'
+          ? 'watched'
+          : data.status;
 
       // Optimistic instant update
       let optimisticRow: ContentBookmark;
       if (existing) {
         optimisticRow = {
           ...existing,
-          status: data.status,
-          isFavorite: data.status === 'favorite',
+          status: nextStatus,
+          isFavorite: nextStatus === 'favorite',
           userRating: data.userRating !== undefined ? data.userRating : existing.userRating,
           totalItems: data.totalItems && data.totalItems > 0 ? data.totalItems : existing.totalItems,
           updatedAt: now,
@@ -202,12 +206,12 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
           contentId: String(data.contentId),
           title: data.title,
           posterUrl: data.posterUrl,
-          status: data.status,
+          status: nextStatus,
           userRating: data.userRating ?? 0,
           externalRating: data.externalRating,
           progress: 0,
           totalItems: data.totalItems ?? 0,
-          isFavorite: data.status === 'favorite',
+          isFavorite: nextStatus === 'favorite',
           synopsis: data.synopsis,
           genre: data.genre,
           releaseYear: data.releaseYear,
@@ -220,7 +224,7 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
       // Background sync
       const sync = async () => {
         if (existing) {
-          const updates: any = { status: data.status, is_favorite: data.status === 'favorite', updated_at: now };
+          const updates: any = { status: nextStatus, is_favorite: nextStatus === 'favorite', updated_at: now };
           if (data.userRating !== undefined) updates.user_rating = data.userRating;
           if (data.totalItems && data.totalItems > 0) updates.total_items = data.totalItems;
           const { error } = await supabase.from('content_bookmarks').update(updates).eq('id', existing.id);
@@ -231,8 +235,8 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
             content_type: data.contentType,
             content_id: String(data.contentId),
             title: data.title,
-            status: data.status,
-            is_favorite: data.status === 'favorite',
+            status: nextStatus,
+            is_favorite: nextStatus === 'favorite',
             user_rating: data.userRating ?? 0,
             progress: 0,
             total_items: data.totalItems ?? 0,
@@ -298,13 +302,31 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
     (id, rating) => {
       const existing = bookmarks.find((b) => b.id === id);
       if (!existing) return;
+      const now = new Date().toISOString();
+      const nextStatus: ContentStatus =
+        rating > 0 && existing.status !== 'favorite' ? 'watched' : existing.status;
       const snapshot = bookmarks;
       setBookmarks((prev) =>
-        prev.map((b) => (b.id === id ? { ...b, userRating: rating, updatedAt: new Date().toISOString() } : b))
+        prev.map((b) =>
+          b.id === id
+            ? {
+                ...b,
+                userRating: rating,
+                status: nextStatus,
+                isFavorite: nextStatus === 'favorite',
+                updatedAt: now,
+              }
+            : b
+        )
       );
       supabase
         .from('content_bookmarks')
-        .update({ user_rating: rating, updated_at: new Date().toISOString() })
+        .update({
+          user_rating: rating,
+          status: nextStatus,
+          is_favorite: nextStatus === 'favorite',
+          updated_at: now,
+        })
         .eq('id', id)
         .then(({ error }) => {
           if (error) {

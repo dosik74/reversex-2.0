@@ -2,7 +2,7 @@ import './episodeChart.css';
 import EpisodePhotoImport from './EpisodePhotoImport';
 import { appearance, defaultAppearance, downloadChart, themes, type Appearance } from './episodeChartExport';
 import type { CSSProperties } from 'react';
-import { ChevronLeft, ChevronRight, SlidersHorizontal, Link2, Download } from 'lucide-react';
+import { ChevronLeft, ChevronRight, SlidersHorizontal, Link2, Download, Play } from 'lucide-react';
 import { imdbScore } from './TitleScores';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -193,7 +193,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
           <div className="min-w-0 flex-1"><DialogTitle>Сезон {active.season_number} · Серия {active.episode_number}</DialogTitle><DialogDescription>{title}</DialogDescription></div>
           <button aria-label="Следующая серия" disabled={!current || idx >= current.length-1} className="disabled:opacity-25" onClick={() => setActive(current[idx+1])}><ChevronRight/></button>
         </div>
-        <EpisodePanel key={active.id} episode={active} season={active.season_number} path={imdbEpisodePath(seriesId,active)} />
+        <EpisodePanel key={active.id} seriesId={seriesId} episode={active} season={active.season_number} path={imdbEpisodePath(seriesId,active)} />
       </DialogContent>}
     </Dialog>
   </section>;
@@ -223,7 +223,7 @@ function ScoreCell({ episode, seriesId, source, value, loading, onOpen }: { epis
   </button>;
 }
 
-function EpisodePanel({ episode, season, path }: { episode: Entry; season: number; path: string }) {
+function EpisodePanel({ seriesId, episode, season, path }: { seriesId: number; episode: Entry; season: number; path: string }) {
   const { user } = useAppContext();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -266,6 +266,15 @@ function EpisodePanel({ episode, season, path }: { episode: Entry; season: numbe
         <h3 className="text-xl font-bold">{episode.name}</h3>
         <p className="mt-1 text-sm text-neutral-400">{[episode.air_date, episode.runtime && `${episode.runtime} мин`].filter(Boolean).join(' · ')}</p>
         {episode.overview && <p className="mt-4 text-sm leading-relaxed text-neutral-300">{episode.overview}</p>}
+        <div className="mt-4">
+          <Link
+            to={`/watch/series/${seriesId}/${season}/${episode.episode_number}`}
+            className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 transition"
+          >
+            <Play className="w-4 h-4 fill-black" />
+            Смотреть серию
+          </Link>
+        </div>
       </div>
     </div>
     <div className="border-white/10 p-5 sm:border-l">
