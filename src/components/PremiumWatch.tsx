@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Globe, History, Play, Volume2 } from 'lucide-react';
+import { History, Play } from 'lucide-react';
 import { toast } from 'sonner';
 import supabase from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
@@ -39,36 +39,48 @@ export function useCanWatchPremium() {
   useEffect(() => {
     let version = 0;
     let uid = '';
+    const updateIfChanged = (nextOwner: string, nextChecked: boolean) => {
+      setState((prev) =>
+        prev.owner === nextOwner && prev.checked === nextChecked
+          ? prev
+          : { owner: nextOwner, checked: nextChecked }
+      );
+    };
     const check = async () => {
       const current = ++version;
       try {
-        const { data } = await supabase.rpc('can_watch_premium');
-        if (version === current) setState({ owner: data === true ? uid : '', checked: true });
+        const [{ data: premiumOk }, { data: adminOk }] = await Promise.all([
+          supabase.rpc('can_watch_premium'),
+          supabase.rpc('can_manage_accounts'),
+        ]);
+        if (version === current) {
+          updateIfChanged(premiumOk === true || adminOk === true ? uid : '', true);
+        }
       } catch {
-        if (version === current) setState({ owner: '', checked: true });
+        if (version === current) updateIfChanged('', true);
       }
     };
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user.id || '';
-      if (next !== uid) setState({ owner: '', checked: !next });
-      uid = next;
-      ++version;
-      if (uid) setTimeout(() => { if (uid === next) void check(); }, 0);
-      else setState({ owner: '', checked: true });
+      if (next !== uid) {
+        uid = next;
+        ++version;
+        if (!uid) {
+          updateIfChanged('', true);
+          return;
+        }
+        updateIfChanged('', false);
+        setTimeout(() => {
+          if (uid === next) void check();
+        }, 0);
+      }
     });
-    const refresh = () => {
-      if (uid && document.visibilityState === 'visible') void check();
-    };
-    const interval = window.setInterval(refresh, 30000);
-    document.addEventListener('visibilitychange', refresh);
     return () => {
       uid = '';
       ++version;
       subscription.unsubscribe();
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
 
@@ -224,10 +236,18 @@ export function PremiumPlayerFrame({
   const pendingSave = useRef(Promise.resolve());
   const frame = useRef<HTMLIFrameElement>(null);
   const missingNotifiedRef = useRef('');
+  const didInitialResumeRef = useRef(false);
+
+  // Keep callbacks in refs so inline arrows from parent never re-trigger playback start
+  const onEpisodeChangeRef = useRef(onEpisodeChange);
+  onEpisodeChangeRef.current = onEpisodeChange;
+  const onUnavailableRef = useRef(onUnavailable);
+  onUnavailableRef.current = onUnavailable;
 
   const start = useCallback(
     async (s?: number, e?: number) => {
       const current = ++generation.current;
+      didInitialResumeRef.current = false;
       setLoading(true);
       setNotice('');
       setPlayer(null);
@@ -243,13 +263,13 @@ export function PremiumPlayerFrame({
       if (current !== generation.current) return;
       setLoading(false);
       if (error || !data || new URL(data.url).origin !== VIDRIFT_ORIGIN) {
-        setNotice('Не удалось открыть плеер. Проверьте подключение и премиум-доступ.');
-        onUnavailable?.();
+        setNotice('Не удалось открыть плеер. Переключаемся на резервный источник.');
+        onUnavailableRef.current?.();
         return;
       }
       setPlayer({ kind, id, title, ...data });
     },
-    [kind, id, title, onUnavailable]
+    [kind, id, title]
   );
 
   useEffect(() => {
@@ -260,6 +280,7 @@ export function PremiumPlayerFrame({
     if (!player) return;
     let lastSeconds = player.seconds;
     let ended = false;
+    let isPaused = false;
     let qualitySource = '';
     let languageChosen = false;
     let receivedState = false;
@@ -268,6 +289,7 @@ export function PremiumPlayerFrame({
     let restoreTimer: number | undefined;
     let languageCommand: { field: string; value: string } | undefined;
     let needsPlayerClick = false;
+    let didRetryAfterPause = false;
 
     const markRussianMissing = () => {
       setRussianStatus('missing');
@@ -285,28 +307,43 @@ export function PremiumPlayerFrame({
       languageCommand = { field, value };
       frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', [field]: value }, VIDRIFT_ORIGIN);
     };
+
     const retryLanguage = () => {
-      if (!needsPlayerClick || !languageCommand) return;
+      if (isPaused || didRetryAfterPause || !needsPlayerClick || !languageCommand) return;
       needsPlayerClick = false;
+      didRetryAfterPause = true;
       setOption(languageCommand.field, languageCommand.value);
     };
+
     const retryTimer = window.setInterval(() => {
-      if (!receivedState) frame.current?.contentWindow?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
-      if (document.activeElement === frame.current) retryLanguage();
+      if (!receivedState) {
+        frame.current?.contentWindow?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
+      } else {
+        window.clearInterval(retryTimer);
+      }
     }, 1500);
 
     const receive = (event: MessageEvent) => {
       const msg = event.data;
       if (event.origin !== VIDRIFT_ORIGIN || event.source !== frame.current?.contentWindow || !msg) return;
+
+      if (msg.type === 'vidrift:paused') {
+        isPaused = true;
+        needsPlayerClick = false;
+      }
+      if (msg.type === 'vidrift:unpaused') {
+        isPaused = false;
+        retryLanguage();
+      }
       if (
         msg.type === 'vidrift:command-error' &&
         msg.reason === 'click-required' &&
         languageCommand &&
         (!msg.field || msg.field === languageCommand.field)
       ) {
-        needsPlayerClick = true;
+        needsPlayerClick = !isPaused;
       }
-      if (msg.type === 'vidrift:unpaused') retryLanguage();
+
       if (Number(msg.tmdbId) !== player.id) return;
       const msgSeason = player.kind === 'tv' ? Number(msg.season) : 0;
       const msgEpisode = player.kind === 'tv' ? Number(msg.episode) : 0;
@@ -319,19 +356,25 @@ export function PremiumPlayerFrame({
         msgEpisode > 0 &&
         (msgSeason !== player.season || msgEpisode !== player.episode)
       ) {
-        if (onEpisodeChange) {
-          onEpisodeChange(msgSeason, msgEpisode);
+        if (onEpisodeChangeRef.current) {
+          onEpisodeChangeRef.current(msgSeason, msgEpisode);
         } else {
           void start(msgSeason, msgEpisode);
         }
         return;
       }
       if (msgSeason !== player.season || msgEpisode !== player.episode) return;
-      if (msg.type === 'vidrift:state') receivedState = true;
+
+      if (msg.type === 'vidrift:state') {
+        receivedState = true;
+        window.clearInterval(retryTimer);
+      }
+
       if (msg.type === 'vidrift:state' && languageCommand && msg[languageCommand.field] === languageCommand.value) {
         needsPlayerClick = false;
         languageCommand = undefined;
       }
+
       if (msg.type === 'vidrift:state' && !languageChosen) {
         const audio = russianTrack(msg.audios);
         const source = russianTrack(msg.sources);
@@ -342,10 +385,10 @@ export function PremiumPlayerFrame({
           const track = audio || source;
           setRussianStatus('found');
           setRussianLabel(track?.label || 'Русский');
-          if (track && msg[field] !== track.value) setOption(field, track.value);
+          if (track && msg[field] !== track.value && !isPaused) setOption(field, track.value);
         } else if (!probeServer && msg.server && msg.sources?.length && Array.isArray(msg.servers)) {
           const multiAudio = msg.servers.find((server: Track) => server.label === 'Orion' && server.state !== 'failed');
-          if (multiAudio && multiAudio.value !== msg.server) {
+          if (multiAudio && multiAudio.value !== msg.server && !isPaused) {
             originalServer = msg.server;
             probeServer = multiAudio.value;
             setOption('server', probeServer);
@@ -356,26 +399,25 @@ export function PremiumPlayerFrame({
         } else if (probeServer && msg.server === probeServer && restoreTimer === undefined) {
           restoreTimer = window.setTimeout(() => {
             languageChosen = true;
-            setOption('server', originalServer);
+            if (!isPaused) setOption('server', originalServer);
             markRussianMissing();
           }, 8000);
         } else if (probeServer && msg.server !== probeServer && msg.server !== originalServer) {
           window.clearTimeout(restoreTimer);
           languageChosen = true;
           markRussianMissing();
-        } else if (!Array.isArray(msg.servers) || !msg.sources?.length) {
-          // Wait for full track metadata if still loading, otherwise notify
-          if (Array.isArray(msg.audios) && msg.audios.length > 0) {
-            languageChosen = true;
-            markRussianMissing();
-          }
+        } else if (Array.isArray(msg.audios) && msg.audios.length > 0) {
+          languageChosen = true;
+          markRussianMissing();
         }
       }
+
       if (msg.type === 'vidrift:wont-play') {
         setNotice('У плеера сейчас нет доступного источника для этого видео.');
         return;
       }
-      if (msg.type === 'vidrift:state' && Array.isArray(msg.qualities)) {
+
+      if (msg.type === 'vidrift:state' && Array.isArray(msg.qualities) && !isPaused) {
         const available = msg.qualities
           .map((q: { label: string; value: string }) => ({
             height: Number(/(\d{3,4})p/i.exec(q.label)?.[1]) || (/4k/i.test(q.label) ? 2160 : 0),
@@ -390,7 +432,9 @@ export function PremiumPlayerFrame({
         }
         return;
       }
+
       if (!['vidrift:progress', 'vidrift:paused', 'vidrift:ended'].includes(msg.type)) return;
+      if (msg.type === 'vidrift:progress') isPaused = false;
       const finished = msg.type === 'vidrift:ended';
       const seconds = finished ? lastSeconds : Math.floor(Number(msg.currentTime));
       if (!Number.isSafeInteger(seconds) || seconds < 0 || (!finished && seconds === 0 && lastSeconds > 0)) return;
@@ -425,27 +469,24 @@ export function PremiumPlayerFrame({
       window.clearInterval(retryTimer);
       window.removeEventListener('message', receive);
     };
-  }, [owner, player, start, onEpisodeChange]);
+  }, [owner, player, start]);
 
   useEffect(() => () => { ++generation.current; }, []);
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white">
-            <Globe className="w-3.5 h-3.5 text-amber-400" />
+          <span className="inline-flex items-center rounded-full bg-white/[0.06] px-3 py-1 text-xs font-semibold text-zinc-200">
             Язык по умолчанию: Русский
           </span>
           {russianStatus === 'found' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-300">
-              <CheckCircle2 className="w-3.5 h-3.5" />
+            <span className="inline-flex items-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-300">
               {russianLabel || 'Русский'}
             </span>
           )}
           {russianStatus === 'missing' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/35 px-3 py-1 text-xs font-medium text-amber-300">
-              <AlertTriangle className="w-3.5 h-3.5" />
+            <span className="inline-flex items-center rounded-full bg-amber-500/15 border border-amber-500/35 px-3 py-1 text-xs font-medium text-amber-300">
               Русской озвучки нет
             </span>
           )}
@@ -455,27 +496,24 @@ export function PremiumPlayerFrame({
       {russianStatus === 'missing' && (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100"
+          className="rounded-xl border border-amber-500/35 bg-black px-4 py-3 text-sm text-amber-100"
         >
-          <Volume2 className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-amber-300">Русская озвучка не найдена</p>
-            <p className="text-xs sm:text-sm text-amber-100/85">
-              Для этого видео нет русской звуковой дорожки. Воспроизведение идёт на языке оригинала (можно включить русские субтитры в настройках плеера).
-            </p>
-          </div>
+          <p className="font-semibold text-amber-300">Русская озвучка не найдена</p>
+          <p className="text-xs sm:text-sm text-amber-100/85 mt-0.5">
+            Для этого видео нет русской звуковой дорожки. Воспроизведение идёт на языке оригинала (можно включить русские субтитры в настройках плеера).
+          </p>
         </div>
       )}
 
       {notice && (
-        <div role="status" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+        <div role="status" className="rounded-xl border border-red-500/40 bg-black px-4 py-3 text-sm text-red-200">
           {notice}
         </div>
       )}
 
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)]">
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
         {loading ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/90 text-sm text-zinc-300">
+          <div className="absolute inset-0 flex items-center justify-center bg-black text-sm text-zinc-300">
             Загрузка плеера…
           </div>
         ) : player ? (
@@ -490,7 +528,10 @@ export function PremiumPlayerFrame({
             allowFullScreen
             onLoad={() => {
               const win = frame.current?.contentWindow;
-              if (player.seconds > 0) win?.postMessage({ type: 'vidrift:resume', currentTime: player.seconds }, VIDRIFT_ORIGIN);
+              if (!didInitialResumeRef.current && player.seconds > 0) {
+                didInitialResumeRef.current = true;
+                win?.postMessage({ type: 'vidrift:resume', currentTime: player.seconds }, VIDRIFT_ORIGIN);
+              }
               win?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
             }}
           />

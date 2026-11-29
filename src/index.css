@@ -1,5 +1,24 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=Instrument+Serif:ital@0;1&display=swap');
 
+@font-face {
+  font-family: "Monplesir Script";
+  src:
+    local("Monplesir Script"),
+    local("Monplesir"),
+    url("/fonts/MonplesirScript.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Soyuz Grotesk";
+  src:
+    local("Soyuz Grotesk"),
+    local("Soyuz Grotesk Bold"),
+    url("/fonts/SoyuzGrotesk-Bold.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -175,6 +194,12 @@ All colors MUST be HSL.
   }
   .font-pixel {
     font-family: 'Space Grotesk', monospace !important;
+  }
+  .font-monplesir {
+    font-family: 'Monplesir Script', 'Martina Script', cursive !important;
+  }
+  .font-soyuz {
+    font-family: 'Soyuz Grotesk', 'Space Grotesk', 'Inter', sans-serif !important;
   }
 
   h1, h2, h3, h4, h5, h6 {

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { AlertTriangle, CheckCircle2, Globe, Loader2, MonitorPlay, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   resolvePlayerSources,
@@ -82,7 +81,6 @@ export default function VideoPlayer({
     };
   }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint]);
 
-  // Attach HLS stream when active source is HLS
   useEffect(() => {
     if (!activeSource || activeSource.kind !== 'hls') {
       if (hlsRef.current) {
@@ -164,30 +162,26 @@ export default function VideoPlayer({
 
   return (
     <div className="space-y-3">
-      {/* Top toolbar: Language & Source switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5">
+      {/* Top toolbar: Language & Quality switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white">
-            <Globe className="w-3.5 h-3.5 text-amber-400" />
+          <span className="inline-flex items-center rounded-full bg-white/[0.06] px-3 py-1 text-xs font-semibold text-zinc-200">
             Язык по умолчанию: Русский
           </span>
 
           {!loading && activeSource && (
             activeSource.language === 'ru' && !hlsRussianMissing ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-300">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-300">
                 {activeSource.translation || activeSource.languageLabel}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/35 px-3 py-1 text-xs font-medium text-amber-300">
-                <AlertTriangle className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center rounded-full bg-amber-500/15 border border-amber-500/35 px-3 py-1 text-xs font-medium text-amber-300">
                 Русской озвучки нет
               </span>
             )
           )}
         </div>
 
-        {/* Quality selector for HLS */}
         {activeSource?.kind === 'hls' && activeSource.qualities && activeSource.qualities.length > 0 && (
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-zinc-400 mr-1">Качество:</span>
@@ -198,8 +192,8 @@ export default function VideoPlayer({
                 onClick={() => setSelectedQualityUrl(q.url)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                   selectedQualityUrl === q.url
-                    ? 'bg-amber-400 text-black'
-                    : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                    ? 'bg-white text-black'
+                    : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.14]'
                 }`}
               >
                 {q.label}
@@ -209,30 +203,24 @@ export default function VideoPlayer({
         )}
       </div>
 
-      {/* Prominent notification when Russian language is unavailable */}
+      {/* Notification when Russian language is unavailable */}
       {showMissingRussianBanner && (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100"
+          className="rounded-xl border border-amber-500/35 bg-black px-4 py-3 text-sm text-amber-100"
         >
-          <Volume2 className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <p className="font-semibold text-amber-300">
-              Русская озвучка отсутствует
-            </p>
-            <p className="text-xs sm:text-sm text-amber-100/85">
-              {resolution?.russianUnavailableNotice ||
-                'В текущем источнике нет русской звуковой дорожки. Вы можете выбрать другой плеер ниже или включить русские субтитры в настройках видео.'}
-            </p>
-          </div>
+          <p className="font-semibold text-amber-300">Русская озвучка отсутствует</p>
+          <p className="text-xs sm:text-sm text-amber-100/85 mt-0.5">
+            {resolution?.russianUnavailableNotice ||
+              'В текущем источнике нет русской звуковой дорожки. Вы можете выбрать другой плеер ниже или включить русские субтитры в настройках видео.'}
+          </p>
         </div>
       )}
 
       {/* Player Frame */}
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/15 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)]">
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
         {loading ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-950/90 text-zinc-300">
-            <Loader2 className="w-9 h-9 animate-spin text-amber-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black text-zinc-300">
             <p className="text-sm font-medium">Ищем плеер с русской озвучкой...</p>
           </div>
         ) : activeSource?.kind === 'hls' ? (
@@ -245,8 +233,7 @@ export default function VideoPlayer({
               className="w-full h-full bg-black"
             />
             {hlsError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-6 text-center">
-                <AlertTriangle className="w-8 h-8 text-amber-400" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/95 p-6 text-center">
                 <p className="text-sm text-zinc-200 max-w-md">{hlsError}</p>
                 {resolution && resolution.sources.length > 1 && (
                   <button
@@ -255,7 +242,7 @@ export default function VideoPlayer({
                       const next = resolution.sources.find((s) => s.id !== activeSource.id);
                       if (next) handleSelectSource(next);
                     }}
-                    className="rounded-full bg-amber-400 px-4 py-2 text-xs font-bold text-black hover:brightness-110 transition"
+                    className="rounded-full bg-white px-4 py-2 text-xs font-bold text-black hover:bg-white/90 transition"
                   >
                     Переключить источник
                   </button>
@@ -274,8 +261,7 @@ export default function VideoPlayer({
             referrerPolicy="origin"
           />
         ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-zinc-400">
-            <MonitorPlay className="w-10 h-10 opacity-50" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-zinc-400">
             <p className="text-sm">Плеер временно недоступен</p>
           </div>
         )}
@@ -292,16 +278,13 @@ export default function VideoPlayer({
                 key={src.id}
                 type="button"
                 onClick={() => handleSelectSource(src)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all border ${
+                className={`inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all border ${
                   isActive
                     ? 'bg-white text-black border-white shadow-md'
-                    : 'bg-white/[0.06] text-zinc-300 border-white/10 hover:bg-white/[0.14] hover:text-white'
+                    : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08] hover:text-white'
                 }`}
               >
-                {src.language === 'ru' && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Русская озвучка" />
-                )}
-                <span>{src.name}</span>
+                {src.name}
               </button>
             );
           })}

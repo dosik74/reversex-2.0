@@ -7,7 +7,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Link } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
-import { MessageSquare, Send, Trash2, User } from "lucide-react";
 import { toast } from "sonner";
 
 interface CommentProfile {
@@ -152,12 +151,11 @@ const CommentsList = ({
   };
 
   return (
-    <Card className={`border-white/10 bg-black/40 backdrop-blur-md ${className}`}>
+    <Card className={`border-white/[0.08] bg-black ${className}`}>
       <CardHeader className="pb-4">
-        <CardTitle className="flex items-center justify-between gap-2 text-lg sm:text-xl">
-          <span className="flex items-center gap-2">
-            <MessageSquare className="w-5 h-5 text-amber-400" />
-            <span>{title}</span>
+        <CardTitle className="flex items-center justify-between gap-2">
+          <span className="font-monplesir text-2xl sm:text-3xl font-normal tracking-wide text-white">
+            {title}
           </span>
           <span className="text-xs font-normal text-muted-foreground tabular-nums">
             {comments.length}
@@ -172,22 +170,21 @@ const CommentsList = ({
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               rows={3}
-              className="bg-white/[0.04] border-white/10 focus-visible:ring-amber-400/50 resize-none"
+              className="bg-[#050507] border-white/[0.08] focus-visible:ring-white/30 resize-none text-white placeholder:text-zinc-500"
               disabled={submitting}
             />
             <div className="flex justify-end">
               <Button
                 type="submit"
                 disabled={submitting || !newComment.trim()}
-                className="rounded-full px-5 gap-2 bg-white text-black hover:bg-white/90 font-semibold"
+                className="rounded-full px-5 bg-white text-black hover:bg-white/90 font-semibold"
               >
-                <Send className="w-4 h-4" />
                 {submitting ? 'Отправка...' : 'Отправить'}
               </Button>
             </div>
           </form>
         ) : (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3.5 text-sm">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#050507] px-4 py-3.5 text-sm">
             <span className="text-muted-foreground">
               Войдите в аккаунт, чтобы написать комментарий
             </span>
@@ -202,11 +199,11 @@ const CommentsList = ({
         <div className="space-y-3">
           {loading ? (
             [...Array(3)].map((_, i) => (
-              <div key={i} className="flex gap-3 p-3 rounded-xl bg-white/[0.03]">
-                <div className="w-10 h-10 rounded-full bg-muted animate-pulse shrink-0" />
+              <div key={i} className="flex gap-3 p-3 rounded-xl bg-[#050507]">
+                <div className="w-10 h-10 rounded-full bg-zinc-900 animate-pulse shrink-0" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-4 bg-muted animate-pulse rounded w-1/4" />
-                  <div className="h-3 bg-muted animate-pulse rounded w-full" />
+                  <div className="h-4 bg-zinc-900 animate-pulse rounded w-1/4" />
+                  <div className="h-3 bg-zinc-900 animate-pulse rounded w-full" />
                 </div>
               </div>
             ))
@@ -229,16 +226,16 @@ const CommentsList = ({
               return (
                 <div
                   key={comment.id}
-                  className="group flex gap-3 p-3.5 rounded-xl border border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.06] transition-colors"
+                  className="group flex gap-3 p-3.5 rounded-xl border border-white/[0.06] bg-[#050507] hover:bg-[#0b0b0f] transition-colors"
                 >
                   <Link
                     to={profileTo}
                     title={`Открыть профиль ${displayName}`}
                     className="shrink-0"
                   >
-                    <Avatar className="w-10 h-10 ring-1 ring-white/15 group-hover:ring-amber-400/70 transition-all">
+                    <Avatar className="w-10 h-10 ring-1 ring-white/15 group-hover:ring-white/60 transition-all">
                       <AvatarImage src={comment.profiles?.avatar_url || undefined} />
-                      <AvatarFallback className="bg-white/10 text-white font-semibold">
+                      <AvatarFallback className="bg-zinc-900 text-white font-semibold">
                         {displayName[0]?.toUpperCase() || 'П'}
                       </AvatarFallback>
                     </Avatar>
@@ -247,7 +244,7 @@ const CommentsList = ({
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mb-1">
                       <Link
                         to={profileTo}
-                        className="inline-flex items-center gap-1.5 font-semibold text-sm text-white hover:text-amber-300 transition-colors"
+                        className="inline-flex items-center gap-1.5 font-semibold text-sm text-white hover:underline transition-colors"
                       >
                         <span>{displayName}</span>
                         {comment.profiles?.username && (
@@ -260,9 +257,8 @@ const CommentsList = ({
                         <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                           <Link
                             to={profileTo}
-                            className="inline-flex items-center gap-0.5 hover:text-white transition-colors"
+                            className="hover:text-white transition-colors"
                           >
-                            <User className="w-3 h-3" />
                             Профиль
                           </Link>
                           <span>·</span>
@@ -292,10 +288,9 @@ const CommentsList = ({
                           <button
                             type="button"
                             onClick={() => handleDelete(comment.id)}
-                            title="Удалить комментарий"
-                            className="p-1 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                            className="text-xs text-zinc-500 hover:text-red-400 transition-colors"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            Удалить
                           </button>
                         )}
                       </div>
