@@ -6,8 +6,33 @@ import supabase from '@/lib/supabase';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import AccountModeration from '@/components/AccountModeration';
 
 const AdminDashboard = () => {
+  const [access, setAccess] = useState<'loading' | 'allowed' | 'denied'>('loading');
+  useEffect(() => {
+    let revision = 0;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const current = ++revision;
+      if (!session) { setAccess('denied'); return; }
+      setAccess('loading');
+      setTimeout(async () => {
+        if (current !== revision) return;
+        try {
+          const { data, error } = await supabase.rpc('can_manage_accounts');
+          if (current === revision) setAccess(data === true && !error ? 'allowed' : 'denied');
+        } catch {
+          if (current === revision) setAccess('denied');
+        }
+      }, 0);
+    });
+    return () => { ++revision; subscription.unsubscribe(); };
+  }, []);
+  if (access !== 'allowed') return <p className="p-8">{access === 'loading' ? 'Проверка доступа…' : 'Доступ только для администратора'}</p>;
+  return <AdminContent />;
+};
+
+const AdminContent = () => {
   const [onlineNow, setOnlineNow] = useState<number>(0);
   const [today, setToday] = useState<number>(0);
   const [yesterday, setYesterday] = useState<number>(0);
@@ -121,6 +146,7 @@ const AdminDashboard = () => {
           </Button>
         </div>
 
+        <AccountModeration />
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <MetricCard 
