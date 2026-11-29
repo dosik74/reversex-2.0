@@ -62,12 +62,23 @@ const normalizeTitle = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const SPINOFF_WORDS =
+  /\b(break\s*time|перерыв|chibi|чиби|petit|mini|мини|special|спешл|спэшл|ova|oad|ona|pv|recap|рекап|summary)\b/i;
+
 const titlesMatch = (a: string, b: string): boolean => {
   const na = normalizeTitle(a);
   const nb = normalizeTitle(b);
   if (!na || !nb) return false;
   if (na === nb) return true;
-  if (na.length >= 6 && nb.length >= 6 && (na.includes(nb) || nb.includes(na))) return true;
+  if (SPINOFF_WORDS.test(nb) && !SPINOFF_WORDS.test(na)) return false;
+  if (
+    na.length >= 8 &&
+    nb.length >= 8 &&
+    Math.min(na.length, nb.length) / Math.max(na.length, nb.length) >= 0.55 &&
+    (na.includes(nb) || nb.includes(na))
+  ) {
+    return true;
+  }
   const wordsA = na.split(' ').filter((w) => w.length > 2);
   const wordsB = new Set(nb.split(' ').filter((w) => w.length > 2));
   if (wordsA.length === 0 || wordsB.size === 0) return false;
@@ -130,7 +141,8 @@ async function fetchTmdbPlaybackMeta(mediaType: 'movie' | 'series', tmdbId: numb
 async function fetchServerRussianPlayers(
   query: MediaQuery,
   imdbId: string | null,
-  isAnime: boolean
+  isAnime: boolean,
+  runtimeSeconds: number
 ): Promise<PlayerSource[] | null> {
   const params = new URLSearchParams({
     type: query.mediaType,
@@ -140,6 +152,7 @@ async function fetchServerRussianPlayers(
     year: query.year || '',
     season: String(query.season || 1),
     episode: String(query.episode || 1),
+    runtime: String(Math.round(runtimeSeconds / 60)),
     isAnime: isAnime ? '1' : '0',
   });
   if (imdbId) params.set('imdbId', imdbId);
@@ -162,6 +175,7 @@ interface AniLibertySearchItem {
 interface AniLibertyEpisode {
   id: string;
   ordinal: number;
+  duration?: number | null;
   name?: string | null;
   hls_480?: string | null;
   hls_720?: string | null;
@@ -174,7 +188,7 @@ interface AniLibertyRelease {
   episodes?: AniLibertyEpisode[];
 }
 
-async function fetchAniLibertySources(query: MediaQuery): Promise<PlayerSource[]> {
+async function fetchAniLibertySources(query: MediaQuery, runtimeSeconds: number): Promise<PlayerSource[]> {
   const candidates = [query.title, query.originalTitle].filter((v): v is string => Boolean(v?.trim()));
   if (candidates.length === 0) return [];
 
@@ -240,6 +254,9 @@ async function fetchAniLibertySources(query: MediaQuery): Promise<PlayerSource[]
     (query.mediaType === 'movie' ? release.episodes?.[0] : undefined);
 
   if (ep) {
+    if (runtimeSeconds >= 900 && ep.duration && ep.duration > 0 && ep.duration < 480) {
+      return [];
+    }
     const qualities: StreamQualityOption[] = [];
     if (ep.hls_1080) qualities.push({ label: '1080p', url: ep.hls_1080 });
     if (ep.hls_720) qualities.push({ label: '720p', url: ep.hls_720 });
@@ -356,11 +373,11 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
   const isAnime = Boolean(query.isAnimeHint || meta.isAnime || meta.originalLanguage === 'ja');
 
   // Prefer server-side aggregator (/api/russian-players: Kodik + AniLibria + AnimeVost + Alloha + Kinobox)
-  let russianSources = await fetchServerRussianPlayers(query, meta.imdbId, isAnime);
+  let russianSources = await fetchServerRussianPlayers(query, meta.imdbId, isAnime, meta.runtimeSeconds);
 
   // Fallback directly from browser if /api route is unavailable (e.g., static preview)
   if (!russianSources) {
-    russianSources = isAnime ? await fetchAniLibertySources(query) : [];
+    russianSources = isAnime ? await fetchAniLibertySources(query, meta.runtimeSeconds) : [];
   }
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);

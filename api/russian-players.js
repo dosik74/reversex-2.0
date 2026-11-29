@@ -14,12 +14,23 @@ function normalizeTitle(s) {
     .trim();
 }
 
+const SPINOFF_WORDS =
+  /\b(break\s*time|перерыв|chibi|чиби|petit|mini|мини|special|спешл|спэшл|ova|oad|ona|pv|recap|рекап|summary)\b/i;
+
 function titlesMatch(a, b) {
   const na = normalizeTitle(a);
   const nb = normalizeTitle(b);
   if (!na || !nb) return false;
   if (na === nb) return true;
-  if (na.length >= 5 && nb.length >= 5 && (na.includes(nb) || nb.includes(na))) return true;
+  if (SPINOFF_WORDS.test(nb) && !SPINOFF_WORDS.test(na)) return false;
+  if (
+    na.length >= 8 &&
+    nb.length >= 8 &&
+    Math.min(na.length, nb.length) / Math.max(na.length, nb.length) >= 0.55 &&
+    (na.includes(nb) || nb.includes(na))
+  ) {
+    return true;
+  }
   const wordsA = na.split(' ').filter((w) => w.length > 2);
   const wordsB = new Set(nb.split(' ').filter((w) => w.length > 2));
   if (wordsA.length === 0 || wordsB.size === 0) return false;
@@ -80,12 +91,13 @@ async function findShikimoriId({ title, originalTitle, year, season, type }) {
 
     const scored = data
       .map((item) => {
+        if (['pv', 'cm', 'music'].includes(item.kind)) return null;
         const names = [item.name, item.russian].filter(Boolean);
         const matched = candidates.some((c) => names.some((n) => titlesMatch(c, n)));
         if (!matched) return null;
         let score = 10;
         if (type === 'movie' && item.kind === 'movie') score += 5;
-        if (type === 'series' && item.kind !== 'movie') score += 5;
+        if (type === 'series' && item.kind === 'tv') score += 6;
         if (year && item.aired_on && String(item.aired_on).startsWith(String(year))) score += 4;
         if (season > 1 && names.some((n) => new RegExp(`\\b${season}\\b`).test(n))) score += 6;
         return { id: item.id, score };
@@ -150,7 +162,7 @@ async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, seas
   return null;
 }
 
-async function fetchAniLibriaSources({ type, title, originalTitle, year, season, episode }) {
+async function fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes }) {
   const candidates = [title, originalTitle].filter((v) => Boolean(v && v.trim()));
   if (candidates.length === 0) return [];
 
@@ -204,6 +216,12 @@ async function fetchAniLibriaSources({ type, title, originalTitle, year, season,
   const ep =
     release.episodes?.find((e) => e.ordinal === targetEpNum) ||
     (type === 'movie' ? release.episodes?.[0] : undefined);
+
+  // Reject short chibi/break-time spin-offs (< 8 min) when expected episode runtime is >= 15 min
+  const expectedMin = Number(runtimeMinutes || 0);
+  if (ep && expectedMin >= 15 && ep.duration > 0 && ep.duration < 480) {
+    return [];
+  }
 
   if (ep) {
     const qualities = [];
@@ -392,6 +410,7 @@ export default async function russianPlayers(req, res) {
   const year = u.searchParams.get('year') || '';
   const season = Number(u.searchParams.get('season') || 1);
   const episode = Number(u.searchParams.get('episode') || 1);
+  const runtimeMinutes = Number(u.searchParams.get('runtime') || 0);
   const isAnime = u.searchParams.get('isAnime') === '1';
 
   res.setHeader('Content-Type', 'application/json');
@@ -405,7 +424,7 @@ export default async function russianPlayers(req, res) {
   const [kodik, anilibria, animevost, alloha, kinobox] = await Promise.all([
     fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime }),
     isAnime
-      ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode })
+      ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })
       : Promise.resolve([]),
     isAnime
       ? fetchAnimeVostSource({ type, title, originalTitle, season, episode })
