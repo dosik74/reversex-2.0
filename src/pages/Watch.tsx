@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
 import TorrentPlayer from '@/components/TorrentPlayer';
+import { fetchTorrentsForMedia } from '@/services/torrentService';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import CommentsList from '@/components/CommentsList';
@@ -160,6 +161,31 @@ export default function Watch({ mediaType }: WatchProps) {
     ? String(new Date(details.release_date).getFullYear())
     : '';
   const isAnimeHint = Boolean(details?.genres?.some((g) => g.id === 16));
+
+  // Prefetch torrents in background so switching to Torrents tab is instant
+  useEffect(() => {
+    if (!details || !Number.isFinite(contentId) || contentId <= 0) return;
+    const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : undefined;
+    void fetchTorrentsForMedia({
+      mediaType,
+      tmdbId: contentId,
+      title: details.title,
+      originalTitle: details.original_title,
+      year: releaseYear,
+      season: mediaType === 'series' ? activeSeasonNumber : undefined,
+      episode: epNum,
+      isAnimeHint,
+    });
+  }, [
+    details,
+    contentId,
+    mediaType,
+    releaseYear,
+    activeSeasonNumber,
+    activeEpisode?.episode_number,
+    activeEpisodeNumber,
+    isAnimeHint,
+  ]);
 
   // Ensure iframe players (e.g. Kodik / VidSrc) also show a watch progress bar on posters
   useEffect(() => {
@@ -328,6 +354,9 @@ export default function Watch({ mediaType }: WatchProps) {
                   mediaType={mediaType}
                   tmdbId={contentId}
                   title={details.title}
+                  originalTitle={details.original_title}
+                  year={releaseYear}
+                  isAnimeHint={isAnimeHint}
                   season={mediaType === 'series' ? activeSeasonNumber : undefined}
                   episode={
                     mediaType === 'series'

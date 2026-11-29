@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import episodeRating from "./api/episode-rating.js";
 import russianPlayers from "./api/russian-players.js";
+import torrentsHandler from "./api/torrents.js";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
@@ -20,10 +21,12 @@ export default defineConfig(({ mode }) => ({
     configureServer(server) {
       server.middlewares.use("/api/episode-rating", episodeRating);
       server.middlewares.use("/api/russian-players", russianPlayers);
+      server.middlewares.use("/api/torrents", torrentsHandler);
     },
     configurePreviewServer(server) {
       server.middlewares.use("/api/episode-rating", episodeRating);
       server.middlewares.use("/api/russian-players", russianPlayers);
+      server.middlewares.use("/api/torrents", torrentsHandler);
     },
   } satisfies Plugin, react(), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {

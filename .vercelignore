@@ -18,3 +18,4 @@ yarn-error.log*
 api/*
 !api/episode-rating.js
 !api/russian-players.js
+!api/torrents.js
