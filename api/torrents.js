@@ -134,12 +134,14 @@ function extractHashFromMagnet(magnet) {
 }
 
 function detectBrowserAudio(text, tracker) {
-  const explicitFriendly = /\b(aac|mp3|opus|vorbis|mp4)\b/i.test(text) || /^yts$/i.test(tracker);
-  const unsupportedCodec = /\b(ac3|e-?ac3|eac3|dts(?:-?hd)?|truehd|atmos|dd5\.?1|ddp5\.?1|remux|bdremux|blu-?ray)\b/i.test(
-    text
-  );
+  const explicitFriendly =
+    /\b(aac|mp3|opus|vorbis|mp4)\b/i.test(text) || /^(yts|aniliberty|anilibria)$/i.test(tracker);
+  const unsupportedCodec =
+    /\b(ac3|e-?ac3|eac3|dts(?:-?hd)?|truehd|atmos|dd5\.?1|ddp5\.?1|remux|bdremux|blu-?ray|bdrip|web-?dl)\b/i.test(
+      text
+    );
   return {
-    browserAudioFriendly: explicitFriendly || (!unsupportedCodec && /\b(web-?dl|webrip|hdrip)\b/i.test(text)),
+    browserAudioFriendly: explicitFriendly,
     unsupportedAudioLikely: unsupportedCodec && !explicitFriendly,
   };
 }

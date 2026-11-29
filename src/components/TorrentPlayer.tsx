@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
 import {
+  Languages,
   Maximize,
   Minimize,
   Pause,
@@ -42,8 +44,17 @@ const WEBTOR_SDK_URL = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/i
 const TORRSERVER_KEY = 'rx-torrserver-url';
 const CUSTOM_WEBTOR_KEY = 'rx-custom-webtor-url';
 const VOLUME_KEY = 'rx-torrent-volume-v2';
+const TORRSERVER_GST_WIN_URL =
+  'https://github.com/YouROK/TorrServer/releases/latest/download/TorrServer-gst-windows-amd64.exe';
 const DEFAULT_TORRSERVER_URL =
   (import.meta.env.VITE_TORRSERVER_URL as string | undefined) || 'http://127.0.0.1:8090';
+
+interface GstAudioTrack {
+  index: number;
+  title: string;
+  language: string;
+  codec: string;
+}
 
 function ensureWebtorSdk(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -128,6 +139,10 @@ export default function TorrentPlayer({
     }
   });
   const [torrServerStatus, setTorrServerStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [gstCapable, setGstCapable] = useState(false);
+  const [gstActive, setGstActive] = useState(false);
+  const [gstAudioTracks, setGstAudioTracks] = useState<GstAudioTrack[]>([]);
+  const [gstAudioIdx, setGstAudioIdx] = useState<number>(0);
   const [streamBuffering, setStreamBuffering] = useState(false);
   const [videoDecodeError, setVideoDecodeError] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -151,10 +166,11 @@ export default function TorrentPlayer({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
-  const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'speed'>('none');
+  const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'speed' | 'audio'>('none');
   const [skipFeedback, setSkipFeedback] = useState<string | null>(null);
   const [audioUnsupported, setAudioUnsupported] = useState(false);
   const triedSilentIdsRef = useRef<Set<string>>(new Set());
+  const hlsRef = useRef<Hls | null>(null);
 
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
@@ -251,8 +267,22 @@ export default function TorrentPlayer({
       );
       if (hit !== base) setTorrServerUrl(hit);
       setTorrServerStatus('online');
+
+      // Check whether this TorrServer build includes GStreamer (-gst) audio transcoding
+      try {
+        const gstRes = await fetch(`${hit}/gst/echo`, { signal: AbortSignal.timeout(1200) });
+        if (gstRes.ok) {
+          const gstJson = (await gstRes.json()) as { gstreamer?: { works?: boolean } };
+          setGstCapable(Boolean(gstJson?.gstreamer?.works));
+        } else {
+          setGstCapable(false);
+        }
+      } catch {
+        setGstCapable(false);
+      }
     } catch {
       setTorrServerStatus('offline');
+      setGstCapable(false);
     }
   }, []);
 
@@ -329,12 +359,125 @@ export default function TorrentPlayer({
     setVideoDecodeError(false);
     setAudioUnsupported(false);
     setActiveMenu('none');
+    setGstAudioTracks([]);
+    setGstAudioIdx(0);
+    setGstActive(false);
     if (torrServerStatus === 'online' && selected) {
       setStreamBuffering(true);
     } else {
       setStreamBuffering(false);
     }
   }, [selected?.id, torrServerUrl, torrServerStatus, selected]);
+
+  // Register torrent + probe audio tracks on TorrServer-gst (-gst builds transcode AC3/DTS -> AAC)
+  useEffect(() => {
+    if (torrServerStatus !== 'online' || !gstCapable || !selected) return;
+    const base = torrServerUrl.trim().replace(/\/+$/, '');
+    let cancelled = false;
+
+    const initGst = async () => {
+      try {
+        await fetch(`${base}/torrents`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'add',
+            link: selected.magnet,
+            title: selected.title,
+            save_to_db: false,
+          }),
+          signal: AbortSignal.timeout(3500),
+        });
+        const probeRes = await fetch(
+          `${base}/gst/${selected.infoHash}/probe?index=${selected.fileIdx + 1}`,
+          { signal: AbortSignal.timeout(7000) }
+        );
+        if (cancelled) return;
+        if (!probeRes.ok) {
+          setGstActive(false);
+          return;
+        }
+        const probeJson = (await probeRes.json()) as {
+          Tracks?: Array<{
+            Index?: number;
+            Type?: string;
+            Title?: string;
+            Language?: string;
+            Codec?: string;
+          }>;
+        };
+        const audioList: GstAudioTrack[] = (probeJson.Tracks || [])
+          .filter((tr) => String(tr.Type || '').toLowerCase() === 'audio')
+          .map((tr, idx) => ({
+            index: typeof tr.Index === 'number' ? tr.Index : idx,
+            title: tr.Title || `Дорожка ${idx + 1}`,
+            language: tr.Language || '',
+            codec: tr.Codec || '',
+          }));
+
+        if (cancelled) return;
+        setGstAudioTracks(audioList);
+        const ruTrack = audioList.find((tr) =>
+          /\b(ru|rus|russian)\b|рус|дубл|dub/i.test(`${tr.language} ${tr.title}`)
+        );
+        setGstAudioIdx(ruTrack ? ruTrack.index : audioList[0]?.index ?? 0);
+        setGstActive(true);
+      } catch {
+        if (!cancelled) setGstActive(false);
+      }
+    };
+
+    void initGst();
+    return () => {
+      cancelled = true;
+    };
+  }, [torrServerStatus, gstCapable, selected, torrServerUrl]);
+
+  // Attach hls.js to TorrServer-gst HLS stream when gstActive is true
+  useEffect(() => {
+    if (!gstActive || torrServerStatus !== 'online' || !selected) return;
+    const video = torrVideoRef.current;
+    if (!video) return;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const base = torrServerUrl.trim().replace(/\/+$/, '');
+    const hlsUrl = `${base}/gst/${selected.infoHash}/master.m3u8?index=${selected.fileIdx + 1}&audio=${gstAudioIdx}`;
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+      hlsRef.current = hls;
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        video.volume = volume;
+        video.muted = muted;
+        void video.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (data.fatal) {
+          hls.destroy();
+          hlsRef.current = null;
+          setGstActive(false);
+        }
+      });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = hlsUrl;
+    } else {
+      setGstActive(false);
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gstActive, gstAudioIdx, selected?.id, torrServerStatus, torrServerUrl]);
 
   // Mount self-hosted Webtor ONLY when user configured a custom Webtor server URL
   useEffect(() => {
@@ -615,7 +758,9 @@ export default function TorrentPlayer({
           >
             TorrServer:{' '}
             {torrServerStatus === 'online'
-              ? 'подключён'
+              ? gstCapable
+                ? 'GStreamer (звук AC3/DTS OK)'
+                : 'подключён (без AC3/DTS)'
               : torrServerStatus === 'checking'
               ? 'проверка…'
               : 'не запущен'}
@@ -773,9 +918,9 @@ export default function TorrentPlayer({
           ) : (
             <div className="relative w-full h-full bg-black group">
               <video
-                key={torrServerStreamUrl}
+                key={`${torrServerStreamUrl}-${gstActive ? `gst-${gstAudioIdx}` : 'raw'}`}
                 ref={torrVideoRef}
-                src={torrServerStreamUrl}
+                src={gstActive ? undefined : torrServerStreamUrl}
                 autoPlay
                 preload="auto"
                 playsInline
@@ -854,7 +999,7 @@ export default function TorrentPlayer({
                   if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
                   handleTorrentVideoProgress(false);
 
-                  if (v.currentTime >= 1.8 && !v.muted && v.volume > 0 && selected) {
+                  if (v.currentTime >= 0.8 && !v.muted && v.volume > 0 && selected) {
                     const anyV = v as unknown as {
                       webkitAudioDecodedByteCount?: number;
                       mozHasAudio?: boolean;
@@ -1069,8 +1214,58 @@ export default function TorrentPlayer({
                     </span>
                   </div>
 
-                  {/* Right controls: Quality + Speed + PiP + Fullscreen */}
+                  {/* Right controls: Audio track + Speed + Quality + PiP + Fullscreen */}
                   <div className="relative flex items-center gap-1.5">
+                    {/* GStreamer Audio track selector */}
+                    {gstActive && gstAudioTracks.length > 0 && (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setActiveMenu((m) => (m === 'audio' ? 'none' : 'audio'))}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 text-[11px] font-semibold transition"
+                        >
+                          <Languages className="w-3.5 h-3.5" />
+                          <span>Дорожка {gstAudioTracks.findIndex((a) => a.index === gstAudioIdx) + 1 || 1}</span>
+                        </button>
+                        {activeMenu === 'audio' && (
+                          <div className="absolute right-0 bottom-full mb-2 w-60 max-h-60 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950/95 backdrop-blur-xl p-1.5 shadow-2xl z-30 space-y-1">
+                            <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                              Аудиодорожки (GStreamer → AAC)
+                            </p>
+                            {gstAudioTracks.map((tr) => (
+                              <button
+                                key={tr.index}
+                                type="button"
+                                onClick={() => {
+                                  const v = torrVideoRef.current;
+                                  if (v && Number.isFinite(v.currentTime) && v.currentTime > 1) {
+                                    pendingSeekRef.current = v.currentTime;
+                                  }
+                                  setGstAudioIdx(tr.index);
+                                  setActiveMenu('none');
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                                  gstAudioIdx === tr.index
+                                    ? 'bg-white text-black font-bold'
+                                    : 'text-zinc-200 hover:bg-white/10'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {tr.language ? `[${tr.language.toUpperCase()}] ` : ''}
+                                  {tr.title}
+                                </span>
+                                {tr.codec && (
+                                  <span className={`text-[10px] ${gstAudioIdx === tr.index ? 'text-zinc-700' : 'text-zinc-400'}`}>
+                                    {tr.codec}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Speed selector */}
                     <div className="relative">
                       <button
@@ -1197,12 +1392,12 @@ export default function TorrentPlayer({
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <a
-                  href="https://github.com/YouROK/TorrServer/releases/latest"
+                  href={TORRSERVER_GST_WIN_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-full bg-white px-5 py-2.5 text-xs sm:text-sm font-bold text-black hover:bg-white/90 transition"
                 >
-                  Скачать TorrServer для ПК
+                  Скачать TorrServer-gst для ПК (со звуком)
                 </a>
                 <button
                   type="button"
@@ -1225,31 +1420,42 @@ export default function TorrentPlayer({
         )}
       </div>
 
-      {/* Audio codec unsupported warning (AC3 / DTS in Chrome/Edge) */}
-      {torrServerStatus === 'online' && selected && audioUnsupported && !videoDecodeError && (
+      {/* Audio codec unsupported / standard TorrServer warning */}
+      {torrServerStatus === 'online' && selected && !videoDecodeError && (audioUnsupported || (!gstCapable && selected.unsupportedAudioLikely)) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
-          <div className="space-y-0.5 min-w-0">
+          <div className="space-y-0.5 min-w-0 flex-1">
             <p className="font-semibold text-amber-300">
-              В этой раздаче нет звука в браузере (аудиокодек AC3 / DTS)
+              {audioUnsupported
+                ? 'В этой раздаче нет звука в браузере (кодек AC3 / DTS)'
+                : 'У вас запущен обычный TorrServer (без перекодировки звука AC3/DTS)'}
             </p>
             <p className="text-zinc-300">
-              Браузер не декодирует Dolby AC3/DTS из MKV. Переключитесь на совместимую раздачу (AAC / MP4 / WEB) или откройте поток в VLC.
+              Браузер не декодирует Dolby AC3/DTS из MKV. Чтобы звук работал прямо на сайте в любых торрентах, установите сборку{' '}
+              <span className="font-semibold text-white">TorrServer-gst</span>, либо откройте поток в VLC.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={switchToBrowserAudioTorrent}
+            <a
+              href={TORRSERVER_GST_WIN_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
             >
-              Подобрать раздачу со звуком
-            </button>
+              Скачать TorrServer-gst (.exe)
+            </a>
             <button
               type="button"
               onClick={downloadM3U}
               className="rounded-full border border-white/20 bg-black px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition"
             >
               Открыть в VLC (.m3u)
+            </button>
+            <button
+              type="button"
+              onClick={switchToBrowserAudioTorrent}
+              className="rounded-full border border-white/20 bg-black px-3.5 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
+            >
+              Подобрать MP4/AAC
             </button>
           </div>
         </div>
