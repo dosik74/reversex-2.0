@@ -5,6 +5,7 @@ import { showsData } from './data/shows';
 import { useTMDB } from './hooks/useTMDB';
 import EpisodeRatings from '@/components/EpisodeRatings';
 import ContentActionsButton from '@/components/ContentActionsButton';
+import PremiumWatch from '@/components/PremiumWatch';
 
 export default function WSShowPage() {
   const { id } = useParams();
@@ -84,6 +85,7 @@ function ShowPage({ id }: { id?: string }) {
 
             <div className="flex flex-col md:flex-row md:items-center gap-4 md:gap-5 mb-8">
               {/* Закладки — первый акцент */}
+              {tmdbId > 0 && <PremiumWatch kind="tv" id={tmdbId} title={show.title} />}
               {tmdbId > 0 && (
                 <ContentActionsButton
                   contentId={String(tmdbId)}

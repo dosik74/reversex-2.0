@@ -4,6 +4,7 @@ import { getSeriesDetails, getSeriesVideos, getSeriesCredits, getSimilarSeries, 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Star, Play, ChevronRight } from "lucide-react";
 import ContentActionsButton from "@/components/ContentActionsButton";
+import PremiumWatch from "@/components/PremiumWatch";
 import EpisodeRatings from "@/components/EpisodeRatings";
 import BackButton from "@/components/BackButton";
 
@@ -206,6 +207,7 @@ const SeriesDetail = () => {
                   totalItems={series.number_of_seasons}
                   variant="detail"
                 />
+                <PremiumWatch kind="tv" id={series.id} title={series.title} />
 
                 {series.runtime ? (
                   <div className="bg-card/80 px-4 py-2 rounded-lg text-sm tabular-nums">

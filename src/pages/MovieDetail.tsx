@@ -6,6 +6,7 @@ import { Star, Play, ChevronRight } from "lucide-react";
 import { useIMDbRating } from "@/hooks/useIMDbRating";
 import CommunityRating from "@/components/CommunityRating";
 import ContentActionsButton from "@/components/ContentActionsButton";
+import PremiumWatch from "@/components/PremiumWatch";
 import BackButton from "@/components/BackButton";
 import CommentsList from "@/components/CommentsList";
 
@@ -200,6 +201,7 @@ const MovieDetail = () => {
                   synopsis={movie.overview}
                   variant="detail"
                 />
+                <PremiumWatch kind="movie" id={movie.id} title={movie.title} />
 
                 <div className="flex items-center gap-2 bg-card/80 px-4 py-2 rounded-lg">
                   <Star className="w-5 h-5 fill-yellow-400 text-yellow-400" />
