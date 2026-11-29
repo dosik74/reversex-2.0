@@ -24,10 +24,11 @@ interface ProfileData {
   display_name: string | null;
   bio: string | null;
   avatar_url: string | null;
-  primary_color: string;
-  accent_color: string;
-  card_style: string;
-  font_style: string;
+  accent_color?: string | null;
+  customization?: Record<string, any> | null;
+  primary_color?: string;
+  card_style?: string;
+  font_style?: string;
 }
 
 const ProfileEdit = () => {
@@ -54,8 +55,8 @@ const ProfileEdit = () => {
     "from-red-500",
     "from-orange-500",
     "from-green-500",
-    "from-cyan-400",
-    "from-blue-500",
+    "from-teal-400",
+    "from-indigo-500",
   ];
 
   const accentColors = [
@@ -63,7 +64,7 @@ const ProfileEdit = () => {
     "from-lime-400",
     "from-pink-400",
     "from-yellow-300",
-    "from-cyan-400",
+    "from-sky-400",
     "from-blue-300",
     "from-emerald-400",
     "from-rose-300",
@@ -114,13 +115,14 @@ const ProfileEdit = () => {
       if (error) throw error;
 
       if (data) {
+        const cust = (data.customization && typeof data.customization === "object") ? data.customization : {};
         setProfile(data);
         setDisplayName(data.display_name || "");
         setBio(data.bio || "");
-        setPrimaryColor(data.primary_color || "from-blue-500");
+        setPrimaryColor(cust.primary_color || data.primary_color || "from-blue-500");
         setAccentColor(data.accent_color || "from-cyan-400");
-        setCardStyle(data.card_style || "minimal");
-        setFontStyle(data.font_style || "sans");
+        setCardStyle(cust.card_style || data.card_style || "minimal");
+        setFontStyle(cust.font_style || data.font_style || "sans");
         setAvatarPreview(data.avatar_url);
       }
     } catch (error) {
@@ -134,6 +136,10 @@ const ProfileEdit = () => {
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error("Файл слишком большой (максимум 5 МБ)");
+        return;
+      }
       setAvatarFile(file);
       const reader = new FileReader();
       reader.onloadend = () => {
@@ -146,66 +152,88 @@ const ProfileEdit = () => {
   const uploadAvatar = async (userId: string) => {
     if (!avatarFile) return null;
 
-    try {
-      const fileExt = avatarFile.name.split(".").pop();
-      const filePath = `${userId}/avatar.${fileExt}`;
+    const rawExt = avatarFile.name.includes(".") ? avatarFile.name.split(".").pop() : "png";
+    const fileExt = (rawExt || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+    const uniquePath = `${userId}/avatar-${Date.now()}.${fileExt}`;
+    const contentType = avatarFile.type || `image/${fileExt === "jpg" ? "jpeg" : fileExt}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(filePath, avatarFile, { upsert: true });
+    const buckets = ["profile-media", "avatars"];
+    let lastError: unknown = null;
 
-      if (uploadError) throw uploadError;
+    for (const bucket of buckets) {
+      try {
+        const { error: uploadError } = await supabase.storage
+          .from(bucket)
+          .upload(uniquePath, avatarFile, {
+            cacheControl: "3600",
+            contentType,
+            upsert: false,
+          });
 
-      const { data } = supabase.storage
-        .from("avatars")
-        .getPublicUrl(filePath);
+        if (uploadError) {
+          lastError = uploadError;
+          continue;
+        }
 
-      return data.publicUrl;
-    } catch (error) {
-      console.error("Error uploading avatar:", error);
-      toast.error("Failed to upload avatar");
-      return null;
+        const { data } = supabase.storage.from(bucket).getPublicUrl(uniquePath);
+        if (data?.publicUrl) return data.publicUrl;
+      } catch (err) {
+        lastError = err;
+      }
     }
+
+    console.error("Error uploading avatar:", lastError);
+    throw lastError instanceof Error ? lastError : new Error("Не удалось загрузить аватар");
   };
 
   const saveProfile = async () => {
     if (!currentUserId) {
-      toast.error("User not authenticated");
+      toast.error("Пользователь не авторизован");
       return;
     }
 
     try {
       setSaving(true);
 
-      let avatarUrl = profile?.avatar_url;
+      let avatarUrl = profile?.avatar_url ?? null;
 
       // Upload avatar if changed
       if (avatarFile) {
-        const newAvatarUrl = await uploadAvatar(currentUserId);
-        if (newAvatarUrl) {
-          avatarUrl = newAvatarUrl;
-        }
+        avatarUrl = await uploadAvatar(currentUserId);
       }
 
-      // Update profile
-      const { error } = await supabase.from("profiles").update({
-        display_name: displayName,
-        bio,
-        avatar_url: avatarUrl,
+      const nextCustomization = {
+        ...((profile?.customization && typeof profile.customization === "object")
+          ? profile.customization
+          : {}),
         primary_color: primaryColor,
-        accent_color: accentColor,
         card_style: cardStyle,
         font_style: fontStyle,
-        updated_at: new Date().toISOString(),
-      }).eq("id", currentUserId);
+      };
+
+      // Update only columns that exist in Supabase profiles schema
+      const { error } = await supabase
+        .from("profiles")
+        .update({
+          display_name: displayName.trim() || null,
+          bio: bio.trim() || null,
+          avatar_url: avatarUrl,
+          accent_color: accentColor,
+          customization: nextCustomization,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", currentUserId);
 
       if (error) throw error;
 
-      toast.success("✅ Profile updated successfully!");
-      setTimeout(() => navigate(`/profile/${currentUserId}`), 500);
-    } catch (error) {
+      toast.success("Профиль обновлён!");
+      setTimeout(
+        () => navigate(profile?.username ? `/${profile.username}` : `/profile/${currentUserId}`),
+        400
+      );
+    } catch (error: any) {
       console.error("Error saving profile:", error);
-      toast.error("Failed to save profile");
+      toast.error(error?.message ? `Ошибка сохранения: ${error.message}` : "Failed to save profile");
     } finally {
       setSaving(false);
     }
