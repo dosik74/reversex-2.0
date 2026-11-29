@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { fetchTorrentsForMedia, type TorrentOption } from '@/services/torrentService';
 
 interface TorrentPlayerProps {
@@ -81,7 +82,28 @@ export default function TorrentPlayer({
   const [showSettings, setShowSettings] = useState(false);
 
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
+  const torrVideoRef = useRef<HTMLVideoElement | null>(null);
+  const lastTorrSecRef = useRef(-1);
   const notifiedNoRuRef = useRef('');
+  const { recordProgress } = usePlaybackProgress();
+
+  const handleTorrentVideoProgress = (finished = false) => {
+    const v = torrVideoRef.current;
+    if (!v) return;
+    const sec = Math.floor(v.currentTime || 0);
+    if (!finished && Math.abs(sec - lastTorrSecRef.current) < 4) return;
+    lastTorrSecRef.current = sec;
+    recordProgress({
+      kind: mediaType,
+      tmdbId,
+      title,
+      season: mediaType === 'series' ? season : 0,
+      episode: mediaType === 'series' ? episode : 0,
+      seconds: sec,
+      duration: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : undefined,
+      finished,
+    });
+  };
 
   const checkTorrServer = useCallback(async (rawUrl: string) => {
     const base = rawUrl.trim().replace(/\/+$/, '');
@@ -393,10 +415,14 @@ export default function TorrentPlayer({
           ) : (
             <video
               key={torrServerStreamUrl}
+              ref={torrVideoRef}
               src={torrServerStreamUrl}
               controls
               playsInline
               poster={posterUrl}
+              onTimeUpdate={() => handleTorrentVideoProgress(false)}
+              onPause={() => handleTorrentVideoProgress(false)}
+              onEnded={() => handleTorrentVideoProgress(true)}
               onError={() => setVideoDecodeError(true)}
               className="w-full h-full bg-black"
             />

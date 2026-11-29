@@ -37,6 +37,8 @@ const MovieCard = ({ movie }: { movie: Movie }) => {
           <PosterImage
             src={posterUrl}
             alt={movie.title}
+            mediaType="movie"
+            mediaId={movie.id}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
           {/* чуть ниже, чтобы не перекрывать бейдж # ранга в сетке */}

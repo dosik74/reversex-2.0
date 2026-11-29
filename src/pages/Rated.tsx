@@ -606,6 +606,8 @@ function RatedCard({ item, readOnly }: { item: RatedItem; readOnly: boolean }) {
           <PosterImage
             src={item.posterUrl}
             alt={item.title}
+            mediaType={item.contentType === 'movie' ? 'movie' : item.contentType === 'series' || item.contentType === 'anime' ? 'series' : undefined}
+            mediaId={item.contentId}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
 

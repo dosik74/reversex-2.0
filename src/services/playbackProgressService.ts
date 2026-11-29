@@ -1,0 +1,67 @@
+export type PlaybackKind = 'movie' | 'tv';
+
+export interface PlaybackProgressEntry {
+  kind: PlaybackKind;
+  tmdbId: number;
+  title?: string;
+  season?: number;
+  episode?: number;
+  seconds: number;
+  duration?: number;
+  finished?: boolean;
+  updatedAt: number;
+}
+
+export function normalizeKind(kind: 'movie' | 'series' | 'tv'): PlaybackKind {
+  return kind === 'movie' ? 'movie' : 'tv';
+}
+
+export function progressKey(kind: 'movie' | 'series' | 'tv', tmdbId: number | string): string {
+  return `${normalizeKind(kind)}:${tmdbId}`;
+}
+
+export function computeProgressPercent(entry: PlaybackProgressEntry | null | undefined): number {
+  if (!entry) return 0;
+  if (entry.finished) return 100;
+  if (entry.seconds <= 0) return 0;
+  const duration =
+    entry.duration && entry.duration > 30
+      ? entry.duration
+      : entry.kind === 'movie'
+      ? 105 * 60
+      : 24 * 60;
+  return Math.min(98, Math.max(3, Math.round((entry.seconds / duration) * 100)));
+}
+
+export function formatPlaybackTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+export function readLocalProgressMap(userId?: string | null): Record<string, PlaybackProgressEntry> {
+  try {
+    const raw = localStorage.getItem(`rx-playback-progress:${userId || 'guest'}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeLocalProgressMap(
+  userId: string | null | undefined,
+  map: Record<string, PlaybackProgressEntry>
+) {
+  try {
+    localStorage.setItem(`rx-playback-progress:${userId || 'guest'}`, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}

@@ -2,7 +2,7 @@ import { TMDB_API_KEY, TMDB_BASE_URL } from '@/utils/tmdbApi';
 
 export type PlayerLanguage = 'ru' | 'orig';
 
-export interface HlsQualityOption {
+export interface StreamQualityOption {
   label: string;
   url: string;
 }
@@ -10,14 +10,24 @@ export interface HlsQualityOption {
 export interface PlayerSource {
   id: string;
   name: string;
-  provider: 'anilibria' | 'kodik' | 'kinobox' | 'vixsrc' | 'vidsrc' | 'vidlink' | '2embed' | 'smashystream';
-  kind: 'hls' | 'iframe';
+  provider:
+    | 'anilibria'
+    | 'kodik'
+    | 'animevost'
+    | 'alloha'
+    | 'kinobox'
+    | 'vixsrc'
+    | 'vidsrc'
+    | 'vidlink'
+    | '2embed'
+    | 'smashystream';
+  kind: 'hls' | 'mp4' | 'iframe';
   language: PlayerLanguage;
   languageLabel: string;
   /** Primary stream or iframe URL */
   url: string;
-  /** Available HLS resolutions if kind === 'hls' */
-  qualities?: HlsQualityOption[];
+  /** Available resolutions if kind === 'hls' or 'mp4' */
+  qualities?: StreamQualityOption[];
   translation?: string;
 }
 
@@ -28,6 +38,7 @@ export interface PlayerResolution {
   isOriginalRussian: boolean;
   russianUnavailableNotice: string | null;
   imdbId: string | null;
+  runtimeSeconds: number;
 }
 
 interface MediaQuery {
@@ -86,6 +97,8 @@ async function fetchTmdbPlaybackMeta(mediaType: 'movie' | 'series', tmdbId: numb
       origin_country?: string[];
       genres?: Array<{ id: number; name: string }>;
       spoken_languages?: Array<{ iso_639_1: string }>;
+      runtime?: number;
+      episode_run_time?: number[];
     }>(`${TMDB_BASE_URL}/${endpoint}/${tmdbId}?api_key=${TMDB_API_KEY}&language=ru-RU`, 4500),
     fetchJsonWithTimeout<{ imdb_id?: string | null }>(
       `${TMDB_BASE_URL}/${endpoint}/${tmdbId}/external_ids?api_key=${TMDB_API_KEY}`,
@@ -102,12 +115,41 @@ async function fetchTmdbPlaybackMeta(mediaType: 'movie' | 'series', tmdbId: numb
     genreIds.has(16) &&
     (originalLanguage === 'ja' || (details?.origin_country || []).includes('JP'));
 
+  const runtimeMinutes =
+    details?.runtime || details?.episode_run_time?.[0] || (mediaType === 'movie' ? 105 : 24);
+
   return {
     imdbId: external?.imdb_id || null,
     originalLanguage,
     isOriginalRussian,
     isAnime,
+    runtimeSeconds: runtimeMinutes * 60,
   };
+}
+
+async function fetchServerRussianPlayers(
+  query: MediaQuery,
+  imdbId: string | null,
+  isAnime: boolean
+): Promise<PlayerSource[] | null> {
+  const params = new URLSearchParams({
+    type: query.mediaType,
+    tmdbId: String(query.tmdbId),
+    title: query.title || '',
+    originalTitle: query.originalTitle || '',
+    year: query.year || '',
+    season: String(query.season || 1),
+    episode: String(query.episode || 1),
+    isAnime: isAnime ? '1' : '0',
+  });
+  if (imdbId) params.set('imdbId', imdbId);
+
+  const data = await fetchJsonWithTimeout<{ sources?: PlayerSource[] }>(
+    `/api/russian-players?${params.toString()}`,
+    6500
+  );
+  if (!data || !Array.isArray(data.sources)) return null;
+  return data.sources;
 }
 
 interface AniLibertySearchItem {
@@ -198,7 +240,7 @@ async function fetchAniLibertySources(query: MediaQuery): Promise<PlayerSource[]
     (query.mediaType === 'movie' ? release.episodes?.[0] : undefined);
 
   if (ep) {
-    const qualities: HlsQualityOption[] = [];
+    const qualities: StreamQualityOption[] = [];
     if (ep.hls_1080) qualities.push({ label: '1080p', url: ep.hls_1080 });
     if (ep.hls_720) qualities.push({ label: '720p', url: ep.hls_720 });
     if (ep.hls_480) qualities.push({ label: '480p', url: ep.hls_480 });
@@ -230,7 +272,7 @@ async function fetchAniLibertySources(query: MediaQuery): Promise<PlayerSource[]
     urlObj.searchParams.set('translations', 'true');
     sources.push({
       id: `kodik-${release.id}`,
-      name: 'Kodik (Русские озвучки)',
+      name: 'Kodik (Все русские озвучки)',
       provider: 'kodik',
       kind: 'iframe',
       language: 'ru',
@@ -240,48 +282,6 @@ async function fetchAniLibertySources(query: MediaQuery): Promise<PlayerSource[]
     });
   }
 
-  return sources;
-}
-
-interface KinoboxPlayerItem {
-  type?: string;
-  iframeUrl?: string;
-  translations?: Array<{ id?: number; name?: string; iframeUrl?: string }>;
-}
-
-async function fetchKinoboxSources(query: MediaQuery, imdbId: string | null): Promise<PlayerSource[]> {
-  const params = new URLSearchParams({ tmdb: String(query.tmdbId) });
-  if (imdbId) params.set('imdb', imdbId);
-  if (query.title) params.set('title', query.title);
-
-  const data = await fetchJsonWithTimeout<KinoboxPlayerItem[]>(
-    `https://api.kinobox.tv/api/players?${params.toString()}`,
-    2500
-  );
-  if (!Array.isArray(data) || data.length === 0) return [];
-
-  const sources: PlayerSource[] = [];
-  for (const item of data) {
-    if (!item?.iframeUrl) continue;
-    const label = item.type || 'Kinobox';
-    const ruTranslation = item.translations?.find((t) =>
-      /(рус|дубляж|lostfilm|hdrezka|red head|anilibria|newstudio|кубик|jaskier|alexfilm|tvshows)/i.test(
-        t.name || ''
-      )
-    );
-    const chosenUrl = ruTranslation?.iframeUrl || item.iframeUrl;
-    const normalizedUrl = chosenUrl.startsWith('//') ? `https:${chosenUrl}` : chosenUrl;
-    sources.push({
-      id: `kinobox-${label.toLowerCase()}`,
-      name: `${label} (Русский)`,
-      provider: 'kinobox',
-      kind: 'iframe',
-      language: 'ru',
-      languageLabel: 'Русский',
-      url: normalizedUrl,
-      translation: ruTranslation?.name || 'Русская озвучка',
-    });
-  }
   return sources;
 }
 
@@ -353,15 +353,17 @@ function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean)
 
 export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerResolution> {
   const meta = await fetchTmdbPlaybackMeta(query.mediaType, query.tmdbId);
+  const isAnime = Boolean(query.isAnimeHint || meta.isAnime || meta.originalLanguage === 'ja');
 
-  const shouldQueryAniLiberty = query.isAnimeHint || meta.isAnime || meta.originalLanguage === 'ja';
-  const [aniSources, kinoboxSources] = await Promise.all([
-    shouldQueryAniLiberty ? fetchAniLibertySources(query) : Promise.resolve([]),
-    fetchKinoboxSources(query, meta.imdbId),
-  ]);
+  // Prefer server-side aggregator (/api/russian-players: Kodik + AniLibria + AnimeVost + Alloha + Kinobox)
+  let russianSources = await fetchServerRussianPlayers(query, meta.imdbId, isAnime);
+
+  // Fallback directly from browser if /api route is unavailable (e.g., static preview)
+  if (!russianSources) {
+    russianSources = isAnime ? await fetchAniLibertySources(query) : [];
+  }
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
-  const russianSources = [...aniSources, ...kinoboxSources];
   const allSources = [...russianSources, ...intlSources];
 
   const hasRussianAudio = russianSources.length > 0 || meta.isOriginalRussian;
@@ -378,5 +380,6 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
     isOriginalRussian: meta.isOriginalRussian,
     russianUnavailableNotice,
     imdbId: meta.imdbId,
+    runtimeSeconds: meta.runtimeSeconds,
   };
 }

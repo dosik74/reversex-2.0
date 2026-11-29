@@ -36,6 +36,8 @@ const SeriesCard = ({ series, totalSeasons }: { series: Series; totalSeasons?: n
           <PosterImage
             src={posterUrl}
             alt={series.title}
+            mediaType="series"
+            mediaId={series.id}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
           <PosterStatus bookmark={bookmark} unit="сез." />

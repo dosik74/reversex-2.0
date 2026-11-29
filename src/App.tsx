@@ -53,6 +53,7 @@ import Tusau from "./pages/Tusau";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { AppProvider } from "@/context/AppContext";
 import { BookmarkProvider } from "@/context/BookmarkContext";
+import { PlaybackProgressProvider } from "@/context/PlaybackProgressContext";
 
 // Task Pages imports
 import Task20 from "./pages/Task20";
@@ -161,6 +162,7 @@ const App = () => {
             <BetaProvider>
               <AppProvider>
                 <BookmarkProvider>
+                <PlaybackProgressProvider>
                 <TooltipProvider>
                   <Toaster />
                   <Sonner />
@@ -243,6 +245,7 @@ const App = () => {
                 </Routes>
               </BrowserRouter>
             </TooltipProvider>
+                </PlaybackProgressProvider>
                 </BookmarkProvider>
               </AppProvider>
             </BetaProvider>

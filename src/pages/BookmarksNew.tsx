@@ -341,6 +341,8 @@ function KinopoiskBookmarkRow({
           <PosterImage
             src={bookmark.posterUrl}
             alt={bookmark.title}
+            mediaType={bookmark.contentType === 'movie' ? 'movie' : bookmark.contentType === 'series' || bookmark.contentType === 'anime' ? 'series' : undefined}
+            mediaId={bookmark.contentId}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
         </div>

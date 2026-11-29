@@ -4,6 +4,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
 import TorrentPlayer from '@/components/TorrentPlayer';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
+import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import CommentsList from '@/components/CommentsList';
 import { loadSeasons, seasonQuery, type Entry } from '@/components/episodeSeasons';
 import {
@@ -32,6 +33,7 @@ export default function Watch({ mediaType }: WatchProps) {
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
   const [playerMode, setPlayerMode] = useState<'primary' | 'torrents' | 'backup'>('primary');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
+  const { getProgress, recordProgress } = usePlaybackProgress();
 
   // Fetch movie or series TMDB details
   const detailsQuery = useQuery<TMDBMovie>({
@@ -158,6 +160,32 @@ export default function Watch({ mediaType }: WatchProps) {
     ? String(new Date(details.release_date).getFullYear())
     : '';
   const isAnimeHint = Boolean(details?.genres?.some((g) => g.id === 16));
+
+  // Ensure iframe players (e.g. Kodik / VidSrc) also show a watch progress bar on posters
+  useEffect(() => {
+    if (!details || !Number.isFinite(contentId) || contentId <= 0) return;
+    const timer = window.setTimeout(() => {
+      const current = getProgress(mediaType, contentId);
+      const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : 0;
+      const sNum = mediaType === 'series' ? activeSeasonNumber : 0;
+      const runtimeSec =
+        (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60;
+
+      if (!current.entry || current.entry.seconds < 30 || (mediaType === 'series' && current.entry.episode !== epNum)) {
+        recordProgress({
+          kind: mediaType,
+          tmdbId: contentId,
+          title: details.title,
+          season: sNum,
+          episode: epNum,
+          seconds: Math.max(current.entry?.seconds || 0, Math.round(runtimeSec * 0.08)),
+          duration: runtimeSec,
+          finished: false,
+        });
+      }
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [details, contentId, mediaType, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
 
   const commentTargetId = useMemo(() => {
     if (mediaType === 'movie') return contentId;
@@ -290,7 +318,7 @@ export default function Watch({ mediaType }: WatchProps) {
                         : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
                     }`}
                   >
-                    Резервные плееры
+                    Русские плееры (Kodik / AniLibria)
                   </button>
                 )}
               </div>
@@ -324,9 +352,13 @@ export default function Watch({ mediaType }: WatchProps) {
                       ? activeEpisode?.episode_number ?? activeEpisodeNumber
                       : undefined
                   }
+                  runtimeSeconds={
+                    (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60
+                  }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
                   onUnavailable={() => setPlayerMode('backup')}
                   onOpenTorrents={() => setPlayerMode('torrents')}
+                  onOpenRussianPlayers={() => setPlayerMode('backup')}
                 />
               ) : !premiumChecked && playerMode === 'primary' ? (
                 <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">

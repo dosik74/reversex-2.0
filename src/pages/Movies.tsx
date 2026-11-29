@@ -773,6 +773,8 @@ const Movies = () => {
                           <PosterImage
                             src={m.poster}
                             alt={m.title}
+                            mediaType="movie"
+                            mediaId={m.id}
                             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                           />
                           <PosterStatus bookmark={getBookmark('movie', String(m.id))} />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { toast } from 'sonner';
+import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import {
   resolvePlayerSources,
   type PlayerResolution,
@@ -40,12 +41,15 @@ export default function VideoPlayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const notifiedKeyRef = useRef<string>('');
+  const lastSavedSecRef = useRef<number>(-1);
+  const { recordProgress } = usePlaybackProgress();
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setHlsError(null);
     setHlsRussianMissing(false);
+    lastSavedSecRef.current = -1;
 
     resolvePlayerSources({
       mediaType,
@@ -155,10 +159,35 @@ export default function VideoPlayer({
     }
   };
 
+  const handleVideoProgress = (finished = false) => {
+    const v = videoRef.current;
+    if (!v) return;
+    const sec = Math.floor(v.currentTime || 0);
+    if (!finished && Math.abs(sec - lastSavedSecRef.current) < 4) return;
+    lastSavedSecRef.current = sec;
+    const dur =
+      Number.isFinite(v.duration) && v.duration > 0
+        ? v.duration
+        : resolution?.runtimeSeconds;
+    recordProgress({
+      kind: mediaType,
+      tmdbId,
+      title,
+      season: mediaType === 'series' ? season : 0,
+      episode: mediaType === 'series' ? episode : 0,
+      seconds: sec,
+      duration: dur,
+      finished,
+    });
+  };
+
   const showMissingRussianBanner =
     !loading &&
     resolution &&
     (!resolution.hasRussianAudio || activeSource?.language !== 'ru' || hlsRussianMissing);
+
+  const activeMp4Url =
+    activeSource?.kind === 'mp4' ? selectedQualityUrl || activeSource.url : undefined;
 
   return (
     <div className="space-y-3">
@@ -182,25 +211,27 @@ export default function VideoPlayer({
           )}
         </div>
 
-        {activeSource?.kind === 'hls' && activeSource.qualities && activeSource.qualities.length > 0 && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 mr-1">Качество:</span>
-            {activeSource.qualities.map((q) => (
-              <button
-                key={q.label}
-                type="button"
-                onClick={() => setSelectedQualityUrl(q.url)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                  selectedQualityUrl === q.url
-                    ? 'bg-white text-black'
-                    : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.14]'
-                }`}
-              >
-                {q.label}
-              </button>
-            ))}
-          </div>
-        )}
+        {(activeSource?.kind === 'hls' || activeSource?.kind === 'mp4') &&
+          activeSource.qualities &&
+          activeSource.qualities.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-zinc-400 mr-1">Качество:</span>
+              {activeSource.qualities.map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  onClick={() => setSelectedQualityUrl(q.url)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                    selectedQualityUrl === q.url
+                      ? 'bg-white text-black'
+                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.14]'
+                  }`}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          )}
       </div>
 
       {/* Notification when Russian language is unavailable */}
@@ -223,13 +254,18 @@ export default function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black text-zinc-300">
             <p className="text-sm font-medium">Ищем плеер с русской озвучкой...</p>
           </div>
-        ) : activeSource?.kind === 'hls' ? (
+        ) : activeSource?.kind === 'hls' || activeSource?.kind === 'mp4' ? (
           <>
             <video
+              key={activeMp4Url || activeSource.id}
               ref={videoRef}
+              src={activeMp4Url}
               controls
               playsInline
               poster={posterUrl}
+              onTimeUpdate={() => handleVideoProgress(false)}
+              onPause={() => handleVideoProgress(false)}
+              onEnded={() => handleVideoProgress(true)}
               className="w-full h-full bg-black"
             />
             {hlsError && (

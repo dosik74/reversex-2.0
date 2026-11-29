@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { History, Play } from 'lucide-react';
 import { toast } from 'sonner';
 import supabase from '@/lib/supabase';
+import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
@@ -220,9 +221,11 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   owner: string;
   season?: number;
   episode?: number;
+  runtimeSeconds?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
   onUnavailable?: () => void;
   onOpenTorrents?: () => void;
+  onOpenRussianPlayers?: () => void;
 }
 
 export function PremiumPlayerFrame({
@@ -232,10 +235,13 @@ export function PremiumPlayerFrame({
   title,
   season,
   episode,
+  runtimeSeconds,
   onEpisodeChange,
   onUnavailable,
   onOpenTorrents,
+  onOpenRussianPlayers,
 }: PremiumPlayerFrameProps) {
+  const { recordProgress } = usePlaybackProgress();
   const [player, setPlayer] = useState<Playback | null>(null);
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
@@ -257,6 +263,10 @@ export function PremiumPlayerFrame({
   onEpisodeChangeRef.current = onEpisodeChange;
   const onUnavailableRef = useRef(onUnavailable);
   onUnavailableRef.current = onUnavailable;
+  const recordProgressRef = useRef(recordProgress);
+  recordProgressRef.current = recordProgress;
+  const runtimeSecondsRef = useRef(runtimeSeconds);
+  runtimeSecondsRef.current = runtimeSeconds;
 
   const start = useCallback(
     async (s?: number, e?: number) => {
@@ -533,6 +543,17 @@ export function PremiumPlayerFrame({
       if (!finished && seconds === lastSeconds) return;
       ended = finished;
       lastSeconds = seconds;
+      const msgDuration = Number(msg.duration);
+      recordProgressRef.current({
+        kind: player.kind,
+        tmdbId: player.id,
+        title: player.title,
+        season: msgSeason,
+        episode: msgEpisode,
+        seconds,
+        duration: Number.isFinite(msgDuration) && msgDuration > 0 ? msgDuration : runtimeSecondsRef.current,
+        finished,
+      });
       const revision = generation.current;
       pendingSave.current = pendingSave.current
         .then(async () => {
@@ -660,15 +681,26 @@ export function PremiumPlayerFrame({
               Для этого видео нет русской звуковой дорожки. Воспроизведение идёт на языке оригинала (можно выбрать русские субтитры или открыть торренты с русской озвучкой).
             </p>
           </div>
-          {onOpenTorrents && (
-            <button
-              type="button"
-              onClick={onOpenTorrents}
-              className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
-            >
-              Смотреть через торренты
-            </button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {onOpenRussianPlayers && (
+              <button
+                type="button"
+                onClick={onOpenRussianPlayers}
+                className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition"
+              >
+                Открыть Kodik / AniLibria (RU)
+              </button>
+            )}
+            {onOpenTorrents && (
+              <button
+                type="button"
+                onClick={onOpenTorrents}
+                className="rounded-full border border-white/20 bg-black px-4 py-1.5 text-xs font-bold text-white hover:bg-white/10 transition"
+              >
+                Смотреть через торренты
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -454,6 +454,8 @@ const SeriesPage = () => {
                         <PosterImage
                           src={s.poster}
                           alt={s.title}
+                          mediaType="series"
+                          mediaId={s.id}
                           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
                         <PosterStatus bookmark={getBookmark('series', String(s.id))} unit="сез." />
