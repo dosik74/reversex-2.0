@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Maximize,
+  Minimize,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
+  Volume1,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
+import { formatPlaybackTime } from '@/services/playbackProgressService';
 import { fetchTorrentsForMedia, type TorrentOption } from '@/services/torrentService';
 
 interface TorrentPlayerProps {
@@ -13,6 +27,7 @@ interface TorrentPlayerProps {
   season?: number;
   episode?: number;
   posterUrl?: string;
+  posterPath?: string | null;
 }
 
 declare global {
@@ -26,6 +41,7 @@ type QualityFilter = 'all' | '4k' | '1080p' | '720p' | 'sd';
 const WEBTOR_SDK_URL = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/index.min.js';
 const TORRSERVER_KEY = 'rx-torrserver-url';
 const CUSTOM_WEBTOR_KEY = 'rx-custom-webtor-url';
+const VOLUME_KEY = 'rx-torrent-volume';
 const DEFAULT_TORRSERVER_URL =
   (import.meta.env.VITE_TORRSERVER_URL as string | undefined) || 'http://127.0.0.1:8090';
 
@@ -86,6 +102,7 @@ export default function TorrentPlayer({
   season,
   episode,
   posterUrl,
+  posterPath,
 }: TorrentPlayerProps) {
   const [torrents, setTorrents] = useState<TorrentOption[]>([]);
   const [sourcesUsed, setSourcesUsed] = useState<string[]>([]);
@@ -114,11 +131,70 @@ export default function TorrentPlayer({
   const [videoDecodeError, setVideoDecodeError] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
+  // Custom player HUD state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [bufferedEnd, setBufferedEnd] = useState(0);
+  const [volume, setVolume] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(VOLUME_KEY));
+      return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [muted, setMuted] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'speed'>('none');
+  const [skipFeedback, setSkipFeedback] = useState<string | null>(null);
+
+  const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
   const torrVideoRef = useRef<HTMLVideoElement | null>(null);
   const lastTorrSecRef = useRef(-1);
   const notifiedNoRuRef = useRef('');
-  const { recordProgress } = usePlaybackProgress();
+  const pendingSeekRef = useRef<number | null>(null);
+  const resumedOnceRef = useRef(false);
+  const hideControlsTimerRef = useRef<number | null>(null);
+  const skipTimerRef = useRef<number | null>(null);
+  const { getProgress, recordProgress } = usePlaybackProgress();
+
+  const kickHideTimer = useCallback(() => {
+    setShowControls(true);
+    if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
+    hideControlsTimerRef.current = window.setTimeout(() => {
+      if (isPlaying && activeMenu === 'none') {
+        setShowControls(false);
+      }
+    }, 2800);
+  }, [isPlaying, activeMenu]);
+
+  useEffect(() => {
+    return () => {
+      if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
+      if (skipTimerRef.current) window.clearTimeout(skipTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Sync volume & rate cleanly to <video>
+  useEffect(() => {
+    const v = torrVideoRef.current;
+    if (!v) return;
+    v.volume = volume;
+    v.muted = muted;
+    v.playbackRate = playbackRate;
+  }, [volume, muted, playbackRate, selected?.id, torrServerStatus]);
 
   const handleTorrentVideoProgress = (finished = false) => {
     const v = torrVideoRef.current;
@@ -130,6 +206,7 @@ export default function TorrentPlayer({
       kind: mediaType,
       tmdbId,
       title,
+      posterPath,
       season: mediaType === 'series' ? season : 0,
       episode: mediaType === 'series' ? episode : 0,
       seconds: sec,
@@ -187,6 +264,8 @@ export default function TorrentPlayer({
     setVideoDecodeError(false);
     setQualityFilter('all');
     setVoiceFilter('all');
+    resumedOnceRef.current = false;
+    pendingSeekRef.current = null;
 
     fetchTorrentsForMedia({
       mediaType,
@@ -230,6 +309,7 @@ export default function TorrentPlayer({
 
   useEffect(() => {
     setVideoDecodeError(false);
+    setActiveMenu('none');
     if (torrServerStatus === 'online' && selected) {
       setStreamBuffering(true);
     } else {
@@ -272,6 +352,103 @@ export default function TorrentPlayer({
       container.innerHTML = '';
     };
   }, [torrServerStatus, customWebtorUrl, selected, posterUrl, imdbId]);
+
+  const togglePlay = useCallback(() => {
+    const v = torrVideoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      void v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+    kickHideTimer();
+  }, [kickHideTimer]);
+
+  const seekBy = useCallback(
+    (deltaSeconds: number) => {
+      const v = torrVideoRef.current;
+      if (!v) return;
+      const maxDur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : Infinity;
+      const target = Math.min(maxDur, Math.max(0, (v.currentTime || 0) + deltaSeconds));
+      v.currentTime = target;
+      setCurrentTime(target);
+      setSkipFeedback(deltaSeconds > 0 ? `+${deltaSeconds} сек` : `${deltaSeconds} сек`);
+      if (skipTimerRef.current) window.clearTimeout(skipTimerRef.current);
+      skipTimerRef.current = window.setTimeout(() => setSkipFeedback(null), 900);
+      kickHideTimer();
+    },
+    [kickHideTimer]
+  );
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = playerContainerRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const togglePiP = useCallback(async () => {
+    const v = torrVideoRef.current;
+    if (!v || !document.pictureInPictureEnabled) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await v.requestPictureInPicture();
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleVolumeChange = (nextVol: number) => {
+    const clamped = Math.min(1, Math.max(0, nextVol));
+    setVolume(clamped);
+    if (clamped > 0 && muted) setMuted(false);
+    if (clamped === 0) setMuted(true);
+    try {
+      localStorage.setItem(VOLUME_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  };
+
+  // Best release per quality for the in-player quality switcher
+  const qualitySwitchOptions = useMemo(() => {
+    const preferredRu = selected?.isRussian ?? true;
+    const byQuality = new Map<string, TorrentOption>();
+    const sorted = [...torrents].sort((a, b) => {
+      if (a.isRussian !== b.isRussian) {
+        return a.isRussian === preferredRu ? -1 : 1;
+      }
+      return (b.seeds || 0) - (a.seeds || 0);
+    });
+    for (const t of sorted) {
+      if (!byQuality.has(t.quality)) {
+        byQuality.set(t.quality, t);
+      }
+    }
+    return Array.from(byQuality.values()).sort((a, b) => b.qualityRank - a.qualityRank);
+  }, [torrents, selected?.isRussian]);
+
+  const switchQualityTorrent = (nextTorrent: TorrentOption) => {
+    const v = torrVideoRef.current;
+    if (v && Number.isFinite(v.currentTime) && v.currentTime > 2) {
+      pendingSeekRef.current = v.currentTime;
+    }
+    setSelected(nextTorrent);
+    setActiveMenu('none');
+    toast.success(`Качество: ${nextTorrent.quality}`, {
+      description: nextTorrent.title.slice(0, 70),
+    });
+  };
 
   const availableVoices = useMemo(() => {
     const counts = new Map<string, number>();
@@ -362,6 +539,8 @@ export default function TorrentPlayer({
   };
 
   const hasCustomWebtor = Boolean(customWebtorUrl.trim());
+  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const bufferedPercent = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
 
   return (
     <div className="space-y-4">
@@ -447,7 +626,34 @@ export default function TorrentPlayer({
       )}
 
       {/* Player / Loading / Launch Card */}
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
+      <div
+        ref={playerContainerRef}
+        tabIndex={0}
+        onMouseMove={kickHideTimer}
+        onMouseLeave={() => {
+          if (isPlaying && activeMenu === 'none') setShowControls(false);
+        }}
+        onKeyDown={(e) => {
+          if (torrServerStatus !== 'online' || !selected || videoDecodeError) return;
+          if (e.code === 'Space' || e.key === 'k' || e.key === 'K') {
+            e.preventDefault();
+            togglePlay();
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            seekBy(-10);
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            seekBy(10);
+          } else if (e.key === 'm' || e.key === 'M') {
+            e.preventDefault();
+            setMuted((m) => !m);
+          } else if (e.key === 'f' || e.key === 'F') {
+            e.preventDefault();
+            void toggleFullscreen();
+          }
+        }}
+        className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] focus:outline-none select-none"
+      >
         {loading ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black px-6 text-center">
             {posterUrl && (
@@ -520,48 +726,375 @@ export default function TorrentPlayer({
               </div>
             </div>
           ) : (
-            <div className="relative w-full h-full bg-black">
+            <div className="relative w-full h-full bg-black group">
               <video
                 key={torrServerStreamUrl}
                 ref={torrVideoRef}
                 src={torrServerStreamUrl}
-                controls
                 autoPlay
                 preload="auto"
                 playsInline
                 poster={posterUrl}
-                onLoadStart={() => setStreamBuffering(true)}
+                onClick={togglePlay}
+                onDoubleClick={() => void toggleFullscreen()}
+                onLoadStart={() => {
+                  setStreamBuffering(true);
+                  setIsPlaying(false);
+                }}
+                onLoadedMetadata={() => {
+                  const v = torrVideoRef.current;
+                  if (!v) return;
+                  if (Number.isFinite(v.duration)) setDuration(v.duration);
+                  v.volume = volume;
+                  v.muted = muted;
+                  v.playbackRate = playbackRate;
+
+                  if (pendingSeekRef.current && pendingSeekRef.current > 2) {
+                    v.currentTime = pendingSeekRef.current;
+                    pendingSeekRef.current = null;
+                  } else if (!resumedOnceRef.current) {
+                    resumedOnceRef.current = true;
+                    const saved = getProgress(mediaType, tmdbId).entry;
+                    const sameEpisode =
+                      mediaType === 'movie' ||
+                      ((saved?.season || 1) === (season || 1) && (saved?.episode || 1) === (episode || 1));
+                    if (saved && !saved.finished && saved.seconds > 5 && sameEpisode) {
+                      const safeTarget =
+                        Number.isFinite(v.duration) && v.duration > 30
+                          ? Math.min(saved.seconds, Math.max(0, v.duration - 10))
+                          : saved.seconds;
+                      if (safeTarget > 5) {
+                        v.currentTime = safeTarget;
+                        toast.info(`Продолжено с ${formatPlaybackTime(safeTarget)}`);
+                      }
+                    }
+                  }
+                }}
                 onWaiting={() => setStreamBuffering(true)}
                 onSeeking={() => setStreamBuffering(true)}
+                onSeeked={() => setStreamBuffering(false)}
                 onLoadedData={() => setStreamBuffering(false)}
                 onCanPlay={() => setStreamBuffering(false)}
-                onPlaying={() => setStreamBuffering(false)}
-                onTimeUpdate={() => handleTorrentVideoProgress(false)}
-                onPause={() => handleTorrentVideoProgress(false)}
-                onEnded={() => handleTorrentVideoProgress(true)}
+                onPlay={() => {
+                  setIsPlaying(true);
+                  kickHideTimer();
+                }}
+                onPause={() => {
+                  setIsPlaying(false);
+                  setShowControls(true);
+                  handleTorrentVideoProgress(false);
+                }}
+                onPlaying={() => {
+                  setStreamBuffering(false);
+                  setIsPlaying(true);
+                }}
+                onProgress={() => {
+                  const v = torrVideoRef.current;
+                  if (!v || !v.buffered || v.buffered.length === 0) return;
+                  try {
+                    setBufferedEnd(v.buffered.end(v.buffered.length - 1));
+                  } catch {
+                    // ignore
+                  }
+                }}
+                onTimeUpdate={() => {
+                  const v = torrVideoRef.current;
+                  if (!v) return;
+                  setCurrentTime(v.currentTime || 0);
+                  if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
+                  handleTorrentVideoProgress(false);
+                }}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  setShowControls(true);
+                  handleTorrentVideoProgress(true);
+                }}
                 onError={() => {
                   setStreamBuffering(false);
                   setVideoDecodeError(true);
                 }}
-                className="w-full h-full bg-black"
+                className="w-full h-full bg-black object-contain cursor-pointer"
               />
+
+              {/* Top info gradient */}
+              <div
+                className={`pointer-events-none absolute inset-x-0 top-0 p-3 sm:p-4 bg-gradient-to-b from-black/80 via-black/35 to-transparent transition-opacity duration-200 ${
+                  showControls ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                      {title}
+                      {mediaType === 'series' ? ` · ${season || 1}с ${episode || 1}э` : ''}
+                    </p>
+                    <p className="text-[11px] text-zinc-300 truncate">
+                      {selected.quality}
+                      {selected.voices?.length ? ` · ${selected.voices.slice(0, 2).join(', ')}` : ''}
+                      {selected.size ? ` · ${selected.size}` : ''}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Buffering spinner overlay */}
               {streamBuffering && (
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm px-4 text-center">
-                  <div className="relative h-12 w-12 mb-3 flex items-center justify-center">
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px] px-4 text-center">
+                  <div className="relative h-12 w-12 mb-2.5 flex items-center justify-center">
                     <span className="absolute inset-0 rounded-full border-2 border-white/15" />
                     <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-white animate-spin" />
                     <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
                   </div>
-                  <p className="text-sm font-semibold text-white">
-                    Буферизация торрент-потока…
-                  </p>
-                  <p className="mt-1 text-xs text-zinc-300 max-w-md truncate">
-                    {selected.quality}
-                    {selected.voices?.length ? ` · ${selected.voices.slice(0, 2).join(', ')}` : ''}
-                    {` · Сиды: ${selected.seeds}`}
+                  <p className="text-sm font-semibold text-white">Буферизация торрент-потока…</p>
+                  <p className="mt-1 text-xs text-zinc-300">
+                    {selected.quality} · Сиды: {selected.seeds}
                   </p>
                 </div>
               )}
+
+              {/* Skip feedback pill (-10s / +10s) */}
+              {skipFeedback && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="rounded-full bg-black/85 border border-white/15 px-4 py-1.5 text-sm font-bold text-white shadow-lg">
+                    {skipFeedback}
+                  </span>
+                </div>
+              )}
+
+              {/* Center Play/Pause overlay when paused and not buffering */}
+              {!isPlaying && !streamBuffering && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-6">
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-10)}
+                    aria-label="Назад 10 секунд"
+                    className="pointer-events-auto flex items-center justify-center w-11 h-11 rounded-full bg-black/75 border border-white/20 text-white hover:bg-black/95 hover:scale-105 transition"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label="Воспроизвести"
+                    className="pointer-events-auto flex items-center justify-center w-16 h-16 rounded-full bg-white text-black shadow-[0_0_30px_rgba(255,255,255,0.35)] hover:scale-105 transition"
+                  >
+                    <Play className="w-7 h-7 fill-black ml-0.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(10)}
+                    aria-label="Вперёд 10 секунд"
+                    className="pointer-events-auto flex items-center justify-center w-11 h-11 rounded-full bg-black/75 border border-white/20 text-white hover:bg-black/95 hover:scale-105 transition"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Bottom custom HUD bar */}
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 sm:px-4 pt-8 pb-2.5 space-y-2 transition-opacity duration-200 ${
+                  showControls || activeMenu !== 'none' ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              >
+                {/* Seek bar */}
+                <div className="relative flex items-center h-4 group/seek">
+                  <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                    <div
+                      className="h-full bg-white/30"
+                      style={{ width: `${bufferedPercent}%` }}
+                    />
+                    <div
+                      className="-mt-1.5 h-full bg-[#ff0033]"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={duration > 0 ? duration : 100}
+                    step={1}
+                    value={currentTime}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      const v = torrVideoRef.current;
+                      if (v) v.currentTime = val;
+                      setCurrentTime(val);
+                    }}
+                    aria-label="Перемотка видео"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
+                </div>
+
+                {/* Controls row */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white">
+                  <div className="flex items-center gap-1.5 sm:gap-2.5">
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      title={isPlaying ? 'Пауза (Space)' : 'Воспроизвести (Space)'}
+                      className="p-1.5 rounded-lg hover:bg-white/15 transition"
+                    >
+                      {isPlaying ? <Pause className="w-4 h-4 sm:w-5 sm:h-5" /> : <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => seekBy(-10)}
+                      title="Назад 10 сек (←)"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 transition font-semibold"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>10с</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => seekBy(10)}
+                      title="Вперёд 10 сек (→)"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 transition font-semibold"
+                    >
+                      <span>10с</span>
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Volume slider */}
+                    <div className="flex items-center gap-1.5 ml-1">
+                      <button
+                        type="button"
+                        onClick={() => setMuted((m) => !m)}
+                        title={muted ? 'Включить звук (M)' : 'Выключить звук (M)'}
+                        className="p-1.5 rounded-lg hover:bg-white/15 transition"
+                      >
+                        {muted || volume === 0 ? (
+                          <VolumeX className="w-4 h-4 text-zinc-400" />
+                        ) : volume < 0.5 ? (
+                          <Volume1 className="w-4 h-4" />
+                        ) : (
+                          <Volume2 className="w-4 h-4" />
+                        )}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        value={muted ? 0 : volume}
+                        onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                        aria-label="Громкость"
+                        className="w-16 sm:w-24 accent-white cursor-pointer h-1"
+                      />
+                      <span className="hidden sm:inline text-[11px] tabular-nums text-zinc-300 w-8">
+                        {muted ? '0%' : `${Math.round(volume * 100)}%`}
+                      </span>
+                    </div>
+
+                    <span className="text-[11px] sm:text-xs tabular-nums text-zinc-300 ml-1">
+                      {formatPlaybackTime(currentTime)}
+                      {duration > 0 ? ` / ${formatPlaybackTime(duration)}` : ''}
+                    </span>
+                  </div>
+
+                  {/* Right controls: Quality + Speed + PiP + Fullscreen */}
+                  <div className="relative flex items-center gap-1.5">
+                    {/* Speed selector */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setActiveMenu((m) => (m === 'speed' ? 'none' : 'speed'))}
+                        className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold transition"
+                      >
+                        {playbackRate}x
+                      </button>
+                      {activeMenu === 'speed' && (
+                        <div className="absolute right-0 bottom-full mb-2 w-24 rounded-xl border border-white/15 bg-zinc-950/95 backdrop-blur-xl p-1 shadow-2xl z-30">
+                          {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                            <button
+                              key={rate}
+                              type="button"
+                              onClick={() => {
+                                setPlaybackRate(rate);
+                                setActiveMenu('none');
+                              }}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition ${
+                                playbackRate === rate
+                                  ? 'bg-white text-black font-bold'
+                                  : 'text-zinc-200 hover:bg-white/10'
+                              }`}
+                            >
+                              {rate}x
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* In-player Quality picker */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setActiveMenu((m) => (m === 'quality' ? 'none' : 'quality'))}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold transition"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>{selected.quality}</span>
+                      </button>
+                      {activeMenu === 'quality' && (
+                        <div className="absolute right-0 bottom-full mb-2 w-64 max-h-64 overflow-y-auto rounded-xl border border-white/15 bg-zinc-950/95 backdrop-blur-xl p-1.5 shadow-2xl z-30 space-y-1">
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Выбор качества (с текущего момента)
+                          </p>
+                          {qualitySwitchOptions.map((opt) => {
+                            const isCurrent = selected.id === opt.id || selected.quality === opt.quality;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => switchQualityTorrent(opt)}
+                                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                                  isCurrent
+                                    ? 'bg-white text-black font-bold'
+                                    : 'text-zinc-200 hover:bg-white/10'
+                                }`}
+                              >
+                                <span>
+                                  {opt.quality}
+                                  {opt.hdr ? ` ${opt.hdr}` : ''}
+                                  {opt.isRussian ? ' · RU' : ''}
+                                </span>
+                                <span className={`text-[10px] ${isCurrent ? 'text-zinc-700' : 'text-zinc-400'}`}>
+                                  {opt.size || `Сиды: ${opt.seeds}`}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {document.pictureInPictureEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => void togglePiP()}
+                        title="Картинка в картинке"
+                        className="p-1.5 rounded-lg hover:bg-white/15 transition"
+                      >
+                        <PictureInPicture2 className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void toggleFullscreen()}
+                      title={isFullscreen ? 'Выйти из полноэкранного режима (F)' : 'Во весь экран (F)'}
+                      className="p-1.5 rounded-lg hover:bg-white/15 transition"
+                    >
+                      {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )
         ) : hasCustomWebtor ? (

@@ -202,6 +202,7 @@ export default function Watch({ mediaType }: WatchProps) {
           kind: mediaType,
           tmdbId: contentId,
           title: details.title,
+          posterPath: details.poster_path,
           season: sNum,
           episode: epNum,
           seconds: Math.max(current.entry?.seconds || 0, Math.round(runtimeSec * 0.08)),
@@ -368,6 +369,7 @@ export default function Watch({ mediaType }: WatchProps) {
                       ? `https://image.tmdb.org/t/p/w780${activeEpisode.still_path}`
                       : backdropUrl || undefined
                   }
+                  posterPath={details.poster_path}
                 />
               ) : playerMode === 'primary' && premiumOwner ? (
                 <PremiumPlayerFrame

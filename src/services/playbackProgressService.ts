@@ -4,6 +4,7 @@ export interface PlaybackProgressEntry {
   kind: PlaybackKind;
   tmdbId: number;
   title?: string;
+  posterPath?: string | null;
   season?: number;
   episode?: number;
   seconds: number;
@@ -18,6 +19,13 @@ export function normalizeKind(kind: 'movie' | 'series' | 'tv'): PlaybackKind {
 
 export function progressKey(kind: 'movie' | 'series' | 'tv', tmdbId: number | string): string {
   return `${normalizeKind(kind)}:${tmdbId}`;
+}
+
+export function buildWatchPath(entry: Pick<PlaybackProgressEntry, 'kind' | 'tmdbId' | 'season' | 'episode'>): string {
+  if (entry.kind === 'movie') return `/watch/movie/${entry.tmdbId}`;
+  const s = entry.season && entry.season > 0 ? entry.season : 1;
+  const e = entry.episode && entry.episode > 0 ? entry.episode : 1;
+  return `/watch/series/${entry.tmdbId}/${s}/${e}`;
 }
 
 export function computeProgressPercent(entry: PlaybackProgressEntry | null | undefined): number {

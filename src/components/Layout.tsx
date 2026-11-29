@@ -17,6 +17,7 @@ import NotificationsPanel from "./NotificationsPanel";
 import MessagesPanel from "./MessagesPanel";
 import { useTheme } from "@/context/ThemeContext";
 import { useBeta } from "@/context/BetaContext";
+import { useCanWatchPremium } from "@/components/PremiumWatch";
 import { toast } from "sonner";
 import {
   type DirectMessage,
@@ -30,6 +31,7 @@ import {
 const Layout = () => {
   const { isDark, toggleTheme } = useTheme();
   const { isBetaEnabled } = useBeta();
+  const { owner: premiumOwner } = useCanWatchPremium();
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -323,6 +325,13 @@ const Layout = () => {
                         Profile
                       </Link>
                     </DropdownMenuItem>
+                    {premiumOwner && (
+                      <DropdownMenuItem asChild>
+                        <Link to="/player">
+                          Плеер
+                        </Link>
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem asChild>
                       <Link to="/bookmarks">
                         Мои закладки
@@ -475,6 +484,13 @@ const Layout = () => {
                           Profile
                         </Link>
                       </DropdownMenuItem>
+                      {premiumOwner && (
+                        <DropdownMenuItem asChild>
+                          <Link to="/player">
+                            Плеер
+                          </Link>
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem asChild>
                         <Link to="/bookmarks">
                           Мои закладки

@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import supabase from '@/lib/supabase';
 import {
   computeProgressPercent,
@@ -9,120 +18,136 @@ import {
   type PlaybackProgressEntry,
 } from '@/services/playbackProgressService';
 
+interface RecordProgressInput {
+  kind: 'movie' | 'series' | 'tv';
+  tmdbId: number;
+  title?: string;
+  posterPath?: string | null;
+  season?: number;
+  episode?: number;
+  seconds: number;
+  duration?: number;
+  finished?: boolean;
+}
+
 interface PlaybackProgressContextValue {
+  entries: PlaybackProgressEntry[];
+  loadingHistory: boolean;
   getProgress: (kind: 'movie' | 'series' | 'tv', tmdbId: number | string) => {
     entry: PlaybackProgressEntry | null;
     percent: number;
   };
-  recordProgress: (input: {
-    kind: 'movie' | 'series' | 'tv';
-    tmdbId: number;
-    title?: string;
-    season?: number;
-    episode?: number;
-    seconds: number;
-    duration?: number;
-    finished?: boolean;
-  }) => void;
+  recordProgress: (input: RecordProgressInput) => void;
+  removeProgress: (kind: 'movie' | 'series' | 'tv', tmdbId: number | string) => void;
+  refreshHistory: () => Promise<void>;
 }
 
 const PlaybackProgressContext = createContext<PlaybackProgressContextValue>({
+  entries: [],
+  loadingHistory: false,
   getProgress: () => ({ entry: null, percent: 0 }),
   recordProgress: () => {},
+  removeProgress: () => {},
+  refreshHistory: async () => {},
 });
 
 export function PlaybackProgressProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [progressMap, setProgressMap] = useState<Record<string, PlaybackProgressEntry>>(() =>
     readLocalProgressMap(null)
   );
+  const lastRemoteSyncRef = useRef<Record<string, number>>({});
+
+  const syncForUser = useCallback(async (uid: string | null) => {
+    setUserId(uid);
+    const local = readLocalProgressMap(uid);
+    setProgressMap(local);
+    if (!uid) return;
+
+    setLoadingHistory(true);
+    try {
+      const { data } = await supabase
+        .from('playback_history')
+        .select('kind,tmdb_id,title,season,episode,seconds,finished,updated_at')
+        .eq('user_id', uid)
+        .order('updated_at', { ascending: false })
+        .limit(300);
+
+      if (!Array.isArray(data) || data.length === 0) return;
+
+      setProgressMap((prev) => {
+        const next = { ...prev };
+        for (const row of data) {
+          const key = progressKey(row.kind, row.tmdb_id);
+          const rowUpdatedAt = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+          const existing = next[key];
+          if (!existing || rowUpdatedAt >= existing.updatedAt) {
+            next[key] = {
+              kind: normalizeKind(row.kind),
+              tmdbId: row.tmdb_id,
+              title: row.title || existing?.title,
+              posterPath: existing?.posterPath,
+              season: row.season,
+              episode: row.episode,
+              seconds: row.seconds,
+              duration: existing?.duration,
+              finished: row.finished,
+              updatedAt: rowUpdatedAt || Date.now(),
+            };
+          }
+        }
+        writeLocalProgressMap(uid, next);
+        return next;
+      });
+    } catch {
+      // ignore if user does not have premium playback_history access
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let mounted = true;
-    const syncForUser = async (uid: string | null) => {
-      if (!mounted) return;
-      setUserId(uid);
-      const local = readLocalProgressMap(uid);
-      setProgressMap(local);
-      if (!uid) return;
-
-      try {
-        const { data } = await supabase
-          .from('playback_history')
-          .select('kind,tmdb_id,title,season,episode,seconds,finished,updated_at')
-          .eq('user_id', uid)
-          .order('updated_at', { ascending: false })
-          .limit(200);
-
-        if (!mounted || !Array.isArray(data) || data.length === 0) return;
-
-        setProgressMap((prev) => {
-          const next = { ...prev };
-          for (const row of data) {
-            const key = progressKey(row.kind, row.tmdb_id);
-            const rowUpdatedAt = row.updated_at ? new Date(row.updated_at).getTime() : 0;
-            const existing = next[key];
-            if (!existing || rowUpdatedAt >= existing.updatedAt) {
-              next[key] = {
-                kind: normalizeKind(row.kind),
-                tmdbId: row.tmdb_id,
-                title: row.title,
-                season: row.season,
-                episode: row.episode,
-                seconds: row.seconds,
-                duration: existing?.duration,
-                finished: row.finished,
-                updatedAt: rowUpdatedAt || Date.now(),
-              };
-            }
-          }
-          writeLocalProgressMap(uid, next);
-          return next;
-        });
-      } catch {
-        // ignore if user does not have premium playback_history access
-      }
-    };
-
+    let active = true;
     supabase.auth.getSession().then(({ data }) => {
-      void syncForUser(data.session?.user.id ?? null);
+      if (active) void syncForUser(data.session?.user.id ?? null);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      void syncForUser(session?.user.id ?? null);
+      if (active) void syncForUser(session?.user.id ?? null);
     });
 
     return () => {
-      mounted = false;
+      active = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [syncForUser]);
+
+  const refreshHistory = useCallback(async () => {
+    await syncForUser(userId);
+  }, [syncForUser, userId]);
 
   const recordProgress = useCallback(
-    (input: {
-      kind: 'movie' | 'series' | 'tv';
-      tmdbId: number;
-      title?: string;
-      season?: number;
-      episode?: number;
-      seconds: number;
-      duration?: number;
-      finished?: boolean;
-    }) => {
+    (input: RecordProgressInput) => {
       if (!Number.isFinite(input.tmdbId) || input.tmdbId <= 0) return;
       const kind = normalizeKind(input.kind);
       const key = progressKey(kind, input.tmdbId);
+      const sec = Math.max(0, Math.floor(input.seconds));
+      const seasonNum = kind === 'tv' ? Number(input.season || 1) : 0;
+      const episodeNum = kind === 'tv' ? Number(input.episode || 1) : 0;
+
       setProgressMap((prev) => {
         const existing = prev[key];
         const nextEntry: PlaybackProgressEntry = {
           kind,
           tmdbId: input.tmdbId,
           title: input.title ?? existing?.title,
-          season: input.season ?? existing?.season,
-          episode: input.episode ?? existing?.episode,
-          seconds: Math.max(0, Math.floor(input.seconds)),
+          posterPath: input.posterPath ?? existing?.posterPath,
+          season: seasonNum,
+          episode: episodeNum,
+          seconds: sec,
           duration:
             input.duration && input.duration > 30
               ? Math.floor(input.duration)
@@ -131,6 +156,42 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
           updatedAt: Date.now(),
         };
         const next = { ...prev, [key]: nextEntry };
+        writeLocalProgressMap(userId, next);
+        return next;
+      });
+
+      if (userId) {
+        const now = Date.now();
+        const prevSync = lastRemoteSyncRef.current[key] || 0;
+        if (input.finished || now - prevSync >= 10000) {
+          lastRemoteSyncRef.current[key] = now;
+          void supabase
+            .rpc('save_premium_progress', {
+              p_kind: kind,
+              p_id: input.tmdbId,
+              p_title: input.title || '',
+              p_season: seasonNum,
+              p_episode: episodeNum,
+              p_seconds: sec,
+              p_finished: Boolean(input.finished),
+            })
+            .then(
+              () => {},
+              () => {}
+            );
+        }
+      }
+    },
+    [userId]
+  );
+
+  const removeProgress = useCallback(
+    (kind: 'movie' | 'series' | 'tv', tmdbId: number | string) => {
+      const key = progressKey(kind, tmdbId);
+      setProgressMap((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
         writeLocalProgressMap(userId, next);
         return next;
       });
@@ -149,8 +210,23 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
     [progressMap]
   );
 
+  const entries = useMemo(() => {
+    return Object.values(progressMap)
+      .filter((e) => e && e.tmdbId > 0 && (e.seconds > 0 || e.finished))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }, [progressMap]);
+
   return (
-    <PlaybackProgressContext.Provider value={{ getProgress, recordProgress }}>
+    <PlaybackProgressContext.Provider
+      value={{
+        entries,
+        loadingHistory,
+        getProgress,
+        recordProgress,
+        removeProgress,
+        refreshHistory,
+      }}
+    >
       {children}
     </PlaybackProgressContext.Provider>
   );

@@ -13,6 +13,7 @@ import {
 import { useBookmarks } from "@/context/BookmarkContext";
 import { useBeta } from "@/context/BetaContext";
 import { useAppContext } from "@/context/AppContext";
+import ContinueWatchingSection from "@/components/ContinueWatchingSection";
 import "@/styles/profile-fonts.css";
 
 const fadeUp = {
@@ -318,6 +319,9 @@ const Index = () => {
           />
         )}
       </div>
+
+      {/* ===== ПРОДОЛЖИТЬ ПРОСМОТР (ДЛЯ ПРЕМИУМ) ===== */}
+      {!activeQuery && <ContinueWatchingSection />}
 
       {/* ===== НАВИГАЦИЯ: bento-сетка ===== */}
       <motion.div
