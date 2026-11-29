@@ -186,7 +186,9 @@ const SeriesDetail = () => {
             />
             <div className="flex flex-col justify-end space-y-4 flex-1 min-w-0">
               <div className="min-w-0">
-                <h1 className="text-4xl sm:text-5xl md:text-7xl font-script font-bold mb-2 text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] leading-[1.15] break-words">{series.title}</h1>
+                <h1 className="text-4xl sm:text-5xl md:text-7xl font-script font-bold mb-2 text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] leading-[1.15] break-words">
+                  {series.id === 37854 ? "Ван-Пис- для геев (фарид)" : series.title}
+                </h1>
                 <p className="text-lg text-muted-foreground">{releaseYear}</p>
               </div>
 
