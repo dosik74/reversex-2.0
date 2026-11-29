@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { fetchTorrentsForMedia, type TorrentOption } from '@/services/torrentService';
 
@@ -20,6 +20,8 @@ declare global {
 const WEBTOR_SDK_URL = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/index.min.js';
 const TORRSERVER_KEY = 'rx-torrserver-url';
 const CUSTOM_WEBTOR_KEY = 'rx-custom-webtor-url';
+const DEFAULT_TORRSERVER_URL =
+  (import.meta.env.VITE_TORRSERVER_URL as string | undefined) || 'http://127.0.0.1:8090';
 
 function ensureWebtorSdk(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -62,9 +64,9 @@ export default function TorrentPlayer({
 
   const [torrServerUrl, setTorrServerUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem(TORRSERVER_KEY) || 'http://127.0.0.1:8090';
+      return localStorage.getItem(TORRSERVER_KEY) || DEFAULT_TORRSERVER_URL;
     } catch {
-      return 'http://127.0.0.1:8090';
+      return DEFAULT_TORRSERVER_URL;
     }
   });
   const [customWebtorUrl, setCustomWebtorUrl] = useState<string>(() => {
@@ -75,44 +77,52 @@ export default function TorrentPlayer({
     }
   });
   const [torrServerStatus, setTorrServerStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [videoDecodeError, setVideoDecodeError] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
   const notifiedNoRuRef = useRef('');
 
-  // Check if local/configured TorrServer is reachable
-  useEffect(() => {
-    const base = torrServerUrl.trim().replace(/\/+$/, '');
+  const checkTorrServer = useCallback(async (rawUrl: string) => {
+    const base = rawUrl.trim().replace(/\/+$/, '');
     if (!base) {
       setTorrServerStatus('offline');
       return;
     }
-    let cancelled = false;
     setTorrServerStatus('checking');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1800);
+    const candidates =
+      base === 'http://127.0.0.1:8090'
+        ? ['http://127.0.0.1:8090', 'http://localhost:8090']
+        : [base];
 
-    fetch(`${base}/echo`, { signal: controller.signal })
-      .then((res) => {
-        if (!cancelled) setTorrServerStatus(res.ok ? 'online' : 'offline');
-      })
-      .catch(() => {
-        if (!cancelled) setTorrServerStatus('offline');
-      })
-      .finally(() => clearTimeout(timer));
+    for (const candidate of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1800);
+      try {
+        const res = await fetch(`${candidate}/echo`, { signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          if (candidate !== base) setTorrServerUrl(candidate);
+          setTorrServerStatus('online');
+          return;
+        }
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+    setTorrServerStatus('offline');
+  }, []);
 
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [torrServerUrl]);
+  useEffect(() => {
+    void checkTorrServer(torrServerUrl);
+  }, [torrServerUrl, checkTorrServer]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setTorrents([]);
     setSelected(null);
+    setVideoDecodeError(false);
 
     fetchTorrentsForMedia({
       mediaType,
@@ -147,6 +157,10 @@ export default function TorrentPlayer({
       cancelled = true;
     };
   }, [mediaType, tmdbId, title, season, episode]);
+
+  useEffect(() => {
+    setVideoDecodeError(false);
+  }, [selected?.id, torrServerUrl]);
 
   // Mount self-hosted Webtor ONLY when user configured a custom Webtor server URL
   useEffect(() => {
@@ -239,6 +253,18 @@ export default function TorrentPlayer({
     }
   };
 
+  const downloadM3U = () => {
+    if (!selected || !torrServerStreamUrl) return;
+    const content = `#EXTM3U\n#EXTINF:-1,${selected.title}\n${torrServerStreamUrl}\n`;
+    const blob = new Blob([content], { type: 'audio/x-mpegurl;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(selected.title || 'stream').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.m3u`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const hasCustomWebtor = Boolean(customWebtorUrl.trim());
 
   return (
@@ -260,18 +286,35 @@ export default function TorrentPlayer({
               </span>
             )
           )}
-          <span className="inline-flex items-center rounded-full bg-white/[0.04] border border-white/[0.08] px-3 py-1 text-xs text-zinc-400">
+          <span
+            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs ${
+              torrServerStatus === 'online'
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                : 'bg-white/[0.04] border-white/[0.08] text-zinc-400'
+            }`}
+          >
             TorrServer: {torrServerStatus === 'online' ? 'подключён' : torrServerStatus === 'checking' ? 'проверка…' : 'не запущен'}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowSettings((v) => !v)}
-          className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-300 hover:bg-white/[0.08] transition-colors"
-        >
-          Настройки сервера
-        </button>
+        <div className="flex items-center gap-1.5">
+          {torrServerStatus !== 'online' && (
+            <button
+              type="button"
+              onClick={() => void checkTorrServer(torrServerUrl)}
+              className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-200 hover:bg-white/[0.08] transition-colors"
+            >
+              Проверить
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowSettings((v) => !v)}
+            className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-300 hover:bg-white/[0.08] transition-colors"
+          >
+            Настройки сервера
+          </button>
+        </div>
       </div>
 
       {showSettings && (
@@ -297,7 +340,7 @@ export default function TorrentPlayer({
             />
           </div>
           <p className="text-[11px] text-zinc-500">
-            Если у вас запущен локальный TorrServer (порт 8090) или свой сервер Webtor, видео воспроизведётся прямо внутри этой страницы в полном качестве (4K / 1080p, все русские дорожки). Иначе откройте выбранную раздачу в Webtor в новой вкладке.
+            Скачайте и запустите TorrServer на ПК (порт 8090) — сайт автоматически подключится к нему и запустит 4K / 1080p поток прямо здесь. Для MKV с несколькими русскими дорожками можно открыть поток в VLC/PotPlayer через кнопку .m3u.
           </p>
         </div>
       )}
@@ -313,14 +356,51 @@ export default function TorrentPlayer({
             Подходящие торрент-раздачи для этого тайтла не найдены.
           </div>
         ) : torrServerStatus === 'online' ? (
-          <video
-            key={torrServerStreamUrl}
-            src={torrServerStreamUrl}
-            controls
-            playsInline
-            poster={posterUrl}
-            className="w-full h-full bg-black"
-          />
+          videoDecodeError ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black space-y-4">
+              <p className="text-sm font-semibold text-white">
+                Браузер не смог декодировать кодек этой раздачи (обычно HEVC / AC3 в MKV)
+              </p>
+              <p className="text-xs text-zinc-400 max-w-md">
+                TorrServer подключён и готов отдавать поток! Откройте его в VLC / PotPlayer через файл .m3u (с переключением всех русских аудиодорожек) или выберите ниже раздачу в MP4 / 1080p.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={downloadM3U}
+                  className="rounded-full bg-white px-5 py-2.5 text-xs sm:text-sm font-bold text-black hover:bg-white/90 transition"
+                >
+                  Скачать .m3u для VLC / PotPlayer
+                </button>
+                <a
+                  href={torrServerStreamUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full border border-white/20 bg-[#050507] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                >
+                  Прямая ссылка потока
+                </a>
+                <a
+                  href={webtorExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full border border-white/20 bg-[#050507] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
+                >
+                  Открыть в Webtor
+                </a>
+              </div>
+            </div>
+          ) : (
+            <video
+              key={torrServerStreamUrl}
+              src={torrServerStreamUrl}
+              controls
+              playsInline
+              poster={posterUrl}
+              onError={() => setVideoDecodeError(true)}
+              className="w-full h-full bg-black"
+            />
+          )
         ) : hasCustomWebtor ? (
           <div ref={webtorMountRef} className="w-full h-full bg-black" />
         ) : (
@@ -341,44 +421,34 @@ export default function TorrentPlayer({
                   {selected.title}
                 </p>
                 <p className="text-xs text-zinc-400">
-                  Внешнее встраивание Webtor ограничено самим сервисом, а локальный TorrServer не обнаружен. Запустите просмотр онлайн в Webtor (в новой вкладке) или через ваш торрент-плеер:
+                  Чтобы смотреть 4K / 1080p торренты прямо внутри сайта, скачайте и запустите TorrServer на ПК (127.0.0.1:8090) — плеер подхватит его автоматически. Либо откройте раздачу в Webtor:
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <a
-                  href={webtorExternalUrl}
+                  href="https://github.com/YouROK/TorrServer/releases/latest"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-full bg-white px-5 py-2.5 text-xs sm:text-sm font-bold text-black hover:bg-white/90 transition"
                 >
-                  Смотреть онлайн в Webtor
-                </a>
-                <a
-                  href={selected.magnet}
-                  className="rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
-                >
-                  Открыть Magnet
+                  Скачать TorrServer для ПК
                 </a>
                 <button
                   type="button"
-                  onClick={copyMagnet}
+                  onClick={() => void checkTorrServer(torrServerUrl)}
                   className="rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
                 >
-                  Копировать Magnet
+                  Я запустил — проверить
                 </button>
-              </div>
-              <p className="text-[11px] text-zinc-500">
-                Для просмотра прямо внутри страницы без перехода в Webtor запустите{' '}
                 <a
-                  href="https://github.com/YouROK/TorrServer/releases"
+                  href={webtorExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="underline text-zinc-400 hover:text-white"
+                  className="rounded-full border border-white/20 bg-black/80 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition"
                 >
-                  TorrServer
-                </a>{' '}
-                на порту 8090 и обновите страницу.
-              </p>
+                  Смотреть в Webtor
+                </a>
+              </div>
             </div>
           </div>
         )}
@@ -398,11 +468,20 @@ export default function TorrentPlayer({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {torrServerStatus === 'online' && (
+              <button
+                type="button"
+                onClick={downloadM3U}
+                className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition-colors"
+              >
+                Открыть в VLC (.m3u)
+              </button>
+            )}
             <a
               href={webtorExternalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-white/90 transition-colors"
+              className="rounded-full border border-white/[0.12] bg-[#050507] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.08] transition-colors"
             >
               Webtor
             </a>
