@@ -99,12 +99,28 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
     let originalServer = '';
     let probeServer = '';
     let restoreTimer: number | undefined;
-    const setOption = (field: string, value: string) =>
+    let languageCommand: { field: string; value: string } | undefined;
+    let needsPlayerClick = false;
+    const setOption = (field: string, value: string) => {
+      languageCommand = { field, value };
       frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', [field]: value }, origin);
+    };
+    const retryLanguage = () => {
+      if (!needsPlayerClick || !languageCommand) return;
+      needsPlayerClick = false;
+      setOption(languageCommand.field, languageCommand.value);
+    };
+    const retryTimer = window.setInterval(() => {
+      if (document.activeElement === frame.current) retryLanguage();
+    }, 1500);
     const receive = (event: MessageEvent) => {
       const msg = event.data;
-      if (event.origin !== origin || event.source !== frame.current?.contentWindow ||
-          !msg || Number(msg.tmdbId) !== player.id) return;
+      if (event.origin !== origin || event.source !== frame.current?.contentWindow || !msg) return;
+      // Command errors and interaction events can arrive without a title ID.
+      if (msg.type === 'vidrift:command-error' && msg.reason === 'click-required' && languageCommand &&
+          (!msg.field || msg.field === languageCommand.field)) needsPlayerClick = true;
+      if (msg.type === 'vidrift:unpaused') retryLanguage();
+      if (Number(msg.tmdbId) !== player.id) return;
       const season = player.kind === 'tv' ? Number(msg.season) : 0;
       const episode = player.kind === 'tv' ? Number(msg.episode) : 0;
       if (msg.type === 'vidrift:episode' && player.kind === 'tv' && Number.isInteger(season) && season >= 0 &&
@@ -112,6 +128,10 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
         void start(player, season, episode); return;
       }
       if (season !== player.season || episode !== player.episode) return;
+      if (msg.type === 'vidrift:state' && languageCommand && msg[languageCommand.field] === languageCommand.value) {
+        needsPlayerClick = false;
+        languageCommand = undefined;
+      }
       if (msg.type === 'vidrift:state' && !languageChosen) {
         const audio = russianTrack(msg.audios);
         const source = russianTrack(msg.sources);
@@ -128,11 +148,12 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
             originalServer = msg.server;
             probeServer = multiAudio.value;
             setOption('server', probeServer);
+          }
+        } else if (probeServer && msg.server === probeServer && restoreTimer === undefined) {
             restoreTimer = window.setTimeout(() => {
               languageChosen = true;
               setOption('server', originalServer);
             }, 8000);
-          }
         } else if (probeServer && msg.server !== probeServer && msg.server !== originalServer) {
           // Respect a manual switch or the player's own failover.
           window.clearTimeout(restoreTimer);
@@ -173,6 +194,7 @@ function Viewer({ owner, ...title }: Title & { owner: string }) {
     window.addEventListener('message', receive);
     return () => {
       window.clearTimeout(restoreTimer);
+      window.clearInterval(retryTimer);
       window.removeEventListener('message', receive);
     };
   }, [owner, player, start]);
