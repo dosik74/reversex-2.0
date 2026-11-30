@@ -89,6 +89,124 @@ function formatMonitorSpeed(bytesPerSec?: number): string {
   return `${Math.round(b / 1024)} КБ/с`;
 }
 
+function parseSizeGb(sizeStr?: string): number {
+  if (!sizeStr) return 0;
+  const m = sizeStr.match(/([\d.,]+)\s*(TB|ТБ|GB|ГБ|MB|МБ)/i);
+  if (!m) return 0;
+  const n = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(n)) return 0;
+  const unit = m[2].toUpperCase();
+  if (unit === 'TB' || unit === 'ТБ') return n * 1024;
+  if (unit === 'MB' || unit === 'МБ') return n / 1024;
+  return n;
+}
+
+function pickInitialTorrent(list: TorrentOption[]): TorrentOption | null {
+  if (list.length === 0) return null;
+  let best = list[0];
+  let bestScore = -Infinity;
+
+  for (const t of list) {
+    let score = 0;
+    if (t.isRussian) score += 200;
+    if (t.seeds >= 5) score += 40;
+    else if (t.seeds >= 2) score += 20;
+    else if (t.seeds === 0) score -= 80;
+
+    // Prefer fast 1080p / 720p H.264 streams over heavy 4K HDR / HEVC / Remux for quick buffering & universal decode
+    if (t.qualityRank === 1080) score += 90;
+    else if (t.qualityRank === 720) score += 60;
+    else if (t.qualityRank >= 2160) score += 10;
+
+    const isHevcOrHdr = Boolean(t.hdr || /\b(hevc|h\.?265|x265|dv|dolby\s*vision|remux|bdremux)\b/i.test(t.title));
+    if (isHevcOrHdr) score -= 55;
+    if (t.browserAudioFriendly) score += 25;
+
+    const gb = parseSizeGb(t.size);
+    if (gb > 0 && gb <= 12) score += 20;
+    else if (gb > 16) score -= 35;
+
+    score += Math.min(25, Math.floor((t.seeds || 0) / 10));
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = t;
+    }
+  }
+  return best;
+}
+
+async function resolveTorrServerFileId(
+  base: string,
+  torrent: TorrentOption,
+  mediaType: 'movie' | 'series',
+  season?: number,
+  episode?: number
+): Promise<number> {
+  const fallback = torrent.fileIdx + 1;
+  try {
+    const addRes = await fetch(`${base}/torrents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'add',
+        link: torrent.magnet,
+        title: torrent.title,
+        save_to_db: false,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    const addJson = addRes.ok
+      ? ((await addRes.json()) as { hash?: string; file_stats?: Array<{ id?: number; path?: string; length?: number }> })
+      : null;
+    const hash = addJson?.hash || torrent.infoHash;
+    let files = addJson?.file_stats || [];
+
+    for (let attempt = 0; attempt < 24 && files.length === 0; attempt++) {
+      await new Promise((r) => setTimeout(r, 350));
+      const getRes = await fetch(`${base}/torrents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'get', hash }),
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => null);
+      if (getRes?.ok) {
+        const st = (await getRes.json()) as { file_stats?: Array<{ id?: number; path?: string; length?: number }> };
+        if (Array.isArray(st?.file_stats) && st.file_stats.length > 0) {
+          files = st.file_stats;
+          break;
+        }
+      }
+    }
+
+    if (files.length === 0) return fallback;
+
+    const videoExtRe = /\.(mkv|mp4|avi|mov|m4v|wmv|ts|m2ts|webm)$/i;
+    const junkRe = /\b(sample|trailer|трейлер|featurette|bonus|extras)\b/i;
+    const videos = files.filter((f) => f.path && videoExtRe.test(f.path) && !junkRe.test(f.path));
+    const pool = videos.length > 0 ? videos : files;
+
+    if (torrent.filename) {
+      const cleanName = torrent.filename.toLowerCase();
+      const byName = pool.find((f) => (f.path || '').toLowerCase().endsWith(cleanName));
+      if (byName?.id) return byName.id;
+    }
+
+    if (mediaType === 'series' && season && episode) {
+      const s2 = String(season).padStart(2, '0');
+      const e2 = String(episode).padStart(2, '0');
+      const epRe = new RegExp(`(?:s0*${season}e0*${episode}\\b|s${s2}e${e2}|${season}x${e2}|\\b${episode}\\s*серия|\\be0*${episode}\\b)`, 'i');
+      const epHit = pool.find((f) => epRe.test(f.path || ''));
+      if (epHit?.id) return epHit.id;
+    }
+
+    const largest = [...pool].sort((a, b) => (b.length || 0) - (a.length || 0))[0];
+    return largest?.id || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function ensureWebtorSdk(): Promise<void> {
   return new Promise((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${WEBTOR_SDK_URL}"]`);
@@ -173,9 +291,11 @@ export default function TorrentPlayer({
   });
   const [torrServerStatus, setTorrServerStatus] = useState<'checking' | 'online' | 'offline'>('checking');
   const [gstCapable, setGstCapable] = useState(false);
-  const [gstActive, setGstActive] = useState(false);
+  const [gstStage, setGstStage] = useState<'idle' | 'preparing' | 'ready' | 'fallback_raw'>('idle');
+  const [gstResolvedFileId, setGstResolvedFileId] = useState<number>(1);
   const [gstAudioTracks, setGstAudioTracks] = useState<GstAudioTrack[]>([]);
   const [gstAudioIdx, setGstAudioIdx] = useState<number>(0);
+  const gstActive = gstCapable && gstStage === 'ready';
   const [streamBuffering, setStreamBuffering] = useState(false);
   const [videoDecodeError, setVideoDecodeError] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -308,7 +428,41 @@ export default function TorrentPlayer({
         const gstRes = await fetch(`${hit}/gst/echo`, { signal: AbortSignal.timeout(1200) });
         if (gstRes.ok) {
           const gstJson = (await gstRes.json()) as { gstreamer?: { works?: boolean } };
-          setGstCapable(Boolean(gstJson?.gstreamer?.works));
+          const works = Boolean(gstJson?.gstreamer?.works);
+          setGstCapable(works);
+
+          // Ensure TorrServer-gst transcodes HEVC/AVI + uses fast 3s segments for universal playback & fast buffering
+          if (works) {
+            fetch(`${hit}/gst/settings`, { signal: AbortSignal.timeout(1500) })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((settingsData: { config?: Record<string, unknown> } | null) => {
+                const cfg = settingsData?.config;
+                if (!cfg) return;
+                const needsUpdate =
+                  cfg.TranscodeH265 !== true ||
+                  cfg.TranscodeAVI !== true ||
+                  cfg.TranscodeAV1 !== true ||
+                  cfg.X264Ultrafast !== true ||
+                  Number(cfg.SegmentSeconds || 6) > 3;
+                if (!needsUpdate) return;
+                void fetch(`${hit}/gst/settings`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    action: 'set',
+                    config: {
+                      ...cfg,
+                      TranscodeH265: true,
+                      TranscodeAVI: true,
+                      TranscodeAV1: true,
+                      X264Ultrafast: true,
+                      SegmentSeconds: 3,
+                    },
+                  }),
+                }).catch(() => {});
+              })
+              .catch(() => {});
+          }
         } else {
           setGstCapable(false);
         }
@@ -404,22 +558,7 @@ export default function TorrentPlayer({
         setImdbId(res.imdbId);
         triedSilentIdsRef.current.clear();
 
-        // Prefer browser-audio-compatible (AAC/MP4/WEB-DL/HDRip) Russian HD release first so Chrome/Edge plays sound
-        const bestFriendlyRu =
-          res.torrents.find(
-            (t) =>
-              t.isRussian &&
-              !t.unsupportedAudioLikely &&
-              (t.browserAudioFriendly || t.qualityRank <= 1080) &&
-              t.qualityRank >= 720 &&
-              t.seeds >= 2
-          ) ||
-          res.torrents.find((t) => t.isRussian && !t.unsupportedAudioLikely && t.seeds >= 2);
-
-        const best1080Ru = res.torrents.find(
-          (t) => t.isRussian && t.qualityRank === 1080 && t.seeds >= 2
-        );
-        const bestAny = bestFriendlyRu || best1080Ru || res.torrents[0] || null;
+        const bestAny = pickInitialTorrent(res.torrents);
         setSelected(bestAny);
 
         const hasRu = res.torrents.some((t) => t.isRussian);
@@ -446,77 +585,95 @@ export default function TorrentPlayer({
     setActiveMenu('none');
     setGstAudioTracks([]);
     setGstAudioIdx(0);
-    setGstActive(false);
     if (torrServerStatus === 'online' && selected) {
+      setGstResolvedFileId(selected.fileIdx + 1);
+      setGstStage(gstCapable ? 'preparing' : 'fallback_raw');
       setStreamBuffering(true);
     } else {
+      setGstStage('idle');
       setStreamBuffering(false);
     }
-  }, [selected?.id, torrServerUrl, torrServerStatus, selected]);
+  }, [selected?.id, torrServerUrl, torrServerStatus, gstCapable, selected]);
 
-  // Register torrent + probe audio tracks on TorrServer-gst (-gst builds transcode AC3/DTS -> AAC)
+  // Resolve exact video file ID + preload + probe audio tracks on TorrServer-gst (-gst transcodes HEVC/AVI + AC3/DTS -> AAC)
   useEffect(() => {
-    if (torrServerStatus !== 'online' || !gstCapable || !selected) return;
+    if (torrServerStatus !== 'online' || !selected) return;
     const base = torrServerUrl.trim().replace(/\/+$/, '');
     let cancelled = false;
 
-    const initGst = async () => {
+    const initStream = async () => {
       try {
-        await fetch(`${base}/torrents`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'add',
-            link: selected.magnet,
-            title: selected.title,
-            save_to_db: false,
-          }),
-          signal: AbortSignal.timeout(3500),
-        });
-        const probeRes = await fetch(
-          `${base}/gst/${selected.infoHash}/probe?index=${selected.fileIdx + 1}`,
-          { signal: AbortSignal.timeout(7000) }
+        const resolvedId = await resolveTorrServerFileId(
+          base,
+          selected,
+          mediaType,
+          season,
+          episode
         );
         if (cancelled) return;
-        if (!probeRes.ok) {
-          setGstActive(false);
+        setGstResolvedFileId(resolvedId);
+
+        // Trigger TorrServer piece preload immediately for faster buffering
+        void fetch(
+          `${base}/stream?link=${encodeURIComponent(selected.magnet)}&index=${resolvedId}&preload`,
+          { signal: AbortSignal.timeout(2500) }
+        ).catch(() => {});
+
+        if (!gstCapable) {
+          setGstStage('fallback_raw');
           return;
         }
-        const probeJson = (await probeRes.json()) as {
-          Tracks?: Array<{
-            Index?: number;
-            Type?: string;
-            Title?: string;
-            Language?: string;
-            Codec?: string;
-          }>;
-        };
-        const audioList: GstAudioTrack[] = (probeJson.Tracks || [])
-          .filter((tr) => String(tr.Type || '').toLowerCase() === 'audio')
-          .map((tr, idx) => ({
-            index: typeof tr.Index === 'number' ? tr.Index : idx,
-            title: tr.Title || `Дорожка ${idx + 1}`,
-            language: tr.Language || '',
-            codec: tr.Codec || '',
-          }));
+
+        let audioList: GstAudioTrack[] = [];
+        try {
+          const probeRes = await fetch(
+            `${base}/gst/${selected.infoHash}/probe?index=${resolvedId}`,
+            { signal: AbortSignal.timeout(22000) }
+          );
+          if (!cancelled && probeRes.ok) {
+            const probeJson = (await probeRes.json()) as {
+              Tracks?: Array<{
+                Index?: number;
+                Type?: string;
+                Title?: string;
+                Language?: string;
+                Codec?: string;
+              }>;
+            };
+            audioList = (probeJson.Tracks || [])
+              .filter((tr) => String(tr.Type || '').toLowerCase() === 'audio')
+              .map((tr, idx) => ({
+                index: typeof tr.Index === 'number' ? tr.Index : idx,
+                title: tr.Title || `Дорожка ${idx + 1}`,
+                language: tr.Language || '',
+                codec: tr.Codec || '',
+              }));
+          }
+        } catch {
+          // Even if /probe times out, master.m3u8 runs its own probe and starts audio=0
+        }
 
         if (cancelled) return;
         setGstAudioTracks(audioList);
         const ruTrack = audioList.find((tr) =>
-          /\b(ru|rus|russian)\b|рус|дубл|dub/i.test(`${tr.language} ${tr.title}`)
+          /\b(ru|rus|russian)\b|рус|дубл|dub|mvo|avo|многоголос/i.test(`${tr.language} ${tr.title}`)
         );
         setGstAudioIdx(ruTrack ? ruTrack.index : audioList[0]?.index ?? 0);
-        setGstActive(true);
+        setVideoDecodeError(false);
+        setGstStage('ready');
       } catch {
-        if (!cancelled) setGstActive(false);
+        if (!cancelled) {
+          setVideoDecodeError(false);
+          setGstStage('fallback_raw');
+        }
       }
     };
 
-    void initGst();
+    void initStream();
     return () => {
       cancelled = true;
     };
-  }, [torrServerStatus, gstCapable, selected, torrServerUrl]);
+  }, [torrServerStatus, gstCapable, selected, torrServerUrl, mediaType, season, episode]);
 
   // Attach hls.js to TorrServer-gst HLS stream when gstActive is true
   useEffect(() => {
@@ -530,10 +687,22 @@ export default function TorrentPlayer({
     }
 
     const base = torrServerUrl.trim().replace(/\/+$/, '');
-    const hlsUrl = `${base}/gst/${selected.infoHash}/master.m3u8?index=${selected.fileIdx + 1}&audio=${gstAudioIdx}`;
+    const fileIndex = gstResolvedFileId || selected.fileIdx + 1;
+    const hlsUrl = `${base}/gst/${selected.infoHash}/master.m3u8?index=${fileIndex}&audio=${gstAudioIdx}`;
 
     if (Hls.isSupported()) {
-      const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        manifestLoadingTimeOut: 25000,
+        manifestLoadingMaxRetry: 4,
+        manifestLoadingRetryDelay: 1000,
+        fragLoadingTimeOut: 30000,
+        fragLoadingMaxRetry: 4,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        startFragPrefetch: true,
+      });
       hlsRef.current = hls;
       hls.loadSource(hlsUrl);
       hls.attachMedia(video);
@@ -546,13 +715,14 @@ export default function TorrentPlayer({
         if (data.fatal) {
           hls.destroy();
           hlsRef.current = null;
-          setGstActive(false);
+          setVideoDecodeError(false);
+          setGstStage('fallback_raw');
         }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = hlsUrl;
     } else {
-      setGstActive(false);
+      setGstStage('fallback_raw');
     }
 
     return () => {
@@ -562,7 +732,7 @@ export default function TorrentPlayer({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gstActive, gstAudioIdx, selected?.id, torrServerStatus, torrServerUrl]);
+  }, [gstActive, gstAudioIdx, gstResolvedFileId, selected?.id, torrServerStatus, torrServerUrl]);
 
   // Mount self-hosted Webtor ONLY when user configured a custom Webtor server URL
   useEffect(() => {
@@ -760,8 +930,9 @@ export default function TorrentPlayer({
     if (!selected) return '';
     const base = torrServerUrl.trim().replace(/\/+$/, '');
     const fileName = encodeURIComponent(selected.filename || `${selected.title}.mkv`);
-    return `${base}/stream/${fileName}?link=${encodeURIComponent(selected.magnet)}&index=${selected.fileIdx + 1}&play`;
-  }, [selected, torrServerUrl]);
+    const fileIndex = gstResolvedFileId || selected.fileIdx + 1;
+    return `${base}/stream/${fileName}?link=${encodeURIComponent(selected.magnet)}&index=${fileIndex}&play`;
+  }, [selected, torrServerUrl, gstResolvedFileId]);
 
   const webtorExternalUrl = useMemo(() => {
     if (!selected) return '#';
@@ -1110,7 +1281,44 @@ export default function TorrentPlayer({
             Подходящие торрент-раздачи для этого тайтла не найдены.
           </div>
         ) : torrServerStatus === 'online' ? (
-          videoDecodeError ? (
+          gstCapable && gstStage === 'preparing' ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black px-6 text-center">
+              {posterUrl && (
+                <img
+                  src={posterUrl}
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-cover opacity-15 blur-sm pointer-events-none"
+                />
+              )}
+              <div className="relative z-10 flex flex-col items-center space-y-4 max-w-md w-full">
+                <div className="relative h-14 w-14 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full border-2 border-white/10" />
+                  <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-emerald-400 animate-spin" />
+                  <span
+                    className="absolute inset-2 rounded-full border-2 border-transparent border-b-white animate-spin"
+                    style={{ animationDirection: 'reverse', animationDuration: '1s' }}
+                  />
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-sm sm:text-base font-semibold text-white">
+                    Запускаем поток и перекодировку звука (GStreamer)…
+                  </p>
+                  <p className="text-xs text-zinc-400">
+                    {selected.quality} · Сиды: {selected.seeds}
+                    {totalSpeedBytes > 0 ? ` · ↓ ${formatMonitorSpeed(totalSpeedBytes)}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={downloadM3U}
+                  className="rounded-full border border-white/20 bg-black/80 px-4 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
+                >
+                  Запустить через VLC не дожидаясь
+                </button>
+              </div>
+            </div>
+          ) : videoDecodeError ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black space-y-4">
               <p className="text-sm font-semibold text-white">
                 Браузер не смог декодировать кодек этой раздачи (обычно HEVC / AC3 в MKV)
