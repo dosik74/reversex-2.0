@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import supabase from "@/lib/supabase";
+import { notifyProfileUpdated, uploadAvatarResilient } from "@/lib/avatarUpload";
 import { loadUserRatedItems } from "@/services/ratedService";
 import GiphyPicker from "@/components/GiphyPicker";
 import { FONTS, MOBILE_CANVAS_WIDTH, defaultBg, defaultPageBg, defaultPart, emptyData, emptyMobileConfig, getDefaultBlocks, getDefaultMobileBlocks, normalizeData, normalizeVariant } from "./defaults";
@@ -584,12 +585,25 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
   };
 
   const handleAvatarUpload = (file: File | undefined) => {
-    if (!file || !editing || !isOwn) return;
-    handleFile(file, (url) => {
-      const d = dataRef.current;
-      commit({ ...d, avatarSrc: url });
-      void supabase.from("profiles").update({ avatar_url: url }).eq("id", userId);
-    });
+    if (!file || !editing || !isOwn || !userId) return;
+    toast.info("Загружаем аватар...");
+    uploadAvatarResilient(userId, file)
+      .then(async ({ url }) => {
+        const d = dataRef.current;
+        commit({ ...d, avatarSrc: url });
+        const { error } = await supabase.from("profiles").update({ avatar_url: url }).eq("id", userId);
+        if (error) {
+          toast.error("Аватар загружен, но не сохранился в профиле: " + error.message);
+          return;
+        }
+        void supabase.auth.updateUser({ data: { avatar_url: url } }).catch(() => {});
+        notifyProfileUpdated({ userId, avatar_url: url });
+        toast.success("Аватар обновлён");
+      })
+      .catch((e) => {
+        const msg = String(e?.message || "неизвестная ошибка");
+        toast.error("Ошибка загрузки аватара: " + msg);
+      });
   };
 
   // ── Undo / hotkeys ──
@@ -986,7 +1000,13 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         return (
           <div className="flex h-full w-full items-center justify-center" onDoubleClick={editing && isOwn ? () => avatarInputRef.current?.click() : undefined} title={editing && isOwn ? "Заменить фото двойным нажатием" : undefined}>
             <div className="h-full w-full rounded-full p-1.5 avatar-ring overflow-hidden">
-              <img src={data.avatarSrc} alt="" className="h-full w-full rounded-full object-cover" />
+              {data.avatarSrc ? (
+                <img src={data.avatarSrc} alt="" className="h-full w-full rounded-full object-cover" />
+              ) : (
+                <div className="h-full w-full rounded-full bg-white/10 flex items-center justify-center text-3xl font-bold text-white/80">
+                  {(data.profile?.display_name || data.profile?.username || "U")[0]?.toUpperCase()}
+                </div>
+              )}
             </div>
             <div className="absolute bottom-2 right-2 h-5 w-5 rounded-full bg-emerald-400 border-[3px] border-[#090a0f]" />
           </div>

@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import supabase from "@/utils/supabase";
+import supabase, { ensureSession } from "@/utils/supabase";
+import { notifyProfileUpdated, uploadAvatarResilient } from "@/lib/avatarUpload";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -96,6 +97,11 @@ const ProfileEdit = () => {
 
   const getCurrentUser = async () => {
     try {
+      const session = await ensureSession();
+      if (session?.user?.id) {
+        setCurrentUserId(session.user.id);
+        return;
+      }
       const { data } = await supabase.auth.getUser();
       setCurrentUserId(data.user?.id || null);
     } catch (error) {
@@ -136,8 +142,8 @@ const ProfileEdit = () => {
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error("Файл слишком большой (максимум 5 МБ)");
+      if (file.size > 20 * 1024 * 1024) {
+        toast.error("Файл слишком большой (максимум 20 МБ)");
         return;
       }
       setAvatarFile(file);
@@ -149,43 +155,6 @@ const ProfileEdit = () => {
     }
   };
 
-  const uploadAvatar = async (userId: string) => {
-    if (!avatarFile) return null;
-
-    const rawExt = avatarFile.name.includes(".") ? avatarFile.name.split(".").pop() : "png";
-    const fileExt = (rawExt || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
-    const uniquePath = `${userId}/avatar-${Date.now()}.${fileExt}`;
-    const contentType = avatarFile.type || `image/${fileExt === "jpg" ? "jpeg" : fileExt}`;
-
-    const buckets = ["profile-media", "avatars"];
-    let lastError: unknown = null;
-
-    for (const bucket of buckets) {
-      try {
-        const { error: uploadError } = await supabase.storage
-          .from(bucket)
-          .upload(uniquePath, avatarFile, {
-            cacheControl: "3600",
-            contentType,
-            upsert: false,
-          });
-
-        if (uploadError) {
-          lastError = uploadError;
-          continue;
-        }
-
-        const { data } = supabase.storage.from(bucket).getPublicUrl(uniquePath);
-        if (data?.publicUrl) return data.publicUrl;
-      } catch (err) {
-        lastError = err;
-      }
-    }
-
-    console.error("Error uploading avatar:", lastError);
-    throw lastError instanceof Error ? lastError : new Error("Не удалось загрузить аватар");
-  };
-
   const saveProfile = async () => {
     if (!currentUserId) {
       toast.error("Пользователь не авторизован");
@@ -194,12 +163,14 @@ const ProfileEdit = () => {
 
     try {
       setSaving(true);
+      await ensureSession();
 
       let avatarUrl = profile?.avatar_url ?? null;
 
       // Upload avatar if changed
       if (avatarFile) {
-        avatarUrl = await uploadAvatar(currentUserId);
+        const uploaded = await uploadAvatarResilient(currentUserId, avatarFile);
+        avatarUrl = uploaded.url;
       }
 
       const nextCustomization = {
@@ -211,11 +182,13 @@ const ProfileEdit = () => {
         font_style: fontStyle,
       };
 
+      const nextDisplayName = displayName.trim() || null;
+
       // Update only columns that exist in Supabase profiles schema
       const { error } = await supabase
         .from("profiles")
         .update({
-          display_name: displayName.trim() || null,
+          display_name: nextDisplayName,
           bio: bio.trim() || null,
           avatar_url: avatarUrl,
           accent_color: accentColor,
@@ -225,6 +198,14 @@ const ProfileEdit = () => {
         .eq("id", currentUserId);
 
       if (error) throw error;
+
+      // Синхронизируем user_metadata (best-effort) и обновляем шапку/кэш без перезагрузки
+      void supabase.auth.updateUser({ data: { avatar_url: avatarUrl } }).catch(() => {});
+      notifyProfileUpdated({
+        userId: currentUserId,
+        avatar_url: avatarUrl,
+        display_name: nextDisplayName,
+      });
 
       toast.success("Профиль обновлён!");
       setTimeout(
@@ -269,7 +250,7 @@ const ProfileEdit = () => {
         {/* Back Button */}
         <button
           className="mb-6 flex items-center gap-2 px-4 py-2 rounded-md hover:bg-secondary transition-colors"
-          onClick={() => navigate(`/profile/${currentUserId}`)}
+          onClick={() => navigate(profile?.username ? `/${profile.username}` : `/profile/${currentUserId}`)}
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Profile
@@ -302,7 +283,7 @@ const ProfileEdit = () => {
                   />
                 </label>
                 <p className="text-xs text-muted-foreground text-center">
-                  JPG, PNG or GIF (max 5MB)
+                  JPG, PNG, WebP или GIF (до 20 МБ, сжимается автоматически)
                 </p>
               </div>
             </div>
@@ -437,7 +418,7 @@ const ProfileEdit = () => {
                 {saving ? "Saving..." : "Save Changes"}
               </button>
               <button
-                onClick={() => navigate(`/profile/${currentUserId}`)}
+                onClick={() => navigate(profile?.username ? `/${profile.username}` : `/profile/${currentUserId}`)}
                 disabled={saving}
                 className="px-4 py-2 border border-border rounded-md hover:bg-secondary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >

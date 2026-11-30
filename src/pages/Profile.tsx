@@ -48,6 +48,7 @@ import Top50Profile from "@/components/Top50Profile";
 import ProfileBookmarks from "@/components/ProfileBookmarks";
 import ProfileSettingsEditor, { renderMarkdown } from "@/components/ProfileSettingsEditor";
 import type { ShowcaseBlock, Achievement, FavoriteContent } from "@/components/ProfileSettingsEditor";
+import { PROFILE_UPDATED_EVENT, type ProfileUpdatedDetail } from "@/lib/avatarUpload";
 import "@/styles/profile-fonts.css";
 import "@/styles/profile-theme.css";
 
@@ -256,6 +257,31 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
       setLoading(false);
     }
   }, [rawIdentifier]);
+
+  useEffect(() => {
+    const onProfileUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<ProfileUpdatedDetail>).detail;
+      if (!detail?.userId) return;
+      if (profileCache.get(rawIdentifier)?.id === detail.userId) {
+        profileCache.delete(rawIdentifier);
+      }
+      profileCache.delete(detail.userId);
+      setProfile((prev) =>
+        prev && prev.id === detail.userId
+          ? {
+              ...prev,
+              ...(detail.avatar_url !== undefined ? { avatar_url: detail.avatar_url } : {}),
+              ...(detail.display_name !== undefined ? { display_name: detail.display_name } : {}),
+            }
+          : prev
+      );
+      if (rawIdentifier && !isReserved) {
+        void fetchProfile();
+      }
+    };
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+  }, [rawIdentifier, isReserved]);
 
   useEffect(() => {
     const targetUid = profile?.id || resolvedUserId;

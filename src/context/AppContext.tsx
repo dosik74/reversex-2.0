@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import supabase from "@/utils/supabase";
+import { PROFILE_UPDATED_EVENT, type ProfileUpdatedDetail } from "@/lib/avatarUpload";
 
 interface User {
   id: string;
@@ -64,6 +65,27 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     return () => subscription?.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    const onProfileUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<ProfileUpdatedDetail>).detail;
+      if (!detail?.userId) return;
+      setProfile((prev) =>
+        prev && prev.id === detail.userId
+          ? {
+              ...prev,
+              ...(detail.avatar_url !== undefined ? { avatar_url: detail.avatar_url } : {}),
+              ...(detail.display_name !== undefined ? { display_name: detail.display_name } : {}),
+            }
+          : prev
+      );
+      if (user?.id === detail.userId) {
+        void fetchProfile(detail.userId);
+      }
+    };
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+  }, [user?.id]);
 
   const fetchProfile = async (userId: string) => {
     try {

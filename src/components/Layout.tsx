@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import supabase, { ensureSession } from "@/utils/supabase";
+import { PROFILE_UPDATED_EVENT, type ProfileUpdatedDetail } from "@/lib/avatarUpload";
 import { VisitTracker, historyPath } from '@/pages/VisitHistory';
 import NotificationsPanel from "./NotificationsPanel";
 import MessagesPanel from "./MessagesPanel";
@@ -124,6 +125,27 @@ const Layout = () => {
       console.warn("⚠️  Auth not available:", err);
     }
   }, []);
+
+  useEffect(() => {
+    const onProfileUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<ProfileUpdatedDetail>).detail;
+      if (!detail?.userId) return;
+      setProfile((prev: any) =>
+        prev && prev.id === detail.userId
+          ? {
+              ...prev,
+              ...(detail.avatar_url !== undefined ? { avatar_url: detail.avatar_url } : {}),
+              ...(detail.display_name !== undefined ? { display_name: detail.display_name } : {}),
+            }
+          : prev
+      );
+      if (session?.user?.id === detail.userId) {
+        void fetchProfile(detail.userId);
+      }
+    };
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+  }, [session?.user?.id]);
 
   const fetchProfile = async (userId: string) => {
     try {

@@ -10,7 +10,8 @@ import {
   Trophy, Heart, Plus, Upload, Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import supabase from '@/lib/supabase';
+import supabase, { ensureSession } from '@/lib/supabase';
+import { notifyProfileUpdated, uploadAvatarResilient } from '@/lib/avatarUpload';
 import GiphyPicker from './GiphyPicker';
 
 /* ═══ Типы ═══ */
@@ -33,6 +34,7 @@ export interface FavoriteContent {
 }
 
 export interface ProfileCustomizationData {
+  avatar_url?: string | null;
   avatar_frame_url?: string | null;
   background_url?: string | null;
   background_type?: 'image' | 'video';
@@ -225,7 +227,9 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
   const handleSave = async () => {
     try {
       setSaving(true);
+      await ensureSession();
       const patch: Record<string, any> = {
+        avatar_url: data.avatar_url || null,
         avatar_frame_url: data.avatar_frame_url || null,
         background_url: data.background_url || null,
         background_type: data.background_type || 'image',
@@ -252,6 +256,9 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
 
       const { error } = await supabase.from('profiles').update(patch).eq('id', userId);
       if (error) throw error;
+
+      void supabase.auth.updateUser({ data: { avatar_url: patch.avatar_url } }).catch(() => {});
+      notifyProfileUpdated({ userId, avatar_url: patch.avatar_url });
 
       toast.success('Профиль сохранён!');
       onSaved();
@@ -295,11 +302,11 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
 
           {/* ═══ АВАТАР + РАМКА ═══ */}
           <TabsContent value="avatar" className="overflow-y-auto space-y-4 pt-4">
-            <div className="flex items-center gap-5">
+            <div className="flex items-start gap-5">
               {/* Превью аватара с рамкой */}
               <div className="relative w-24 h-24 flex-shrink-0">
                 <img
-                  src={initial.avatar_url || undefined}
+                  src={data.avatar_url || undefined}
                   alt=""
                   className="w-full h-full rounded-full object-cover border border-border"
                   onError={(e) => ((e.target as HTMLImageElement).style.opacity = '0.15')}
@@ -315,22 +322,63 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
                   </div>
                 )}
               </div>
-              <div className="flex-1 space-y-2">
-                <p className="text-sm font-medium">Рамка аватара (GIF/APNG поддерживаются)</p>
-                <Input
-                  placeholder="https://... ссылка на рамку (png/gif)"
-                  value={data.avatar_frame_url || ''}
-                  onChange={(e) => set('avatar_frame_url', e.target.value)}
-                />
-                <div className="flex items-center gap-2">
-                  <UploadButton
-                    userId={userId}
-                    accept="image/*"
-                    onUploaded={(url) => set('avatar_frame_url', url)}
+              <div className="flex-1 space-y-4">
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">Аватар (JPG, PNG, WebP, GIF до 20 МБ)</p>
+                  <Input
+                    placeholder="https://... ссылка на аватар или загрузите файл"
+                    value={data.avatar_url || ''}
+                    onChange={(e) => set('avatar_url', e.target.value)}
                   />
-                  <Button variant="ghost" size="sm" onClick={() => set('avatar_frame_url', null)}>
-                    Убрать рамку
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          try {
+                            const res = await uploadAvatarResilient(userId, f);
+                            set('avatar_url', res.url);
+                            toast.success('Аватар загружен — нажмите «Сохранить»');
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Ошибка загрузки аватара');
+                          }
+                        }}
+                      />
+                      <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-input bg-transparent text-sm font-medium cursor-pointer hover:bg-accent hover:text-accent-foreground">
+                        <Upload className="w-4 h-4" />
+                        Загрузить аватар
+                      </span>
+                    </label>
+                    {data.avatar_url && (
+                      <Button variant="ghost" size="sm" onClick={() => set('avatar_url', null)}>
+                        Удалить
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-border/50">
+                  <p className="text-sm font-medium">Рамка аватара (GIF/APNG поддерживаются)</p>
+                  <Input
+                    placeholder="https://... ссылка на рамку (png/gif)"
+                    value={data.avatar_frame_url || ''}
+                    onChange={(e) => set('avatar_frame_url', e.target.value)}
+                  />
+                  <div className="flex items-center gap-2">
+                    <UploadButton
+                      userId={userId}
+                      accept="image/*"
+                      onUploaded={(url) => set('avatar_frame_url', url)}
+                    />
+                    <Button variant="ghost" size="sm" onClick={() => set('avatar_frame_url', null)}>
+                      Убрать рамку
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
