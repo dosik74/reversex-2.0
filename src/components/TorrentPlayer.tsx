@@ -1576,14 +1576,39 @@ export default function TorrentPlayer({
                     const sameEpisode =
                       mediaType === 'movie' ||
                       ((saved?.season || 1) === (season || 1) && (saved?.episode || 1) === (episode || 1));
-                    if (saved && !saved.finished && saved.seconds > 5 && sameEpisode) {
+                    // Ignore old Watch.tsx 8% placeholder timestamps (e.g. 9:11 / 10:10) and estimated iframe entries
+                    const isLegacyEightPercentPlaceholder = Boolean(
+                      saved &&
+                        saved.duration &&
+                        saved.duration > 60 &&
+                        Math.abs(saved.seconds - Math.round(saved.duration * 0.08)) <= 1
+                    );
+                    if (
+                      saved &&
+                      !saved.isEstimated &&
+                      !isLegacyEightPercentPlaceholder &&
+                      !saved.finished &&
+                      saved.seconds > 15 &&
+                      sameEpisode
+                    ) {
                       const safeTarget =
                         Number.isFinite(v.duration) && v.duration > 30
                           ? Math.min(saved.seconds, Math.max(0, v.duration - 10))
                           : saved.seconds;
-                      if (safeTarget > 5) {
+                      if (safeTarget > 15) {
                         v.currentTime = safeTarget;
-                        toast.info(`Продолжено с ${formatPlaybackTime(safeTarget)}`);
+                        toast.info(`Продолжено с ${formatPlaybackTime(safeTarget)}`, {
+                          action: {
+                            label: 'С начала',
+                            onClick: () => {
+                              const playerEl = torrVideoRef.current;
+                              if (playerEl) {
+                                playerEl.currentTime = 0;
+                                setCurrentTime(0);
+                              }
+                            },
+                          },
+                        });
                       }
                     }
                   }

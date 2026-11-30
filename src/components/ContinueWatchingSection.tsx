@@ -89,6 +89,8 @@ export function ContinueWatchCard({ entry, onRemove }: ContinueWatchCardProps) {
               <span>
                 {entry.finished
                   ? 'Просмотрено'
+                  : entry.isEstimated && entry.seconds <= 0
+                  ? 'Открыто в плеере'
                   : `Остановка: ${formatPlaybackTime(entry.seconds)}`}
               </span>
               <span className="tabular-nums font-semibold text-zinc-300">{percent}%</span>

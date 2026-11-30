@@ -187,9 +187,9 @@ export default function Watch({ mediaType }: WatchProps) {
     isAnimeHint,
   ]);
 
-  // Ensure iframe players (e.g. Kodik / VidSrc) also show a watch progress bar on posters
+  // Record lightweight visual marker ONLY when watching via external iframe backup players (never fabricates fake resume seconds!)
   useEffect(() => {
-    if (!details || !Number.isFinite(contentId) || contentId <= 0) return;
+    if (!details || !Number.isFinite(contentId) || contentId <= 0 || playerMode !== 'backup') return;
     const timer = window.setTimeout(() => {
       const current = getProgress(mediaType, contentId);
       const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : 0;
@@ -197,7 +197,7 @@ export default function Watch({ mediaType }: WatchProps) {
       const runtimeSec =
         (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60;
 
-      if (!current.entry || current.entry.seconds < 30 || (mediaType === 'series' && current.entry.episode !== epNum)) {
+      if (!current.entry || (mediaType === 'series' && current.entry.episode !== epNum)) {
         recordProgress({
           kind: mediaType,
           tmdbId: contentId,
@@ -205,14 +205,15 @@ export default function Watch({ mediaType }: WatchProps) {
           posterPath: details.poster_path,
           season: sNum,
           episode: epNum,
-          seconds: Math.max(current.entry?.seconds || 0, Math.round(runtimeSec * 0.08)),
+          seconds: 0,
           duration: runtimeSec,
           finished: false,
+          isEstimated: true,
         });
       }
     }, 8000);
     return () => window.clearTimeout(timer);
-  }, [details, contentId, mediaType, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
+  }, [details, contentId, mediaType, playerMode, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
 
   const commentTargetId = useMemo(() => {
     if (mediaType === 'movie') return contentId;

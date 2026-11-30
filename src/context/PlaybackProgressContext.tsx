@@ -28,6 +28,7 @@ interface RecordProgressInput {
   seconds: number;
   duration?: number;
   finished?: boolean;
+  isEstimated?: boolean;
 }
 
 interface PlaybackProgressContextValue {
@@ -140,6 +141,10 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
 
       setProgressMap((prev) => {
         const existing = prev[key];
+        // Never overwrite an exact playback position with an estimated placeholder
+        if (input.isEstimated && existing && !existing.isEstimated && (existing.seconds > 0 || existing.finished)) {
+          return prev;
+        }
         const nextEntry: PlaybackProgressEntry = {
           kind,
           tmdbId: input.tmdbId,
@@ -153,6 +158,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
               ? Math.floor(input.duration)
               : existing?.duration,
           finished: Boolean(input.finished),
+          isEstimated: Boolean(input.isEstimated),
           updatedAt: Date.now(),
         };
         const next = { ...prev, [key]: nextEntry };
@@ -160,7 +166,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
         return next;
       });
 
-      if (userId) {
+      if (userId && !input.isEstimated) {
         const now = Date.now();
         const prevSync = lastRemoteSyncRef.current[key] || 0;
         if (input.finished || now - prevSync >= 10000) {
@@ -212,7 +218,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
 
   const entries = useMemo(() => {
     return Object.values(progressMap)
-      .filter((e) => e && e.tmdbId > 0 && (e.seconds > 0 || e.finished))
+      .filter((e) => e && e.tmdbId > 0 && (e.seconds > 0 || e.finished || e.isEstimated))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }, [progressMap]);
 

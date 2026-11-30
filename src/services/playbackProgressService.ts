@@ -10,6 +10,7 @@ export interface PlaybackProgressEntry {
   seconds: number;
   duration?: number;
   finished?: boolean;
+  isEstimated?: boolean;
   updatedAt: number;
 }
 
@@ -31,6 +32,7 @@ export function buildWatchPath(entry: Pick<PlaybackProgressEntry, 'kind' | 'tmdb
 export function computeProgressPercent(entry: PlaybackProgressEntry | null | undefined): number {
   if (!entry) return 0;
   if (entry.finished) return 100;
+  if (entry.isEstimated && entry.seconds <= 0) return 6;
   if (entry.seconds <= 0) return 0;
   const duration =
     entry.duration && entry.duration > 30
