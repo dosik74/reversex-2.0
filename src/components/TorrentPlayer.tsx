@@ -162,13 +162,13 @@ async function resolveTorrServerFileId(
     const hash = addJson?.hash || torrent.infoHash;
     let files = addJson?.file_stats || [];
 
-    for (let attempt = 0; attempt < 24 && files.length === 0; attempt++) {
-      await new Promise((r) => setTimeout(r, 350));
+    for (let attempt = 0; attempt < 16 && files.length === 0; attempt++) {
+      await new Promise((r) => setTimeout(r, 200));
       const getRes = await fetch(`${base}/torrents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'get', hash }),
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(2000),
       }).catch(() => null);
       if (getRes?.ok) {
         const st = (await getRes.json()) as { file_stats?: Array<{ id?: number; path?: string; length?: number }> };
@@ -301,6 +301,7 @@ export default function TorrentPlayer({
   const [showSettings, setShowSettings] = useState(false);
   const [showMonitor, setShowMonitor] = useState(false);
   const [monitorTorrents, setMonitorTorrents] = useState<TorrServerStatItem[]>([]);
+  const [bufferingSeconds, setBufferingSeconds] = useState(0);
 
   // Custom player HUD state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -326,6 +327,7 @@ export default function TorrentPlayer({
   const [audioUnsupported, setAudioUnsupported] = useState(false);
   const triedSilentIdsRef = useRef<Set<string>>(new Set());
   const hlsRef = useRef<Hls | null>(null);
+  const gstEscalatedRef = useRef(false);
 
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const webtorMountRef = useRef<HTMLDivElement | null>(null);
@@ -423,6 +425,39 @@ export default function TorrentPlayer({
       if (hit !== base) setTorrServerUrl(hit);
       setTorrServerStatus('online');
 
+      // Optimize TorrServer BitTorrent cache settings for fast Smart-TV-like startup (15% preload, ResponsiveMode)
+      fetch(`${hit}/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'get' }),
+        signal: AbortSignal.timeout(1500),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((btSets: Record<string, unknown> | null) => {
+          if (!btSets) return;
+          const preload = Number(btSets.PreloadCache ?? 50);
+          const readAhead = Number(btSets.ReaderReadAHead ?? 95);
+          const conns = Number(btSets.ConnectionsLimit ?? 25);
+          const responsive = Boolean(btSets.ResponsiveMode);
+          if (preload > 15 || !responsive || conns < 80 || readAhead < 95) {
+            void fetch(`${hit}/settings`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'set',
+                sets: {
+                  ...btSets,
+                  PreloadCache: Math.min(preload || 15, 15),
+                  ReaderReadAHead: Math.max(readAhead, 95),
+                  ConnectionsLimit: Math.max(conns, 100),
+                  ResponsiveMode: true,
+                },
+              }),
+            }).catch(() => {});
+          }
+        })
+        .catch(() => {});
+
       // Check whether this TorrServer build includes GStreamer (-gst) audio transcoding
       try {
         const gstRes = await fetch(`${hit}/gst/echo`, { signal: AbortSignal.timeout(1200) });
@@ -431,7 +466,7 @@ export default function TorrentPlayer({
           const works = Boolean(gstJson?.gstreamer?.works);
           setGstCapable(works);
 
-          // Ensure TorrServer-gst transcodes HEVC/AVI + uses fast 3s segments for universal playback & fast buffering
+          // Ensure TorrServer-gst transcodes HEVC/AVI + uses fast 2s segments for faster startup & seeking
           if (works) {
             fetch(`${hit}/gst/settings`, { signal: AbortSignal.timeout(1500) })
               .then((r) => (r.ok ? r.json() : null))
@@ -443,7 +478,7 @@ export default function TorrentPlayer({
                   cfg.TranscodeAVI !== true ||
                   cfg.TranscodeAV1 !== true ||
                   cfg.X264Ultrafast !== true ||
-                  Number(cfg.SegmentSeconds || 6) > 3;
+                  Number(cfg.SegmentSeconds || 6) > 2;
                 if (!needsUpdate) return;
                 void fetch(`${hit}/gst/settings`, {
                   method: 'POST',
@@ -456,7 +491,7 @@ export default function TorrentPlayer({
                       TranscodeAVI: true,
                       TranscodeAV1: true,
                       X264Ultrafast: true,
-                      SegmentSeconds: 3,
+                      SegmentSeconds: 2,
                     },
                   }),
                 }).catch(() => {});
@@ -479,7 +514,8 @@ export default function TorrentPlayer({
     void checkTorrServer(torrServerUrl);
   }, [torrServerUrl, checkTorrServer]);
 
-  // Live monitoring of TorrServer active torrents & speeds when online
+  // Live monitoring of TorrServer active torrents & speeds when online (faster polling while buffering)
+  const isWaitingStream = gstStage === 'preparing' || streamBuffering;
   useEffect(() => {
     if (torrServerStatus !== 'online') {
       setMonitorTorrents([]);
@@ -494,7 +530,7 @@ export default function TorrentPlayer({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'list' }),
-          signal: AbortSignal.timeout(1800),
+          signal: AbortSignal.timeout(1500),
         });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as TorrServerStatItem[];
@@ -507,12 +543,25 @@ export default function TorrentPlayer({
     };
 
     void poll();
-    const id = window.setInterval(() => void poll(), 3000);
+    const id = window.setInterval(() => void poll(), isWaitingStream ? 750 : 3000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [torrServerStatus, torrServerUrl]);
+  }, [torrServerStatus, torrServerUrl, isWaitingStream]);
+
+  // Elapsed timer during buffering so progress animation stays smooth
+  useEffect(() => {
+    if (!isWaitingStream) {
+      setBufferingSeconds(0);
+      return;
+    }
+    const start = Date.now();
+    const id = window.setInterval(() => {
+      setBufferingSeconds(Math.floor((Date.now() - start) / 1000));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isWaitingStream, selected?.id]);
 
   const dropTorrServerItem = async (hash?: string) => {
     if (!hash) return;
@@ -585,9 +634,15 @@ export default function TorrentPlayer({
     setActiveMenu('none');
     setGstAudioTracks([]);
     setGstAudioIdx(0);
+    gstEscalatedRef.current = false;
     if (torrServerStatus === 'online' && selected) {
       setGstResolvedFileId(selected.fileIdx + 1);
-      setGstStage(gstCapable ? 'preparing' : 'fallback_raw');
+      const isHeavyOrRawUnsafe = /\b(hevc|h\.?265|x265|avi|dv|dolby\s*vision)\b/i.test(
+        selected.title
+      );
+      const fastRawFirst =
+        !gstCapable || (Boolean(selected.browserAudioFriendly) && !isHeavyOrRawUnsafe);
+      setGstStage(fastRawFirst ? 'fallback_raw' : 'preparing');
       setStreamBuffering(true);
     } else {
       setGstStage('idle');
@@ -595,7 +650,7 @@ export default function TorrentPlayer({
     }
   }, [selected?.id, torrServerUrl, torrServerStatus, gstCapable, selected]);
 
-  // Resolve exact video file ID + preload + probe audio tracks on TorrServer-gst (-gst transcodes HEVC/AVI + AC3/DTS -> AAC)
+  // Resolve exact video file ID + preload + start GStreamer immediately without blocking on slow /probe
   useEffect(() => {
     if (torrServerStatus !== 'online' || !selected) return;
     const base = torrServerUrl.trim().replace(/\/+$/, '');
@@ -613,54 +668,65 @@ export default function TorrentPlayer({
         if (cancelled) return;
         setGstResolvedFileId(resolvedId);
 
-        // Trigger TorrServer piece preload immediately for faster buffering
+        // Immediately trigger TorrServer sequential preload
         void fetch(
           `${base}/stream?link=${encodeURIComponent(selected.magnet)}&index=${resolvedId}&preload`,
           { signal: AbortSignal.timeout(2500) }
         ).catch(() => {});
 
-        if (!gstCapable) {
-          setGstStage('fallback_raw');
+        const isHeavyOrRawUnsafe = /\b(hevc|h\.?265|x265|avi|dv|dolby\s*vision)\b/i.test(
+          selected.title
+        );
+        if (!gstCapable || (selected.browserAudioFriendly && !isHeavyOrRawUnsafe)) {
           return;
         }
 
-        let audioList: GstAudioTrack[] = [];
-        try {
-          const probeRes = await fetch(
-            `${base}/gst/${selected.infoHash}/probe?index=${resolvedId}`,
-            { signal: AbortSignal.timeout(22000) }
-          );
-          if (!cancelled && probeRes.ok) {
-            const probeJson = (await probeRes.json()) as {
-              Tracks?: Array<{
-                Index?: number;
-                Type?: string;
-                Title?: string;
-                Language?: string;
-                Codec?: string;
-              }>;
-            };
-            audioList = (probeJson.Tracks || [])
-              .filter((tr) => String(tr.Type || '').toLowerCase() === 'audio')
-              .map((tr, idx) => ({
+        // Start GStreamer master.m3u8 right away on audio=0 instead of blocking 22s on /probe
+        setVideoDecodeError(false);
+        setGstStage('ready');
+
+        // Probe audio tracks in the background just to list dubbing tracks & switch if Russian is non-zero
+        fetch(`${base}/gst/${selected.infoHash}/probe?index=${resolvedId}`, {
+          signal: AbortSignal.timeout(22000),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then(
+            (
+              probeJson: {
+                Tracks?: Array<{
+                  Index?: number;
+                  Type?: string;
+                  Title?: string;
+                  Language?: string;
+                  Codec?: string;
+                }>;
+              } | null
+            ) => {
+              if (cancelled || !probeJson?.Tracks) return;
+              const audioList: GstAudioTrack[] = probeJson.Tracks.filter(
+                (tr) => String(tr.Type || '').toLowerCase() === 'audio'
+              ).map((tr, idx) => ({
                 index: typeof tr.Index === 'number' ? tr.Index : idx,
                 title: tr.Title || `Дорожка ${idx + 1}`,
                 language: tr.Language || '',
                 codec: tr.Codec || '',
               }));
-          }
-        } catch {
-          // Even if /probe times out, master.m3u8 runs its own probe and starts audio=0
-        }
-
-        if (cancelled) return;
-        setGstAudioTracks(audioList);
-        const ruTrack = audioList.find((tr) =>
-          /\b(ru|rus|russian)\b|рус|дубл|dub|mvo|avo|многоголос/i.test(`${tr.language} ${tr.title}`)
-        );
-        setGstAudioIdx(ruTrack ? ruTrack.index : audioList[0]?.index ?? 0);
-        setVideoDecodeError(false);
-        setGstStage('ready');
+              setGstAudioTracks(audioList);
+              const ruTrack = audioList.find((tr) =>
+                /\b(ru|rus|russian)\b|рус|дубл|dub|mvo|avo|многоголос/i.test(
+                  `${tr.language} ${tr.title}`
+                )
+              );
+              if (ruTrack && ruTrack.index !== audioList[0]?.index && ruTrack.index !== 0) {
+                const v = torrVideoRef.current;
+                if (v && Number.isFinite(v.currentTime) && v.currentTime > 1) {
+                  pendingSeekRef.current = v.currentTime;
+                }
+                setGstAudioIdx(ruTrack.index);
+              }
+            }
+          )
+          .catch(() => {});
       } catch {
         if (!cancelled) {
           setVideoDecodeError(false);
@@ -710,6 +776,38 @@ export default function TorrentPlayer({
         video.volume = volume;
         video.muted = muted;
         void video.play().catch(() => {});
+
+        if (gstAudioTracks.length === 0) {
+          fetch(`${base}/gst/${selected.infoHash}/probe?index=${fileIndex}`, {
+            signal: AbortSignal.timeout(15000),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(
+              (
+                probeJson: {
+                  Tracks?: Array<{
+                    Index?: number;
+                    Type?: string;
+                    Title?: string;
+                    Language?: string;
+                    Codec?: string;
+                  }>;
+                } | null
+              ) => {
+                if (!probeJson?.Tracks) return;
+                const audioList: GstAudioTrack[] = probeJson.Tracks.filter(
+                  (tr) => String(tr.Type || '').toLowerCase() === 'audio'
+                ).map((tr, idx) => ({
+                  index: typeof tr.Index === 'number' ? tr.Index : idx,
+                  title: tr.Title || `Дорожка ${idx + 1}`,
+                  language: tr.Language || '',
+                  codec: tr.Codec || '',
+                }));
+                if (audioList.length > 0) setGstAudioTracks(audioList);
+              }
+            )
+            .catch(() => {});
+        }
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) {
@@ -993,6 +1091,134 @@ export default function TorrentPlayer({
 
   const cleanTorrServerUrl = torrServerUrl.trim().replace(/\/+$/, '') || 'http://127.0.0.1:8090';
   const totalSpeedBytes = monitorTorrents.reduce((acc, item) => acc + (item.download_speed || 0), 0);
+
+  const activeTorrStat = useMemo(() => {
+    if (!selected) return null;
+    const h = selected.infoHash.toLowerCase();
+    return monitorTorrents.find((item) => (item.hash || '').toLowerCase() === h) || monitorTorrents[0] || null;
+  }, [monitorTorrents, selected]);
+
+  const preloadPercent = useMemo(() => {
+    const preloaded = Number(activeTorrStat?.preloaded_bytes || 0);
+    const preloadTarget = Number(activeTorrStat?.preload_size || 0);
+    if (preloadTarget > 0 && preloaded > 0) {
+      return Math.min(99, Math.max(8, Math.round((preloaded / preloadTarget) * 100)));
+    }
+    return Math.min(94, Math.max(12, Math.round(14 + (1 - Math.exp(-bufferingSeconds / 9)) * 78)));
+  }, [activeTorrStat, bufferingSeconds]);
+
+  const loadingStageHints = [
+    'Подключаемся к пирам и сидам…',
+    'Скачиваем начальные блоки фильма в буфер…',
+    'Готовим видеопоток и русскую аудиодорожку…',
+    'Если хотите выбрать любую из 5.1 дорожек вручную — можно открыть в VLC в 1 клик',
+  ];
+  const currentHint = loadingStageHints[Math.floor(bufferingSeconds / 4) % loadingStageHints.length];
+
+  const renderProgressOverlay = (headline: string) => {
+    const radius = 28;
+    const circumference = 2 * Math.PI * radius;
+    const dashOffset = circumference - (preloadPercent / 100) * circumference;
+
+    return (
+      <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md px-5 text-center">
+        {posterUrl && (
+          <img
+            src={posterUrl}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover opacity-15 blur-sm pointer-events-none"
+          />
+        )}
+        <div className="relative z-10 flex flex-col items-center space-y-4 max-w-md w-full">
+          {/* Circular animated gauge with % */}
+          <div className="relative w-20 h-20 flex items-center justify-center">
+            <svg className="w-20 h-20 -rotate-90" viewBox="0 0 68 68">
+              <circle
+                cx="34"
+                cy="34"
+                r={radius}
+                fill="none"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="4"
+              />
+              <circle
+                cx="34"
+                cy="34"
+                r={radius}
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={dashOffset}
+                className="transition-[stroke-dashoffset] duration-500 ease-out"
+              />
+            </svg>
+            <span className="absolute text-sm font-bold tabular-nums text-white">
+              {preloadPercent}%
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-sm sm:text-base font-semibold text-white">{headline}</p>
+            <p className="text-xs text-zinc-300 transition-opacity duration-300">{currentHint}</p>
+          </div>
+
+          {/* Linear animated progress bar with shimmer */}
+          <div className="w-full max-w-xs space-y-1.5">
+            <div className="relative h-2 w-full rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-white to-emerald-300 transition-[width] duration-500 ease-out"
+                style={{ width: `${preloadPercent}%` }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-zinc-300">
+              <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 tabular-nums">
+                Скорость: {formatMonitorSpeed(activeTorrStat?.download_speed || totalSpeedBytes)}
+              </span>
+              <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 tabular-nums">
+                Пиры: {activeTorrStat?.active_peers ?? 0} · Сиды:{' '}
+                {activeTorrStat?.connected_seeders ?? selected?.seeds ?? 0}
+              </span>
+              {activeTorrStat?.preloaded_bytes ? (
+                <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 tabular-nums">
+                  Буфер: {formatMonitorBytes(activeTorrStat.preloaded_bytes)}
+                </span>
+              ) : null}
+              <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 tabular-nums text-zinc-400">
+                {bufferingSeconds}с
+              </span>
+            </div>
+          </div>
+
+          {selected && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={downloadM3U}
+                className="rounded-full border border-white/20 bg-black/80 px-4 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
+              >
+                Запустить через VLC не дожидаясь
+              </button>
+              {gstCapable && gstStage !== 'fallback_raw' && bufferingSeconds >= 8 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    gstEscalatedRef.current = true;
+                    setVideoDecodeError(false);
+                    setGstStage('fallback_raw');
+                  }}
+                  className="rounded-full bg-white text-black px-4 py-1.5 text-xs font-bold hover:bg-white/90 transition"
+                >
+                  Быстрый запуск (Raw поток)
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const hasCustomWebtor = Boolean(customWebtorUrl.trim());
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
@@ -1282,42 +1508,7 @@ export default function TorrentPlayer({
           </div>
         ) : torrServerStatus === 'online' ? (
           gstCapable && gstStage === 'preparing' ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black px-6 text-center">
-              {posterUrl && (
-                <img
-                  src={posterUrl}
-                  alt=""
-                  className="absolute inset-0 w-full h-full object-cover opacity-15 blur-sm pointer-events-none"
-                />
-              )}
-              <div className="relative z-10 flex flex-col items-center space-y-4 max-w-md w-full">
-                <div className="relative h-14 w-14 flex items-center justify-center">
-                  <span className="absolute inset-0 rounded-full border-2 border-white/10" />
-                  <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-emerald-400 animate-spin" />
-                  <span
-                    className="absolute inset-2 rounded-full border-2 border-transparent border-b-white animate-spin"
-                    style={{ animationDirection: 'reverse', animationDuration: '1s' }}
-                  />
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-sm sm:text-base font-semibold text-white">
-                    Запускаем поток и перекодировку звука (GStreamer)…
-                  </p>
-                  <p className="text-xs text-zinc-400">
-                    {selected.quality} · Сиды: {selected.seeds}
-                    {totalSpeedBytes > 0 ? ` · ↓ ${formatMonitorSpeed(totalSpeedBytes)}` : ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={downloadM3U}
-                  className="rounded-full border border-white/20 bg-black/80 px-4 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
-                >
-                  Запустить через VLC не дожидаясь
-                </button>
-              </div>
-            </div>
+            renderProgressOverlay('Запускаем поток и перекодировку звука…')
           ) : videoDecodeError ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black space-y-4">
               <p className="text-sm font-semibold text-white">
@@ -1450,7 +1641,15 @@ export default function TorrentPlayer({
                       anyV.audioTracks !== undefined && anyV.audioTracks.length === 0;
                     if (zeroWebkitAudio || noMozAudio || emptyAudioTracks) {
                       triedSilentIdsRef.current.add(selected.id);
-                      setAudioUnsupported(true);
+                      if (gstCapable && !gstActive && !gstEscalatedRef.current) {
+                        gstEscalatedRef.current = true;
+                        pendingSeekRef.current = v.currentTime;
+                        setAudioUnsupported(false);
+                        setGstStage('ready');
+                        toast.info('Обнаружен AC3/DTS звук — включаем GStreamer перекодировку…');
+                      } else {
+                        setAudioUnsupported(true);
+                      }
                     } else if (
                       typeof anyV.webkitAudioDecodedByteCount === 'number' &&
                       anyV.webkitAudioDecodedByteCount > 0
@@ -1465,6 +1664,13 @@ export default function TorrentPlayer({
                   handleTorrentVideoProgress(true);
                 }}
                 onError={() => {
+                  if (gstCapable && !gstActive && !gstEscalatedRef.current) {
+                    gstEscalatedRef.current = true;
+                    setVideoDecodeError(false);
+                    setStreamBuffering(true);
+                    setGstStage('ready');
+                    return;
+                  }
                   setStreamBuffering(false);
                   setVideoDecodeError(true);
                 }}
@@ -1492,20 +1698,8 @@ export default function TorrentPlayer({
                 </div>
               </div>
 
-              {/* Buffering spinner overlay */}
-              {streamBuffering && (
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px] px-4 text-center">
-                  <div className="relative h-12 w-12 mb-2.5 flex items-center justify-center">
-                    <span className="absolute inset-0 rounded-full border-2 border-white/15" />
-                    <span className="absolute inset-0 rounded-full border-2 border-transparent border-t-white animate-spin" />
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-                  </div>
-                  <p className="text-sm font-semibold text-white">Буферизация торрент-потока…</p>
-                  <p className="mt-1 text-xs text-zinc-300">
-                    {selected.quality} · Сиды: {selected.seeds}
-                  </p>
-                </div>
-              )}
+              {/* Live buffering progress overlay */}
+              {streamBuffering && renderProgressOverlay('Буферизация торрент-потока…')}
 
               {/* Skip feedback pill (-10s / +10s) */}
               {skipFeedback && (
