@@ -107,6 +107,9 @@ export default function Watch({ mediaType }: WatchProps) {
       currentSeasonEpisodes[0]
     );
   }, [currentSeasonEpisodes, activeEpisodeNumber]);
+  const searchKey = [premiumOwner, mediaType, contentId, activeSeasonNumber, activeEpisode?.episode_number ?? activeEpisodeNumber].join('/');
+  const [exhaustedVidrift, setExhaustedVidrift] = useState('');
+
 
   const flatEpisodes = useMemo(() => {
     const list: Array<{ season: number; episode: number; entry: Entry }> = [];
@@ -316,7 +319,7 @@ export default function Watch({ mediaType }: WatchProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setPlayerMode('primary')}
+                  onClick={() => { setExhaustedVidrift(''); setPlayerMode('primary'); }}
                   className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
                     playerMode === 'primary'
                       ? 'bg-white text-black border-white'
@@ -372,8 +375,9 @@ export default function Watch({ mediaType }: WatchProps) {
                   }
                   posterPath={details.poster_path}
                 />
-              ) : playerMode === 'primary' && premiumOwner ? (
+              ) : playerMode === 'primary' && premiumOwner && exhaustedVidrift !== searchKey ? (
                 <PremiumPlayerFrame
+                  key={searchKey}
                   owner={premiumOwner}
                   kind={mediaType === 'movie' ? 'movie' : 'tv'}
                   id={contentId}
@@ -388,9 +392,7 @@ export default function Watch({ mediaType }: WatchProps) {
                     (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60
                   }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
-                  onUnavailable={() => setPlayerMode('backup')}
-                  onOpenTorrents={() => setPlayerMode('torrents')}
-                  onOpenRussianPlayers={() => setPlayerMode('backup')}
+                  onUnavailable={() => setExhaustedVidrift(searchKey)}
                 />
               ) : !premiumChecked && playerMode === 'primary' ? (
                 <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">
@@ -398,7 +400,8 @@ export default function Watch({ mediaType }: WatchProps) {
                 </div>
               ) : (
                 <VideoPlayer
-                  key={premiumOwner || "public"}
+                  key={searchKey + playerMode}
+                  strict={playerMode === 'primary' && Boolean(premiumOwner)}
                   premium={Boolean(premiumOwner)}
                   mediaType={mediaType}
                   tmdbId={contentId}

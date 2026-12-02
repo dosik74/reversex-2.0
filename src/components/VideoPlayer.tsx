@@ -19,6 +19,7 @@ interface VideoPlayerProps {
   posterUrl?: string;
   isAnimeHint?: boolean;
   premium?: boolean;
+  strict?: boolean;
 }
 
 export default function VideoPlayer({
@@ -32,6 +33,7 @@ export default function VideoPlayer({
   posterUrl,
   isAnimeHint,
   premium,
+  strict = false,
 }: VideoPlayerProps) {
   const [resolution, setResolution] = useState<PlayerResolution | null>(null);
   const [activeSource, setActiveSource] = useState<PlayerSource | null>(null);
@@ -63,9 +65,23 @@ export default function VideoPlayer({
       episode,
       isAnimeHint,
       premium,
+      requireRussianHd: strict,
     })
       .then((res) => {
         if (cancelled) return;
+        if (strict) {
+          const sources = res.sources.flatMap(source => {
+            if (source.language !== 'ru') return [];
+            if (source.kind === 'iframe') return [];
+            const qualities = source.qualities?.filter(q => /^(1080|1440|2160)p$/i.test(q.label));
+            if (qualities?.length) return [{ ...source, qualities, url: qualities[0].url }];
+            return source.kind === 'mp4' && !source.qualities?.length ? [source] : [];
+          });
+          setResolution({ ...res, sources });
+          setActiveSource(sources[0] ?? null);
+          setSelectedQualityUrl(sources[0]?.url ?? '');
+          return;
+        }
         setResolution(res);
         setActiveSource(res.defaultSource);
         setSelectedQualityUrl(res.defaultSource.qualities?.[0]?.url || res.defaultSource.url);
@@ -79,6 +95,7 @@ export default function VideoPlayer({
           });
         }
       })
+      .catch(() => { if (!cancelled) { setActiveSource(null); setResolution(null); } })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -86,7 +103,7 @@ export default function VideoPlayer({
     return () => {
       cancelled = true;
     };
-  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium]);
+  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium, strict]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind !== 'hls') {
@@ -127,6 +144,8 @@ export default function VideoPlayer({
           if (ruIndex >= 0) {
             hls.audioTrack = ruIndex;
             setHlsRussianMissing(false);
+          } else if (strict) {
+            setHlsError('Русская дорожка отсутствует.');
           } else if (activeSource.language !== 'ru') {
             setHlsRussianMissing(true);
           }
@@ -148,7 +167,24 @@ export default function VideoPlayer({
     } else {
       setHlsError('Ваш браузер не поддерживает воспроизведение HLS.');
     }
-  }, [activeSource, selectedQualityUrl]);
+  }, [activeSource, selectedQualityUrl, strict]);
+
+  const [readyUrl, setReadyUrl] = useState('');
+  useEffect(() => {
+    if (!strict || !activeSource || activeSource.kind === 'iframe' || readyUrl === activeSource.url) return;
+    const timer = window.setTimeout(() => setHlsError('Источник не ответил.'), 12000);
+    return () => window.clearTimeout(timer);
+  }, [strict, activeSource, readyUrl]);
+
+  useEffect(() => {
+    if (!strict || !activeSource || !hlsError) return;
+    const sources = resolution?.sources ?? [];
+    const next = sources[sources.findIndex(s => s.id === activeSource.id) + 1];
+    setHlsError(null);
+    setReadyUrl('');
+    setActiveSource(next ?? null);
+    setSelectedQualityUrl(next?.url ?? '');
+  }, [strict, activeSource, resolution, hlsError]);
 
   const handleSelectSource = (src: PlayerSource) => {
     setActiveSource(src);
@@ -186,7 +222,7 @@ export default function VideoPlayer({
 
   const showMissingRussianBanner =
     !loading &&
-    resolution &&
+    !strict && resolution &&
     (!resolution.hasRussianAudio || activeSource?.language !== 'ru' || hlsRussianMissing);
 
   const activeMp4Url =
@@ -214,7 +250,7 @@ export default function VideoPlayer({
           )}
         </div>
 
-        {(activeSource?.kind === 'hls' || activeSource?.kind === 'mp4') &&
+        {!strict && (activeSource?.kind === 'hls' || activeSource?.kind === 'mp4') &&
           activeSource.qualities &&
           activeSource.qualities.length > 0 && (
             <div className="flex items-center gap-1.5">
@@ -263,15 +299,26 @@ export default function VideoPlayer({
               key={activeMp4Url || activeSource.id}
               ref={videoRef}
               src={activeMp4Url}
-              controls
+              controls={!strict || readyUrl === activeSource.url}
+              preload="auto"
+              onError={() => setHlsError('Не удалось открыть источник.')}
+              onResize={event => {
+                if (strict && event.currentTarget.videoHeight > 0 && event.currentTarget.videoHeight < 1080) setHlsError('Разрешение ниже 1080p.');
+              }}
+              onLoadedData={event => {
+                if (!strict) return;
+                if (event.currentTarget.videoHeight >= 1080) setReadyUrl(activeSource.url);
+                else setHlsError('Разрешение ниже 1080p.');
+              }}
               playsInline
               poster={posterUrl}
               onTimeUpdate={() => handleVideoProgress(false)}
               onPause={() => handleVideoProgress(false)}
               onEnded={() => handleVideoProgress(true)}
-              className="w-full h-full bg-black"
+              className={strict && readyUrl !== activeSource.url ? "invisible" : "w-full h-full bg-black"}
             />
-            {hlsError && (
+            {strict && readyUrl !== activeSource.url && <p role="status" className="absolute inset-0 grid place-items-center">Проверяем качество видео…</p>}
+            {!strict && hlsError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/95 p-6 text-center">
                 <p className="text-sm text-zinc-200 max-w-md">{hlsError}</p>
                 {resolution && resolution.sources.length > 1 && (
@@ -301,13 +348,13 @@ export default function VideoPlayer({
           />
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-zinc-400">
-            <p className="text-sm">Плеер временно недоступен</p>
+            <p className="text-sm">{strict ? 'Среди доступных источников русская озвучка в 1080p или выше не найдена.' : 'Плеер временно недоступен'}</p>
           </div>
         )}
       </div>
 
       {/* Sources / Balancers switcher */}
-      {resolution && resolution.sources.length > 0 && (
+      {!strict && resolution && resolution.sources.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <span className="text-xs font-medium text-zinc-400 mr-1">Плееры:</span>
           {resolution.sources.map((src) => {

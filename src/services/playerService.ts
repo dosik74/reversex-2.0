@@ -54,6 +54,7 @@ interface MediaQuery {
   episode?: number;
   isAnimeHint?: boolean;
   premium?: boolean;
+  requireRussianHd?: boolean;
 }
 
 const ANILIBERTY_BASE = 'https://aniliberty.top/api/v1';
@@ -423,7 +424,7 @@ async function fetchPremiumSources(query: MediaQuery): Promise<PlayerSource[]> {
     .select('provider,embed_url,height,bitrate_bps,audio_label')
     .eq('kind', movie ? 'movie' : 'tv').eq('tmdb_id', query.tmdbId)
     .eq('season', movie ? 0 : query.season ?? 1).eq('episode', movie ? 0 : query.episode ?? 1)
-    .order('bitrate_bps', { ascending: false });
+    .order('bitrate_bps', { ascending: false }).abortSignal(AbortSignal.timeout(6000));
   return (data ?? []).map(row => ({
     id: 'premium-' + row.provider,
     provider: row.provider.toLowerCase(),
@@ -453,6 +454,14 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
       isAnime ? fetchAniLibertySources(query, meta.runtimeSeconds) : Promise.resolve([]),
     ]);
     russianSources = [kodikDirect, ...aniSources].filter((s): s is PlayerSource => Boolean(s));
+  }
+
+  if (query.requireRussianHd && isAnime && !russianSources.some(source =>
+    source.kind === 'hls' && source.qualities?.some(quality => quality.label === '1080p')
+  )) {
+    const direct = await fetchAniLibertySources(query, meta.runtimeSeconds).catch(() => []);
+    const knownUrls = new Set(russianSources.map(source => source.url));
+    russianSources.push(...direct.filter(source => !knownUrls.has(source.url)));
   }
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
