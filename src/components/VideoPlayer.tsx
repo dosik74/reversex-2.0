@@ -20,6 +20,11 @@ interface VideoPlayerProps {
   isAnimeHint?: boolean;
   premium?: boolean;
   strict?: boolean;
+  preloadedResolution?: PlayerResolution | null;
+  preloadedLoading?: boolean;
+  onOpenTorrents?: () => void;
+  torrentFallbackLabel?: string | null;
+  onOpenPremium?: () => void;
 }
 
 export default function VideoPlayer({
@@ -34,11 +39,18 @@ export default function VideoPlayer({
   isAnimeHint,
   premium,
   strict = false,
+  preloadedResolution,
+  preloadedLoading,
+  onOpenTorrents,
+  torrentFallbackLabel,
+  onOpenPremium,
 }: VideoPlayerProps) {
-  const [resolution, setResolution] = useState<PlayerResolution | null>(null);
-  const [activeSource, setActiveSource] = useState<PlayerSource | null>(null);
-  const [selectedQualityUrl, setSelectedQualityUrl] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const [resolution, setResolution] = useState<PlayerResolution | null>(preloadedResolution ?? null);
+  const [activeSource, setActiveSource] = useState<PlayerSource | null>(preloadedResolution?.defaultSource ?? null);
+  const [selectedQualityUrl, setSelectedQualityUrl] = useState<string>(
+    preloadedResolution?.defaultSource?.qualities?.[0]?.url || preloadedResolution?.defaultSource?.url || ''
+  );
+  const [loading, setLoading] = useState(preloadedResolution ? false : true);
   const [hlsError, setHlsError] = useState<string | null>(null);
   const [hlsRussianMissing, setHlsRussianMissing] = useState(false);
 
@@ -49,6 +61,33 @@ export default function VideoPlayer({
   const { recordProgress } = usePlaybackProgress();
 
   useEffect(() => {
+    if (preloadedResolution !== undefined) {
+      setHlsError(null);
+      setHlsRussianMissing(false);
+      lastSavedSecRef.current = -1;
+      if (preloadedLoading) {
+        setLoading(true);
+        return;
+      }
+      if (preloadedResolution) {
+        setResolution(preloadedResolution);
+        setActiveSource(preloadedResolution.defaultSource);
+        setSelectedQualityUrl(
+          preloadedResolution.defaultSource.qualities?.[0]?.url || preloadedResolution.defaultSource.url
+        );
+        setLoading(false);
+        const noticeKey = `${mediaType}-${tmdbId}-${season ?? 0}-${episode ?? 0}`;
+        if (!preloadedResolution.hasRussianAudio && notifiedKeyRef.current !== noticeKey) {
+          notifiedKeyRef.current = noticeKey;
+          toast.warning('Русская озвучка не найдена', {
+            description: 'Для этого тайтла/серии нет русской дорожки, запущен оригинальный плеер.',
+            duration: 5000,
+          });
+        }
+      }
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
     setHlsError(null);
@@ -72,7 +111,9 @@ export default function VideoPlayer({
         if (strict) {
           const sources = res.sources.flatMap(source => {
             if (source.language !== 'ru') return [];
-            if (source.kind === 'iframe') return [];
+            if (source.kind === 'iframe') {
+              return source.verifiedByManifest || source.id.startsWith('premium-') ? [source] : [];
+            }
             const qualities = source.qualities?.filter(q => /^(1080|1440|2160)p$/i.test(q.label));
             if (qualities?.length) return [{ ...source, qualities, url: qualities[0].url }];
             return source.kind === 'mp4' && !source.qualities?.length ? [source] : [];
@@ -103,7 +144,7 @@ export default function VideoPlayer({
     return () => {
       cancelled = true;
     };
-  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium, strict]);
+  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium, strict, preloadedResolution, preloadedLoading]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind !== 'hls') {
@@ -248,7 +289,36 @@ export default function VideoPlayer({
               </span>
             )
           )}
+
+          {!loading && activeSource?.verifiedByManifest && (
+            <span className="inline-flex items-center rounded-full bg-white/[0.06] border border-white/[0.08] px-3 py-1 text-xs font-semibold text-zinc-200">
+              Манифест подтверждён: 1080p
+            </span>
+          )}
         </div>
+
+        {(onOpenTorrents || onOpenPremium) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onOpenTorrents && (
+              <button
+                type="button"
+                onClick={onOpenTorrents}
+                className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.12] bg-[#050507] text-zinc-200 hover:bg-white/[0.08] transition-colors"
+              >
+                {torrentFallbackLabel || 'Запасной: Торренты (1080p / 4K)'}
+              </button>
+            )}
+            {onOpenPremium && (
+              <button
+                type="button"
+                onClick={onOpenPremium}
+                className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-300 hover:bg-white/[0.08] transition-colors"
+              >
+                VidRift
+              </button>
+            )}
+          </div>
+        )}
 
         {!strict && (activeSource?.kind === 'hls' || activeSource?.kind === 'mp4') &&
           activeSource.qualities &&

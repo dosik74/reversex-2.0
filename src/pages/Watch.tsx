@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
 import TorrentPlayer from '@/components/TorrentPlayer';
-import { fetchTorrentsForMedia } from '@/services/torrentService';
+import { resolvePlayerSources } from '@/services/playerService';
+import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentService';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import CommentsList from '@/components/CommentsList';
@@ -33,8 +34,13 @@ export default function Watch({ mediaType }: WatchProps) {
 
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
   const [playerMode, setPlayerMode] = useState<'primary' | 'torrents' | 'backup'>('primary');
+  const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents' | 'premium'>('auto');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
   const { getProgress, recordProgress } = usePlaybackProgress();
+
+  useEffect(() => {
+    setPrimaryOverride('auto');
+  }, [mediaType, contentId]);
 
   // Fetch movie or series TMDB details
   const detailsQuery = useQuery<TMDBMovie>({
@@ -164,10 +170,92 @@ export default function Watch({ mediaType }: WatchProps) {
     ? String(new Date(details.release_date).getFullYear())
     : '';
   const isAnimeHint = Boolean(details?.genres?.some((g) => g.id === 16));
+  const isSmartMoviePrimary = mediaType === 'movie' && !isAnimeHint;
+  const movieRuntimeMinutes = details?.runtime || 105;
 
-  // Prefetch torrents in background so switching to Torrents tab is instant
+  const movieSourcesQuery = useQuery({
+    queryKey: ['watch-movie-sources', contentId, details?.title, details?.original_title, releaseYear, Boolean(premiumOwner)],
+    queryFn: () =>
+      resolvePlayerSources({
+        mediaType: 'movie',
+        tmdbId: contentId,
+        title: details!.title,
+        originalTitle: details!.original_title,
+        year: releaseYear,
+        isAnimeHint: false,
+        premium: Boolean(premiumOwner),
+      }),
+    enabled: Boolean(details) && isSmartMoviePrimary && Number.isFinite(contentId) && contentId > 0,
+    staleTime: 300_000,
+  });
+
+  const movieTorrentsQuery = useQuery({
+    queryKey: ['watch-movie-torrents', contentId, details?.title, details?.original_title, releaseYear],
+    queryFn: () =>
+      fetchTorrentsForMedia({
+        mediaType: 'movie',
+        tmdbId: contentId,
+        title: details!.title,
+        originalTitle: details!.original_title,
+        year: releaseYear,
+        isAnimeHint: false,
+      }),
+    enabled: Boolean(details) && isSmartMoviePrimary && Number.isFinite(contentId) && contentId > 0,
+    staleTime: 300_000,
+  });
+
+  const torrServerOnlineQuery = useQuery({
+    queryKey: ['watch-torrserver-probe'],
+    queryFn: async () => {
+      let base = 'http://127.0.0.1:8090';
+      try {
+        base = (localStorage.getItem('rx-torrserver-url') || base).trim().replace(/\/+$/, '');
+      } catch {
+        // ignore
+      }
+      try {
+        const res = await fetch(`${base}/echo`, { signal: AbortSignal.timeout(800) });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    enabled: isSmartMoviePrimary,
+    staleTime: 30_000,
+  });
+
+  const verifiedCollapsSource = useMemo(
+    () =>
+      movieSourcesQuery.data?.sources.find(
+        (s) => s.provider === 'collaps' && s.verifiedByManifest
+      ),
+    [movieSourcesQuery.data?.sources]
+  );
+
+  const bestMovieTorrent = useMemo(
+    () =>
+      pickBestTorrent(movieTorrentsQuery.data?.torrents || [], {
+        mediaType: 'movie',
+        runtimeMinutes: movieRuntimeMinutes,
+        preferBrowserFriendly: true,
+      }),
+    [movieTorrentsQuery.data?.torrents, movieRuntimeMinutes]
+  );
+
+  const torrentFallbackLabel = useMemo(() => {
+    if (!bestMovieTorrent) return null;
+    const parts = [
+      bestMovieTorrent.quality,
+      bestMovieTorrent.isRussian ? bestMovieTorrent.voices?.[0] || 'Русский' : 'Оригинал',
+      bestMovieTorrent.size,
+      bestMovieTorrent.seeds > 0 ? `${bestMovieTorrent.seeds} сидов` : null,
+    ].filter(Boolean);
+    return `Запасной: Торрент (${parts.join(' · ')})`;
+  }, [bestMovieTorrent]);
+
+  // Prefetch torrents in background for series/anime so switching to Torrents tab is instant
   useEffect(() => {
-    if (!details || !Number.isFinite(contentId) || contentId <= 0) return;
+    if (!details || !Number.isFinite(contentId) || contentId <= 0 || isSmartMoviePrimary) return;
     const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : undefined;
     void fetchTorrentsForMedia({
       mediaType,
@@ -188,6 +276,7 @@ export default function Watch({ mediaType }: WatchProps) {
     activeEpisode?.episode_number,
     activeEpisodeNumber,
     isAnimeHint,
+    isSmartMoviePrimary,
   ]);
 
   // Record lightweight visual marker ONLY when watching via external iframe backup players (never fabricates fake resume seconds!)
@@ -349,7 +438,7 @@ export default function Watch({ mediaType }: WatchProps) {
                         : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
                     }`}
                   >
-                    Русские плееры (Kodik / AniLibria)
+                    {isAnimeHint ? 'Русские плееры (Kodik / AniLibria)' : 'Все внешние плееры'}
                   </button>
                 )}
               </div>
@@ -361,6 +450,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   title={details.title}
                   originalTitle={details.original_title}
                   year={releaseYear}
+                  runtimeMinutes={details.runtime}
                   isAnimeHint={isAnimeHint}
                   season={mediaType === 'series' ? activeSeasonNumber : undefined}
                   episode={
@@ -375,6 +465,181 @@ export default function Watch({ mediaType }: WatchProps) {
                   }
                   posterPath={details.poster_path}
                 />
+              ) : playerMode === 'primary' && isSmartMoviePrimary ? (
+                (() => {
+                  const hasHealthyRu1080Torrent = Boolean(
+                    bestMovieTorrent?.isRussian &&
+                      bestMovieTorrent.qualityRank >= 1080 &&
+                      bestMovieTorrent.seeds >= 3
+                  );
+                  const torrOnline = Boolean(torrServerOnlineQuery.data);
+                  const hasOnlineRussian = Boolean(movieSourcesQuery.data?.hasRussianAudio);
+
+                  if (primaryOverride === 'torrents') {
+                    return (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black px-3.5 py-2">
+                          <span className="text-xs text-zinc-300">
+                            Включён запасной режим раздач (озвучка, размер, длительность и сиды учтены)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryOverride('auto')}
+                            className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white hover:bg-white/10 transition"
+                          >
+                            Вернуться к онлайн-плееру
+                          </button>
+                        </div>
+                        <TorrentPlayer
+                          mediaType="movie"
+                          tmdbId={contentId}
+                          title={details.title}
+                          originalTitle={details.original_title}
+                          year={releaseYear}
+                          runtimeMinutes={details.runtime}
+                          isAnimeHint={false}
+                          posterUrl={backdropUrl || undefined}
+                          posterPath={details.poster_path}
+                        />
+                      </div>
+                    );
+                  }
+
+                  if (primaryOverride === 'premium' && premiumOwner) {
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryOverride('auto')}
+                            className="rounded-full border border-white/20 bg-black px-3 py-1 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
+                          >
+                            Вернуться к Collaps / автоподбору
+                          </button>
+                        </div>
+                        <PremiumPlayerFrame
+                          key={searchKey}
+                          owner={premiumOwner}
+                          kind="movie"
+                          id={contentId}
+                          title={details.title}
+                          runtimeSeconds={(details.runtime || 105) * 60}
+                          onUnavailable={() => setPrimaryOverride('auto')}
+                        />
+                      </div>
+                    );
+                  }
+
+                  if (
+                    movieSourcesQuery.isLoading ||
+                    (!verifiedCollapsSource && !hasOnlineRussian && movieTorrentsQuery.isLoading)
+                  ) {
+                    return (
+                      <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">
+                        Проверяем манифесты Collaps (1080p и русская озвучка) и каталог раздач…
+                      </div>
+                    );
+                  }
+
+                  // 1. Prefer built-in Collaps when its manifest confirms BOTH Russian audio and 1080p+
+                  if (verifiedCollapsSource) {
+                    return (
+                      <VideoPlayer
+                        mediaType="movie"
+                        tmdbId={contentId}
+                        title={details.title}
+                        originalTitle={details.original_title}
+                        year={releaseYear}
+                        posterUrl={backdropUrl || undefined}
+                        isAnimeHint={false}
+                        preloadedResolution={movieSourcesQuery.data}
+                        preloadedLoading={false}
+                        onOpenTorrents={() => setPrimaryOverride('torrents')}
+                        torrentFallbackLabel={torrentFallbackLabel}
+                        onOpenPremium={premiumOwner ? () => setPrimaryOverride('premium') : undefined}
+                      />
+                    );
+                  }
+
+                  // 2. If Collaps did not confirm both and TorrServer has a healthy 1080p Russian torrent, use it
+                  if (
+                    hasHealthyRu1080Torrent &&
+                    (torrOnline || !hasOnlineRussian)
+                  ) {
+                    return (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-black px-3.5 py-2">
+                          <span className="text-xs text-emerald-300">
+                            Подобран торрент с русской озвучкой в {bestMovieTorrent?.quality}
+                            {bestMovieTorrent?.size ? ` · ${bestMovieTorrent.size}` : ''}
+                            {bestMovieTorrent?.seeds ? ` · ${bestMovieTorrent.seeds} сидов` : ''}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {premiumOwner && (
+                              <button
+                                type="button"
+                                onClick={() => setPrimaryOverride('premium')}
+                                className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
+                              >
+                                VidRift
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setPlayerMode('backup')}
+                              className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
+                            >
+                              Онлайн-плееры
+                            </button>
+                          </div>
+                        </div>
+                        <TorrentPlayer
+                          mediaType="movie"
+                          tmdbId={contentId}
+                          title={details.title}
+                          originalTitle={details.original_title}
+                          year={releaseYear}
+                          runtimeMinutes={details.runtime}
+                          isAnimeHint={false}
+                          posterUrl={backdropUrl || undefined}
+                          posterPath={details.poster_path}
+                        />
+                      </div>
+                    );
+                  }
+
+                  // 3. Otherwise use VideoPlayer if online Russian audio exists, or PremiumPlayerFrame for premium users
+                  if (hasOnlineRussian || !premiumOwner) {
+                    return (
+                      <VideoPlayer
+                        mediaType="movie"
+                        tmdbId={contentId}
+                        title={details.title}
+                        originalTitle={details.original_title}
+                        year={releaseYear}
+                        posterUrl={backdropUrl || undefined}
+                        isAnimeHint={false}
+                        preloadedResolution={movieSourcesQuery.data}
+                        preloadedLoading={false}
+                        onOpenTorrents={() => setPrimaryOverride('torrents')}
+                        torrentFallbackLabel={torrentFallbackLabel}
+                        onOpenPremium={premiumOwner ? () => setPrimaryOverride('premium') : undefined}
+                      />
+                    );
+                  }
+
+                  return (
+                    <PremiumPlayerFrame
+                      key={searchKey}
+                      owner={premiumOwner}
+                      kind="movie"
+                      id={contentId}
+                      title={details.title}
+                      runtimeSeconds={(details.runtime || 105) * 60}
+                      onUnavailable={() => setPlayerMode('backup')}
+                    />
+                  );
+                })()
               ) : playerMode === 'primary' && premiumOwner && exhaustedVidrift !== searchKey ? (
                 <PremiumPlayerFrame
                   key={searchKey}
@@ -420,6 +685,10 @@ export default function Watch({ mediaType }: WatchProps) {
                       : backdropUrl || undefined
                   }
                   isAnimeHint={isAnimeHint}
+                  preloadedResolution={isSmartMoviePrimary ? movieSourcesQuery.data : undefined}
+                  preloadedLoading={isSmartMoviePrimary ? movieSourcesQuery.isLoading : undefined}
+                  onOpenTorrents={() => setPlayerMode('torrents')}
+                  torrentFallbackLabel={torrentFallbackLabel}
                 />
               )}
             </div>

@@ -53,7 +53,7 @@ const DEFAULT_TRACKERS = [
 ];
 
 const VOICE_PATTERNS: Array<[string, RegExp]> = [
-  ['Дубляж', /\b(дубляж|dub|пифагор|невалфильм|мосфильм|red\s*head\s*sound|rhs|postmodern|cpi\s*films)\b/i],
+  ['Дубляж', /(?:^|[\s,/|(+])(?:дубляж|дублированный|дб|dub|пифагор|невалфильм|мосфильм|red\s*head\s*sound|rhs|postmodern|cpi\s*films)(?=$|[\s,/|)+.])/i],
   ['AniLibria', /\banilibria|анилибрия/i],
   ['AniDUB', /\banidub|анидаб/i],
   ['StudioBand', /\bstudio\s*band|студийная\s*банда/i],
@@ -141,7 +141,7 @@ function mapTorrentioStreams(
       const metaLine = lines.find((l) => l.includes('💾') || l.includes('👤')) || '';
 
       const seedsMatch = metaLine.match(/👤\s*(\d+)/);
-      const sizeMatch = metaLine.match(/💾\s*([^\s⚙️]+(?:\s*[GMKT]B)?)/i);
+      const sizeMatch = metaLine.match(/💾\s*([^\s\u2699]+(?:\s*[GMKT]B)?)/i);
       const trackerMatch = metaLine.match(/⚙️\s*([^\n]+)/);
 
       const seeds = seedsMatch ? Number(seedsMatch[1]) : 0;
@@ -150,9 +150,14 @@ function mapTorrentioStreams(
       const combined = `${name} ${rawTitle}`;
       const q = parseQuality(name, rawTitle);
       const voices = extractVoicesFromTitle(combined);
+      const withoutSubs = combined
+        .replace(/\bsub(?:s|titles)?\s*(?:\([^)]*\)|[:-][^|\n]*)/gi, '')
+        .replace(/субтитр\w*\s*(?:\([^)]*\)|[:-][^|\n]*)/gi, '');
       const isRussian =
         voices.some((v) => v !== 'Субтитры') ||
-        /🇷🇺|rutracker|rutor|kinozal|nnmclub|dub|mvo|avo|dvo|рус|rus\b|дубляж|лицензия/i.test(combined);
+        /🇷🇺|rutracker|rutor|kinozal|nnmclub|\b(dub|mvo|avo|dvo|дб|пм)\b|рус|\brus\b|дубляж|лицензия/i.test(
+          withoutSubs
+        );
       const hasSubtitles = /\bsub(?:s|titles)?\b|субтитр|subsplease/i.test(combined);
       const hdr = /dolby\s*vision|\bdv\b/i.test(combined)
         ? 'DV'
@@ -378,4 +383,105 @@ export async function fetchTorrentsForMedia(params: {
 
   inflightCache.set(cacheKey, task);
   return task;
+}
+
+export function parseSizeGb(sizeStr?: string): number {
+  if (!sizeStr) return 0;
+  const m = sizeStr.match(/([\d.,]+)\s*(TB|ТБ|GB|ГБ|MB|МБ)/i);
+  if (!m) return 0;
+  const n = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(n)) return 0;
+  const unit = m[2].toUpperCase();
+  if (unit === 'TB' || unit === 'ТБ') return n * 1024;
+  if (unit === 'MB' || unit === 'МБ') return n / 1024;
+  return n;
+}
+
+const DUB_VOICE_RE = /дубляж|red\s*head\s*sound|пифагор/i;
+const MVO_VOICE_RE = /многоголос|lostfilm|hdrezka|кубик|newstudio|jaskier|tvshows|flarrow|anilibria|studioband/i;
+const AVO_DVO_VOICE_RE = /авторск|двухголос/i;
+const LOW_QUALITY_OR_GIMMICK_RE = /\b(camrip|hdcam|telesync|telecine|screener|3d|upscale)\b|стереопара|апскейл|\bts\b/i;
+
+/**
+ * Scores a torrent release using voiceover quality, resolution, file size relative to
+ * runtime duration, and active seeder count.
+ */
+export function scoreTorrentOption(
+  t: TorrentOption,
+  opts?: { mediaType?: 'movie' | 'series'; runtimeMinutes?: number; preferBrowserFriendly?: boolean }
+): number {
+  let score = 0;
+  const voices = t.voices || [];
+  const titleText = `${t.title} ${t.tracker}`;
+
+  // 1. Voiceover / Russian audio
+  if (t.isRussian) {
+    score += 300;
+    if (voices.some((v) => DUB_VOICE_RE.test(v)) || /(?:^|[\s,/|(+])(?:дубляж|дб)(?=$|[\s,/|)+.])/i.test(t.title)) {
+      score += 95;
+    } else if (voices.some((v) => MVO_VOICE_RE.test(v))) {
+      score += 65;
+    } else if (voices.some((v) => AVO_DVO_VOICE_RE.test(v))) {
+      score += 35;
+    }
+  } else {
+    if (t.hasSubtitles) score -= 40;
+    if (/^(toloka|mazepa)$/i.test(t.tracker) || /[іїєґ]{2,}/i.test(t.title)) score -= 180;
+  }
+
+  // 2. Seeders availability
+  const seeds = Number(t.seeds || 0);
+  if (seeds <= 0) score -= 300;
+  else if (seeds === 1) score -= 45;
+  else if (seeds >= 50) score += 65;
+  else if (seeds >= 10) score += 45;
+  else if (seeds >= 3) score += 20;
+  if (seeds > 0) score += Math.min(20, Math.floor(seeds / 15));
+
+  // 3. Resolution & codec suitability
+  if (t.qualityRank === 1080) score += 105;
+  else if (t.qualityRank === 720) score += 55;
+  else if (t.qualityRank >= 2160) score += 25;
+  else score -= 45;
+
+  if (LOW_QUALITY_OR_GIMMICK_RE.test(titleText)) score -= 180;
+
+  const preferFriendly = opts?.preferBrowserFriendly !== false;
+  const isHevcOrHdr = Boolean(t.hdr || /\b(hevc|h\.?265|x265|dv|dolby\s*vision|remux|bdremux)\b/i.test(t.title));
+  if (preferFriendly && isHevcOrHdr) score -= 45;
+  if (t.browserAudioFriendly) score += 25;
+
+  // 4. File size sanity relative to runtime duration
+  const sizeGb = parseSizeGb(t.size);
+  const mediaType = opts?.mediaType || 'movie';
+  if (sizeGb > 0 && mediaType === 'movie') {
+    const runtimeHours = Math.max(0.5, (opts?.runtimeMinutes || 105) / 60);
+    const gbPerHour = sizeGb / runtimeHours;
+    if (gbPerHour < 0.6) score -= 90;
+    else if (gbPerHour >= 1.2 && gbPerHour <= 6.5) score += 55;
+    else if (gbPerHour > 6.5 && gbPerHour <= 11) score += 15;
+    else if (gbPerHour > 14 || sizeGb > 22) score -= 45;
+  } else if (sizeGb > 0) {
+    if (sizeGb <= 12) score += 20;
+    else if (sizeGb > 20) score -= 35;
+  }
+
+  return score;
+}
+
+export function pickBestTorrent(
+  list: TorrentOption[],
+  opts?: { mediaType?: 'movie' | 'series'; runtimeMinutes?: number; preferBrowserFriendly?: boolean }
+): TorrentOption | null {
+  if (list.length === 0) return null;
+  let best = list[0];
+  let bestScore = -Infinity;
+  for (const t of list) {
+    const score = scoreTorrentOption(t, opts);
+    if (score > bestScore) {
+      bestScore = score;
+      best = t;
+    }
+  }
+  return best;
 }

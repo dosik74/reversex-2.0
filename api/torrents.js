@@ -15,7 +15,7 @@ const DEFAULT_TRACKERS = [
 ];
 
 const VOICE_PATTERNS = [
-  ['Дубляж', /\b(дубляж|dub|пифагор|невалфильм|мосфильм|red\s*head\s*sound|rhs|postmodern|cpi\s*films)\b/i],
+  ['Дубляж', /(?:^|[\s,/|(+])(?:дубляж|дублированный|дб|dub|пифагор|невалфильм|мосфильм|red\s*head\s*sound|rhs|postmodern|cpi\s*films)(?=$|[\s,/|)+.])/i],
   ['AniLibria', /\banilibria|анилибрия/i],
   ['AniDUB', /\banidub|анидаб/i],
   ['StudioBand', /\bstudio\s*band|студийная\s*банда/i],
@@ -102,11 +102,17 @@ function extractVoices(title, explicitVoices = []) {
 
 function detectRussian(text, tracker, voices) {
   if (voices.some((v) => v !== 'Субтитры')) return true;
-  if (/^(rutor|rutracker|kinozal|nnmclub|megapeer|selezen|bitru|anilibria|aniliberty|anidub|animelayer|toloka|korsars|mazepa)$/i.test(tracker)) {
+  if (/^(rutor|rutracker|kinozal|nnmclub|megapeer|selezen|bitru|anilibria|aniliberty|anidub|animelayer|korsars)$/i.test(tracker)) {
     return true;
   }
-  if (/[а-яё]{3,}/i.test(text)) return true;
-  return /🇷🇺|rutracker|rutor|kinozal|nnmclub|дубляж|лицензия|mvo|avo|dvo|\bdub\b|\brus\b/i.test(text);
+  const withoutSubs = String(text || '')
+    .replace(/\bsub(?:s|titles)?\s*(?:\([^)]*\)|[:\-][^|\n]*)/gi, '')
+    .replace(/субтитр\w*\s*(?:\([^)]*\)|[:\-][^|\n]*)/gi, '');
+  if (/^(toloka|mazepa)$/i.test(tracker)) {
+    return /\b(rus|рус)\b|дубляж|лицензия/i.test(withoutSubs);
+  }
+  if (/[а-яё]{3,}/i.test(withoutSubs) && !/[іїєґ]{2,}/i.test(withoutSubs)) return true;
+  return /🇷🇺|rutracker|rutor|kinozal|nnmclub|дубляж|лицензия|\b(mvo|avo|dvo|дб|пм|ло|ап)\b|\b(dub|rus)\b/i.test(withoutSubs);
 }
 
 function detectSeasonMatch(title, seasons, targetSeason) {

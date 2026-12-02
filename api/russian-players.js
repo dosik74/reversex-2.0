@@ -1,6 +1,9 @@
 const KODIK_SCRIPT_URL = 'https://kodik-add.com/add-players.min.js?v=2';
 const ANILIBERTY_BASE = 'https://aniliberty.top/api/v1';
 const ANIMEVOST_BASE = 'https://api.animevost.org/v1';
+const TMDB_API_KEY = process.env.VITE_TMDB_API_KEY || 'a981b3ba0b345f578fb917ee74a90bf3';
+const TMDB_BASE = 'https://api.themoviedb.org/3';
+const COLLAPS_EMBED_HOSTS = ['https://api.embr.ws', 'https://api.delivemb.ws'];
 
 let cachedKodikToken = '447d179e875efe44217f20d1ee2146be';
 let kodikTokenFetchedAt = 0;
@@ -369,6 +372,295 @@ async function fetchAllohaSource({ type, tmdbId, imdbId, season, episode }) {
   };
 }
 
+async function fetchText(url, options = {}, timeoutMs = 4000) {
+  try {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        ...(options.headers || {}),
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
+function parseIsoDurationSeconds(iso) {
+  if (!iso) return 0;
+  const m = String(iso).match(/^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+  if (!m) return 0;
+  return Math.round(Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0));
+}
+
+function parseDashManifest(xml) {
+  if (!xml || !xml.includes('<MPD')) {
+    return { maxWidth: 0, maxHeight: 0, maxBandwidthBps: 0, durationSeconds: 0, hasRuAudio: false };
+  }
+  const durMatch = xml.match(/mediaPresentationDuration="([^"]+)"/i);
+  const durationSeconds = parseIsoDurationSeconds(durMatch?.[1] || '');
+
+  let hasRuAudio = false;
+  for (const m of xml.matchAll(/<AdaptationSet\b[^>]*contentType="audio"[^>]*>/gi)) {
+    const tag = m[0];
+    const langMatch = tag.match(/\blang="([^"]+)"/i);
+    if (langMatch && /^ru/i.test(langMatch[1])) {
+      hasRuAudio = true;
+      break;
+    }
+  }
+
+  let maxWidth = 0;
+  let maxHeight = 0;
+  let maxBandwidthBps = 0;
+
+  const videoBlock = xml.match(/<AdaptationSet\b[^>]*contentType="video"[^>]*>[\s\S]*?<\/AdaptationSet>/gi) || [];
+  for (const block of videoBlock) {
+    for (const rep of block.matchAll(/<Representation\b[^>]*>/gi)) {
+      const attrs = rep[0];
+      const w = Number(attrs.match(/\bwidth="(\d+)"/i)?.[1] || 0);
+      const h = Number(attrs.match(/\bheight="(\d+)"/i)?.[1] || 0);
+      const bw = Number(attrs.match(/\bbandwidth="(\d+)"/i)?.[1] || 0);
+      if (w > maxWidth || (w === maxWidth && h > maxHeight)) {
+        maxWidth = w;
+        maxHeight = h;
+        maxBandwidthBps = bw;
+      } else if (h > maxHeight) {
+        maxHeight = h;
+        if (bw > maxBandwidthBps) maxBandwidthBps = bw;
+      } else if (w === maxWidth && h === maxHeight && bw > maxBandwidthBps) {
+        maxBandwidthBps = bw;
+      }
+    }
+  }
+
+  return { maxWidth, maxHeight, maxBandwidthBps, durationSeconds, hasRuAudio };
+}
+
+function parseHlsManifest(m3u8) {
+  if (!m3u8 || !m3u8.includes('#EXTM3U')) {
+    return { maxWidth: 0, maxHeight: 0, maxBandwidthBps: 0, hasRuAudio: false };
+  }
+  const hasRuAudio = /#EXT-X-MEDIA:TYPE=AUDIO[^\n]*LANGUAGE="ru/i.test(m3u8);
+  let maxWidth = 0;
+  let maxHeight = 0;
+  let maxBandwidthBps = 0;
+
+  for (const line of m3u8.split('\n')) {
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+    const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
+    const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
+    const w = Number(resMatch?.[1] || 0);
+    const h = Number(resMatch?.[2] || 0);
+    const bw = Number(bwMatch?.[1] || 0);
+    if (w > maxWidth || (w === maxWidth && h > maxHeight)) {
+      maxWidth = w;
+      maxHeight = h;
+      maxBandwidthBps = bw;
+    } else if (h > maxHeight) {
+      maxHeight = h;
+      if (bw > maxBandwidthBps) maxBandwidthBps = bw;
+    }
+  }
+
+  return { maxWidth, maxHeight, maxBandwidthBps, hasRuAudio };
+}
+
+const COLLAPS_NON_RU_RE =
+  /^(?:delete|orig(?:inal)?|eng(?:\s*\.?\s*orig.*)?)$|(?:\bукр\b|україн|дубльований|новий канал|ictv|2\+2|1\+1|ledoyen\s*\(укр\))/i;
+const COLLAPS_RU_STUDIO_RE =
+  /рус|дублированный|дубляж|\bdub\b|lostfilm|hdrezka|кубик|red\s*head\s*sound|\brhs\b|tvshows|newstudio|jaskier|пифагор|flarrow|coldfilm|alexfilm|anilibria|anidub|tycoon|позитив|карусель|сербин|гаврилов|пучков|goblin|яроцкий|матвеев|визгунов|кузнецов|завгородний|рябов|ртр|нтв|fox|омикрон|живов|есарев|гланц|королева|королёва|bravo\s*records|linefilm|digi\s*media/i;
+
+function classifyCollapsAudio(names) {
+  const clean = (Array.isArray(names) ? names : [])
+    .map((n) => String(n || '').trim())
+    .filter((n) => Boolean(n) && n.toLowerCase() !== 'delete');
+
+  const russianTracks = clean.filter((name) => {
+    if (COLLAPS_NON_RU_RE.test(name)) return false;
+    if (COLLAPS_RU_STUDIO_RE.test(name)) return true;
+    return /[а-яё]{3,}/i.test(name);
+  });
+
+  const dubTrack = russianTracks.find((n) => /дубл/i.test(n));
+  return {
+    allTracks: clean,
+    russianTracks,
+    hasRussianAudio: russianTracks.length > 0,
+    preferredTranslation: dubTrack || russianTracks[0] || clean[0] || '',
+  };
+}
+
+function extractCollapsMediaEntry(html, { type, season, episode }) {
+  const mkIdx = html.indexOf('makePlayer({');
+  if (mkIdx < 0) return null;
+  const snippet = html.slice(mkIdx);
+
+  if (/blocked\s*:\s*true\b/i.test(snippet.slice(0, 500))) return null;
+
+  if (type === 'series') {
+    const seasonsIdx = snippet.indexOf('seasons:');
+    if (seasonsIdx >= 0) {
+      const arrStart = snippet.indexOf('[', seasonsIdx);
+      if (arrStart >= 0) {
+        let depth = 0;
+        let inStr = false;
+        let esc = false;
+        let endIdx = -1;
+        for (let i = arrStart; i < snippet.length; i++) {
+          const ch = snippet[i];
+          if (esc) {
+            esc = false;
+            continue;
+          }
+          if (ch === '\\' && inStr) {
+            esc = true;
+            continue;
+          }
+          if (ch === '"') {
+            inStr = !inStr;
+            continue;
+          }
+          if (inStr) continue;
+          if (ch === '[') depth++;
+          else if (ch === ']') {
+            depth--;
+            if (depth === 0) {
+              endIdx = i + 1;
+              break;
+            }
+          }
+        }
+        if (endIdx > arrStart) {
+          try {
+            const seasonsList = JSON.parse(snippet.slice(arrStart, endIdx));
+            const targetSeason =
+              seasonsList.find((s) => Number(s.season) === Number(season || 1)) || seasonsList[0];
+            if (targetSeason && !targetSeason.blocked && Array.isArray(targetSeason.episodes)) {
+              const targetEp =
+                targetSeason.episodes.find((ep) => Number(ep.episode) === Number(episode || 1)) ||
+                targetSeason.episodes[0];
+              if (targetEp) {
+                return {
+                  dashUrl: targetEp.dash || targetEp.dasha || '',
+                  hlsUrl: targetEp.hls || '',
+                  audioNames: targetEp.audio?.names || [],
+                };
+              }
+            }
+          } catch {
+            // fall through to regex extraction
+          }
+        }
+      }
+    }
+  }
+
+  const dashUrl =
+    snippet.match(/\bdash\s*:\s*"([^"]+)"/)?.[1] ||
+    snippet.match(/\bdasha\s*:\s*"([^"]+)"/)?.[1] ||
+    '';
+  const hlsUrl = snippet.match(/\bhls\s*:\s*"([^"]+)"/)?.[1] || '';
+  const audioNamesRaw = snippet.match(/\baudio\s*:\s*\{\s*"?names"?\s*:\s*(\[[^\]]*\])/)?.[1];
+  let audioNames = [];
+  if (audioNamesRaw) {
+    try {
+      audioNames = JSON.parse(audioNamesRaw);
+    } catch {
+      audioNames = [];
+    }
+  }
+  if (!dashUrl && !hlsUrl) return null;
+  return { dashUrl, hlsUrl, audioNames };
+}
+
+async function fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }) {
+  if (!imdbId) return null;
+
+  for (const host of COLLAPS_EMBED_HOSTS) {
+    const embedUrl =
+      type === 'series'
+        ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${season || 1}&episode=${episode || 1}`
+        : `${host}/embed/imdb/${encodeURIComponent(imdbId)}`;
+
+    const html = await fetchText(embedUrl, { headers: { Referer: `${host}/` } }, 3800);
+    if (!html) continue;
+
+    const entry = extractCollapsMediaEntry(html, { type, season, episode });
+    if (!entry) continue;
+
+    const audioInfo = classifyCollapsAudio(entry.audioNames);
+    const [dashXml, hlsM3u8] = await Promise.all([
+      entry.dashUrl ? fetchText(entry.dashUrl, { headers: { Referer: `${host}/` } }, 3500) : Promise.resolve(null),
+      entry.hlsUrl ? fetchText(entry.hlsUrl, { headers: { Referer: `${host}/` } }, 3500) : Promise.resolve(null),
+    ]);
+
+    const dashInfo = parseDashManifest(dashXml);
+    const hlsInfo = parseHlsManifest(hlsM3u8);
+
+    const maxWidth = Math.max(dashInfo.maxWidth, hlsInfo.maxWidth);
+    const maxHeight = Math.max(dashInfo.maxHeight, hlsInfo.maxHeight);
+    const bestBw =
+      dashInfo.maxWidth >= hlsInfo.maxWidth && dashInfo.maxHeight >= hlsInfo.maxHeight
+        ? dashInfo.maxBandwidthBps || hlsInfo.maxBandwidthBps
+        : hlsInfo.maxBandwidthBps || dashInfo.maxBandwidthBps;
+
+    const videoBitrateMbps = bestBw > 0 ? Number((bestBw / 1_000_000).toFixed(1)) : 0;
+    const hasFullHd = maxWidth >= 1900 || maxHeight >= 1000;
+    const isHd = maxWidth >= 1260 || maxHeight >= 700;
+    const qualityLabel = hasFullHd ? '1080p' : isHd ? '720p' : maxHeight > 0 ? `${maxHeight}p` : '';
+
+    const hasRussianAudio = audioInfo.hasRussianAudio || dashInfo.hasRuAudio || hlsInfo.hasRuAudio;
+    const expectedSec = Number(runtimeMinutes || 0) * 60;
+    const durationOk =
+      type !== 'movie' ||
+      expectedSec < 2400 ||
+      dashInfo.durationSeconds === 0 ||
+      dashInfo.durationSeconds >= expectedSec * 0.55;
+
+    const verifiedByManifest = Boolean(hasRussianAudio && hasFullHd && durationOk);
+    const transportTag =
+      dashInfo.maxWidth >= 1900 || dashInfo.maxHeight >= 1000
+        ? `DASH ${qualityLabel}${videoBitrateMbps ? ` · ${videoBitrateMbps} Мбит/с` : ''}`
+        : qualityLabel
+        ? `${dashInfo.maxHeight > 0 ? 'DASH' : 'HLS'} ${qualityLabel}`
+        : '';
+
+    const translationText = [audioInfo.preferredTranslation || (hasRussianAudio ? 'Русская озвучка' : 'Оригинал'), transportTag]
+      .filter(Boolean)
+      .join(' · ');
+
+    const nameParts = ['Collaps'];
+    if (qualityLabel) nameParts.push(qualityLabel);
+    nameParts.push(hasRussianAudio ? 'Русский' : 'Оригинал');
+
+    return {
+      id: `collaps-${imdbId}`,
+      name: `${nameParts[0]} (${nameParts.slice(1).join(' · ')})`,
+      provider: 'collaps',
+      kind: 'iframe',
+      language: hasRussianAudio ? 'ru' : 'orig',
+      languageLabel: hasRussianAudio ? 'Русский' : 'Оригинал',
+      url: embedUrl,
+      translation: translationText,
+      maxHeight: hasFullHd && maxHeight < 1080 ? 1080 : maxHeight,
+      maxWidth,
+      hlsMaxHeight: hlsInfo.maxHeight,
+      dashMaxHeight: dashInfo.maxHeight,
+      videoBitrateMbps,
+      hasRussianAudio,
+      hasFullHd,
+      verifiedByManifest,
+      durationSeconds: dashInfo.durationSeconds,
+    };
+  }
+
+  return null;
+}
+
 async function fetchKinoboxSources({ tmdbId, imdbId, title }) {
   const params = new URLSearchParams({ tmdb: String(tmdbId) });
   if (imdbId) params.set('imdb', imdbId);
@@ -386,10 +678,15 @@ async function fetchKinoboxSources({ tmdbId, imdbId, title }) {
     );
     const chosenUrl = ruTranslation?.iframeUrl || item.iframeUrl;
     const normalizedUrl = chosenUrl.startsWith('//') ? `https:${chosenUrl}` : chosenUrl;
+    const lowerLabel = label.toLowerCase();
     sources.push({
-      id: `kinobox-${label.toLowerCase()}`,
+      id: `kinobox-${lowerLabel}`,
       name: `${label} (Русский)`,
-      provider: label.toLowerCase().includes('alloha') ? 'alloha' : 'kinobox',
+      provider: lowerLabel.includes('alloha')
+        ? 'alloha'
+        : lowerLabel.includes('collaps')
+        ? 'collaps'
+        : 'kinobox',
       kind: 'iframe',
       language: 'ru',
       languageLabel: 'Русский',
@@ -404,7 +701,7 @@ export default async function russianPlayers(req, res) {
   const u = new URL(req.url, 'http://localhost');
   const type = u.searchParams.get('type') === 'series' ? 'series' : 'movie';
   const tmdbId = Number(u.searchParams.get('tmdbId') || 0);
-  const imdbId = u.searchParams.get('imdbId') || '';
+  let imdbId = u.searchParams.get('imdbId') || '';
   const title = u.searchParams.get('title') || '';
   const originalTitle = u.searchParams.get('originalTitle') || '';
   const year = u.searchParams.get('year') || '';
@@ -421,7 +718,18 @@ export default async function russianPlayers(req, res) {
     return res.end('{"sources":[]}');
   }
 
-  const [kodik, anilibria, animevost, alloha, kinobox] = await Promise.all([
+  if (!imdbId && tmdbId > 0) {
+    const endpoint = type === 'movie' ? 'movie' : 'tv';
+    const ext = await fetchJson(
+      `${TMDB_BASE}/${endpoint}/${tmdbId}/external_ids?api_key=${TMDB_API_KEY}`,
+      {},
+      2200
+    );
+    imdbId = ext?.imdb_id || '';
+  }
+
+  const [collaps, kodik, anilibria, animevost, alloha, kinobox] = await Promise.all([
+    !isAnime ? fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }) : Promise.resolve(null),
     fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime }),
     isAnime
       ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })
@@ -433,23 +741,37 @@ export default async function russianPlayers(req, res) {
     fetchKinoboxSources({ tmdbId, imdbId, title }),
   ]);
 
-  const raw = [
-    kodik,
-    ...(Array.isArray(anilibria) ? anilibria : []),
-    animevost,
-    alloha,
-    ...(Array.isArray(kinobox) ? kinobox : []),
-  ].filter(Boolean);
+  const raw = isAnime
+    ? [
+        kodik,
+        ...(Array.isArray(anilibria) ? anilibria : []),
+        animevost,
+        alloha,
+        ...(Array.isArray(kinobox) ? kinobox : []),
+        collaps,
+      ].filter(Boolean)
+    : [
+        ...(collaps?.verifiedByManifest ? [collaps] : []),
+        alloha,
+        ...(Array.isArray(kinobox) ? kinobox : []),
+        ...(!collaps?.verifiedByManifest && collaps ? [collaps] : []),
+        kodik,
+      ].filter(Boolean);
 
-  // Deduplicate by URL and prefer single Kodik entry if both AniLibria external_player and Kodik returned
+  // Deduplicate by URL and prefer single Kodik/Collaps entry (keeping verified Collaps first)
   const seenUrls = new Set();
   let hasKodik = false;
+  let hasCollaps = false;
   const sources = [];
   for (const s of raw) {
     if (seenUrls.has(s.url)) continue;
     if (s.provider === 'kodik') {
       if (hasKodik) continue;
       hasKodik = true;
+    }
+    if (s.provider === 'collaps') {
+      if (hasCollaps) continue;
+      hasCollaps = true;
     }
     seenUrls.add(s.url);
     sources.push(s);

@@ -21,7 +21,7 @@ import {
 import { toast } from 'sonner';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { formatPlaybackTime } from '@/services/playbackProgressService';
-import { fetchTorrentsForMedia, type TorrentOption } from '@/services/torrentService';
+import { fetchTorrentsForMedia, pickBestTorrent, type TorrentOption } from '@/services/torrentService';
 
 interface TorrentPlayerProps {
   mediaType: 'movie' | 'series';
@@ -29,6 +29,7 @@ interface TorrentPlayerProps {
   title: string;
   originalTitle?: string;
   year?: string;
+  runtimeMinutes?: number;
   isAnimeHint?: boolean;
   season?: number;
   episode?: number;
@@ -87,53 +88,6 @@ function formatMonitorSpeed(bytesPerSec?: number): string {
   if (!Number.isFinite(b) || b <= 0) return '0 КБ/с';
   if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(2)} МБ/с`;
   return `${Math.round(b / 1024)} КБ/с`;
-}
-
-function parseSizeGb(sizeStr?: string): number {
-  if (!sizeStr) return 0;
-  const m = sizeStr.match(/([\d.,]+)\s*(TB|ТБ|GB|ГБ|MB|МБ)/i);
-  if (!m) return 0;
-  const n = Number(m[1].replace(',', '.'));
-  if (!Number.isFinite(n)) return 0;
-  const unit = m[2].toUpperCase();
-  if (unit === 'TB' || unit === 'ТБ') return n * 1024;
-  if (unit === 'MB' || unit === 'МБ') return n / 1024;
-  return n;
-}
-
-function pickInitialTorrent(list: TorrentOption[]): TorrentOption | null {
-  if (list.length === 0) return null;
-  let best = list[0];
-  let bestScore = -Infinity;
-
-  for (const t of list) {
-    let score = 0;
-    if (t.isRussian) score += 200;
-    if (t.seeds >= 5) score += 40;
-    else if (t.seeds >= 2) score += 20;
-    else if (t.seeds === 0) score -= 80;
-
-    // Prefer fast 1080p / 720p H.264 streams over heavy 4K HDR / HEVC / Remux for quick buffering & universal decode
-    if (t.qualityRank === 1080) score += 90;
-    else if (t.qualityRank === 720) score += 60;
-    else if (t.qualityRank >= 2160) score += 10;
-
-    const isHevcOrHdr = Boolean(t.hdr || /\b(hevc|h\.?265|x265|dv|dolby\s*vision|remux|bdremux)\b/i.test(t.title));
-    if (isHevcOrHdr) score -= 55;
-    if (t.browserAudioFriendly) score += 25;
-
-    const gb = parseSizeGb(t.size);
-    if (gb > 0 && gb <= 12) score += 20;
-    else if (gb > 16) score -= 35;
-
-    score += Math.min(25, Math.floor((t.seeds || 0) / 10));
-
-    if (score > bestScore) {
-      bestScore = score;
-      best = t;
-    }
-  }
-  return best;
 }
 
 async function resolveTorrServerFileId(
@@ -261,6 +215,7 @@ export default function TorrentPlayer({
   title,
   originalTitle,
   year,
+  runtimeMinutes,
   isAnimeHint,
   season,
   episode,
@@ -607,7 +562,11 @@ export default function TorrentPlayer({
         setImdbId(res.imdbId);
         triedSilentIdsRef.current.clear();
 
-        const bestAny = pickInitialTorrent(res.torrents);
+        const bestAny = pickBestTorrent(res.torrents, {
+          mediaType,
+          runtimeMinutes,
+          preferBrowserFriendly: !gstCapable,
+        });
         setSelected(bestAny);
 
         const hasRu = res.torrents.some((t) => t.isRussian);

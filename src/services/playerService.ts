@@ -12,6 +12,7 @@ export interface PlayerSource {
   id: string;
   name: string;
   provider:
+    | 'collaps'
     | 'anilibria'
     | 'kodik'
     | 'animevost'
@@ -32,6 +33,15 @@ export interface PlayerSource {
   /** Available resolutions if kind === 'hls' or 'mp4' */
   qualities?: StreamQualityOption[];
   translation?: string;
+  maxHeight?: number;
+  maxWidth?: number;
+  hlsMaxHeight?: number;
+  dashMaxHeight?: number;
+  videoBitrateMbps?: number;
+  hasRussianAudio?: boolean;
+  hasFullHd?: boolean;
+  verifiedByManifest?: boolean;
+  durationSeconds?: number;
 }
 
 export interface PlayerResolution {
@@ -466,9 +476,12 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
   const premiumUrls = new Set(premiumSources.map(source => source.url));
-  const allSources = [...premiumSources, ...russianSources.filter(source => !premiumUrls.has(source.url)), ...intlSources];
+  const dedupedRussian = russianSources.filter(source => !premiumUrls.has(source.url));
+  const ruSources = dedupedRussian.filter((s) => s.language === 'ru');
+  const origResolvedSources = dedupedRussian.filter((s) => s.language !== 'ru');
+  const allSources = [...premiumSources, ...ruSources, ...intlSources, ...origResolvedSources];
 
-  const hasRussianAudio = premiumSources.length > 0 || russianSources.length > 0 || meta.isOriginalRussian;
+  const hasRussianAudio = premiumSources.length > 0 || ruSources.length > 0 || meta.isOriginalRussian;
   const defaultSource = allSources[0];
 
   const russianUnavailableNotice = hasRussianAudio
