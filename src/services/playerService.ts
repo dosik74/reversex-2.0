@@ -1,3 +1,4 @@
+import supabase from '@/lib/supabase';
 import { TMDB_API_KEY, TMDB_BASE_URL } from '@/utils/tmdbApi';
 
 export type PlayerLanguage = 'ru' | 'orig';
@@ -14,6 +15,8 @@ export interface PlayerSource {
     | 'anilibria'
     | 'kodik'
     | 'animevost'
+    | 'collaps'
+    | 'vibix'
     | 'alloha'
     | 'kinobox'
     | 'vixsrc'
@@ -50,6 +53,7 @@ interface MediaQuery {
   season?: number;
   episode?: number;
   isAnimeHint?: boolean;
+  premium?: boolean;
 }
 
 const ANILIBERTY_BASE = 'https://aniliberty.top/api/v1';
@@ -413,8 +417,30 @@ function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean)
   ];
 }
 
+async function fetchPremiumSources(query: MediaQuery): Promise<PlayerSource[]> {
+  const movie = query.mediaType === 'movie';
+  const { data } = await supabase.from('premium_player_sources')
+    .select('provider,embed_url,height,bitrate_bps,audio_label')
+    .eq('kind', movie ? 'movie' : 'tv').eq('tmdb_id', query.tmdbId)
+    .eq('season', movie ? 0 : query.season ?? 1).eq('episode', movie ? 0 : query.episode ?? 1)
+    .order('bitrate_bps', { ascending: false });
+  return (data ?? []).map(row => ({
+    id: 'premium-' + row.provider,
+    provider: row.provider.toLowerCase(),
+    name: `${row.provider} · ${row.height}p · ${(row.bitrate_bps / 1000000).toLocaleString('ru-RU')} Мбит/с`,
+    kind: 'iframe',
+    language: 'ru',
+    languageLabel: 'Русский',
+    translation: row.audio_label,
+    url: row.embed_url,
+  }));
+}
+
 export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerResolution> {
-  const meta = await fetchTmdbPlaybackMeta(query.mediaType, query.tmdbId);
+  const [meta, premiumSources] = await Promise.all([
+    fetchTmdbPlaybackMeta(query.mediaType, query.tmdbId),
+    query.premium ? fetchPremiumSources(query).catch(() => []) : Promise.resolve([]),
+  ]);
   const isAnime = Boolean(query.isAnimeHint || meta.isAnime || meta.originalLanguage === 'ja');
 
   // Prefer server-side aggregator (/api/russian-players: Kodik + AniLibria + AnimeVost + Alloha + Kinobox)
@@ -430,9 +456,10 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
   }
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
-  const allSources = [...russianSources, ...intlSources];
+  const premiumUrls = new Set(premiumSources.map(source => source.url));
+  const allSources = [...premiumSources, ...russianSources.filter(source => !premiumUrls.has(source.url)), ...intlSources];
 
-  const hasRussianAudio = russianSources.length > 0 || meta.isOriginalRussian;
+  const hasRussianAudio = premiumSources.length > 0 || russianSources.length > 0 || meta.isOriginalRussian;
   const defaultSource = allSources[0];
 
   const russianUnavailableNotice = hasRussianAudio

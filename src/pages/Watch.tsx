@@ -398,6 +398,8 @@ export default function Watch({ mediaType }: WatchProps) {
                 </div>
               ) : (
                 <VideoPlayer
+                  key={premiumOwner || "public"}
+                  premium={Boolean(premiumOwner)}
                   mediaType={mediaType}
                   tmdbId={contentId}
                   title={details.title}

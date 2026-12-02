@@ -18,6 +18,7 @@ interface VideoPlayerProps {
   episode?: number;
   posterUrl?: string;
   isAnimeHint?: boolean;
+  premium?: boolean;
 }
 
 export default function VideoPlayer({
@@ -30,6 +31,7 @@ export default function VideoPlayer({
   episode,
   posterUrl,
   isAnimeHint,
+  premium,
 }: VideoPlayerProps) {
   const [resolution, setResolution] = useState<PlayerResolution | null>(null);
   const [activeSource, setActiveSource] = useState<PlayerSource | null>(null);
@@ -60,6 +62,7 @@ export default function VideoPlayer({
       season,
       episode,
       isAnimeHint,
+      premium,
     })
       .then((res) => {
         if (cancelled) return;
@@ -83,7 +86,7 @@ export default function VideoPlayer({
     return () => {
       cancelled = true;
     };
-  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint]);
+  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind !== 'hls') {
