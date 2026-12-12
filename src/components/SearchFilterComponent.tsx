@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, X } from "lucide-react";
+import { Search, X, ArrowDownWideNarrow, Tags } from "lucide-react";
 
 interface SearchFilterComponentProps {
   onSearch: (query: string) => void;
@@ -94,7 +94,8 @@ const SearchFilterComponent = ({
             setSortBy(value);
             handleFilterChange();
           }}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger aria-label="Sort by" className="rx-compact">
+              <ArrowDownWideNarrow size={16}/>
               <SelectValue placeholder="Sort by..." />
             </SelectTrigger>
             <SelectContent>
@@ -110,7 +111,8 @@ const SearchFilterComponent = ({
             setFilterGenre(value);
             handleFilterChange();
           }}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger aria-label="Genre" className="rx-compact">
+              <Tags size={16}/>
               <SelectValue placeholder="Genre..." />
             </SelectTrigger>
             <SelectContent>

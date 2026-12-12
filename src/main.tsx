@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import "@fontsource-variable/manrope";
 import "./index.css";
+import "./styles/controls.css";
 import "./styles/profile-fonts.css";
 import "./i18n/config";
 

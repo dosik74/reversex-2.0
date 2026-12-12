@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ChoiceMenu } from '@/components/ui/ChoiceMenu';
+import { Languages } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { persistLng } from '@/i18n/config';
 
@@ -27,16 +28,8 @@ const LanguageSwitcher = () => {
   };
 
   return (
-    <Select value={lang} onValueChange={changeLang}>
-      <SelectTrigger className="w-[120px]">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="ru">Русский</SelectItem>
-        <SelectItem value="kk">Қазақша</SelectItem>
-        <SelectItem value="en">English</SelectItem>
-      </SelectContent>
-    </Select>
+    <ChoiceMenu label="Язык" className="rx-compact" value={lang.split("-")[0]} onChange={changeLang} icon={Languages}
+      choices={[[ "ru","Русский"],["kk","Қазақша"],["en","English"]]}/>
   );
 };
 

@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import supabase from "@/utils/supabase";
-import { Star, MessageCircle } from "lucide-react";
+import { Gauge, MessageCircle } from "lucide-react";
 
 interface RatingData {
   rating: number;
@@ -94,7 +94,7 @@ const RatingDialogComponent = ({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="flex items-center gap-2">
-          <Star className="w-4 h-4" />
+          <Gauge className="w-4 h-4" />
           Rate
         </Button>
       </DialogTrigger>
@@ -109,23 +109,16 @@ const RatingDialogComponent = ({
         </DialogHeader>
 
         <div className="space-y-6">
-          {/* Stars */}
-          <div className="flex gap-2 justify-center">
+          {/* Ten-point vote */}
+          <div className="flex gap-1 justify-center">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((star) => (
               <button
                 key={star}
                 onClick={() => setRating(star)}
                 onMouseEnter={() => setHoverRating(star)}
                 onMouseLeave={() => setHoverRating(0)}
-                className="transition-transform hover:scale-110"
-              >
-                <Star
-                  className={`w-8 h-8 ${
-                    star <= (hoverRating || rating)
-                      ? "fill-primary text-primary"
-                      : "text-muted-foreground"
-                  }`}
-                />
+                className="rx-step" aria-pressed={rating===star} data-active={star <= (hoverRating || rating)}>
+                {star}
               </button>
             ))}
           </div>

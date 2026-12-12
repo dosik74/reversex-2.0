@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ChevronLeft, ChevronRight, Expand, Trash2, GripVertical, Crown, Award, Star, Plus, Search, Loader2, X, Hash, Save } from "lucide-react";
+import { ChevronLeft, ChevronRight, Expand, Trash2, GripVertical, Crown, Award, Plus, Search, Loader2, X, Hash, Save } from "lucide-react";
 import supabase from "@/utils/supabase";
 import { toast } from "sonner";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
@@ -227,7 +227,7 @@ const TopRankItem = ({ item, rank, isOwnProfile, onRemove, mediaType, onMoveToRa
                 rank === 2 ? 'text-slate-300/90' :
                 'text-orange-300/90'
               }`}>
-                {rank === 1 ? '★ Gold' : rank === 2 ? '★ Silver' : '★ Bronze'}
+                {rank === 1 ? 'Gold' : rank === 2 ? 'Silver' : 'Bronze'}
               </span>
             )}
           </div>
@@ -711,13 +711,11 @@ const Top50Profile = ({ userId, isOwnProfile }: Top50ProfileProps) => {
             50
           </span>
           {/* Декоративные звёзды */}
-          <Star aria-hidden className="absolute right-[26%] top-8 w-5 h-5 text-accent/60 fill-accent/40" />
-          <Star aria-hidden className="absolute right-[38%] bottom-6 w-3.5 h-3.5 text-primary/50 fill-primary/30" />
 
           <div className="relative z-10 flex items-start justify-between gap-4 mb-5">
             <div className="min-w-0">
               <p className="font-pixel text-[9px] tracking-[0.25em] text-accent uppercase mb-3 drop-shadow-sm">
-                ★ Personal Ranking
+                <Award className="inline w-4 h-4" /> Personal Ranking
               </p>
               <h3 className="leading-[1.1]">
                 <span className="block font-sloop text-[4.5rem] md:text-[7rem] bg-gradient-to-br from-accent via-primary to-accent bg-clip-text text-transparent -mb-1 md:-mb-2 pl-1 pt-2 select-none [text-shadow:none] drop-shadow-[0_0_18px_hsl(var(--accent)/0.35)]">
@@ -1062,7 +1060,7 @@ const Top50Profile = ({ userId, isOwnProfile }: Top50ProfileProps) => {
             <div className="max-w-[1700px] mx-auto px-4 sm:px-10 py-6 flex items-end justify-between gap-6">
               <div className="min-w-0">
                 <p className="font-pixel text-[9px] tracking-[0.3em] text-cyan-400 uppercase mb-2 flex items-center gap-1.5">
-                  <Star className="w-3 h-3 fill-cyan-400" /> Personal Ranking
+                  <Award className="w-3 h-3 text-cyan-400" /> Personal Ranking
                 </p>
                 <h2 className="leading-[1.05]">
                   <span className="block font-script text-5xl md:text-7xl text-cyan-300 -mb-3 md:-mb-5 pl-1 pt-2 select-none drop-shadow-[0_0_24px_rgba(34,211,238,0.35)]">
@@ -1177,7 +1175,7 @@ const Top50Profile = ({ userId, isOwnProfile }: Top50ProfileProps) => {
                 </DndContext>
               ) : (
                 <div className="flex flex-col items-center justify-center h-[60vh] text-center">
-                  <Star className="w-16 h-16 text-zinc-800 mb-6" />
+                  <Award className="w-16 h-16 text-zinc-800 mb-6" />
                   <p className="font-grotesk text-2xl text-zinc-400 font-bold mb-2">
                     {isOwnProfile ? 'Список пуст' : 'No items yet'}
                   </p>

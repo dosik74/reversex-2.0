@@ -1,7 +1,10 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Score } from "@/components/ui/Score";
+import { ArrowDownAZ as SortName, Clock3 as SortDate, ListOrdered as SortRank, Gauge as SortRating } from "lucide-react";
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Star,
+  Gauge,
   Film,
   Tv,
   Gamepad2,
@@ -287,7 +290,7 @@ export default function Rated() {
       <div className="container mx-auto px-4 py-16">
         <Card className="max-w-md mx-auto p-8 text-center">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center mx-auto mb-4">
-            <Star className="w-7 h-7" />
+            <Gauge className="w-7 h-7" />
           </div>
           <h1 className="text-2xl font-bold mb-2">Оценённые</h1>
           <p className="text-sm text-muted-foreground mb-6">
@@ -339,7 +342,7 @@ export default function Rated() {
               )}
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 mb-3">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
+                  <Gauge className="w-3.5 h-3.5" />
                   {isOtherUser
                     ? `Оценки пользователя @${resolvedTarget?.username || 'user'}`
                     : 'Личные оценки'}
@@ -365,7 +368,7 @@ export default function Rated() {
               {averageScore && (
                 <div className="px-4 py-2.5 rounded-2xl bg-card/80 border border-border backdrop-blur-sm">
                   <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Средний балл</p>
-                  <p className="text-2xl font-bold tabular-nums text-amber-400">★ {averageScore}</p>
+                  <p className="text-2xl font-bold tabular-nums text-amber-400"><Score value={Number(averageScore)}/></p>
                 </div>
               )}
             </div>
@@ -468,28 +471,11 @@ export default function Rated() {
               />
             </div>
 
-            <div className="inline-flex items-center gap-1.5 bg-card border border-border rounded-xl px-3 h-10">
-              <ArrowUpDown className="w-4 h-4 text-muted-foreground shrink-0" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortMode)}
-                aria-label="Сортировка"
-                className="bg-transparent text-sm focus:outline-none cursor-pointer"
-              >
-                <option value="rating_desc" className="bg-background text-foreground">
-                  Сначала высокие оценки
-                </option>
-                <option value="rating_asc" className="bg-background text-foreground">
-                  Сначала низкие оценки
-                </option>
-                <option value="recent" className="bg-background text-foreground">
-                  Недавно оценённые
-                </option>
-                <option value="title" className="bg-background text-foreground">
-                  По алфавиту
-                </option>
-              </select>
-            </div>
+            <ChoiceMenu label="Сортировка" className="rx-compact" value={sortBy} onChange={v=>setSortBy(v as SortMode)}
+                choices={[["rating_desc","Сначала высокие оценки",SortRating],
+                  ["rating_asc","Сначала низкие оценки",SortRating],
+                  ["recent","Недавно оценённые",SortDate],
+                  ["title","По алфавиту",SortName]]}/>
           </div>
         </div>
 
@@ -502,7 +488,7 @@ export default function Rated() {
           </div>
         ) : filteredAndSorted.length === 0 ? (
           <Card className="p-12 text-center border-dashed">
-            <Star className="w-12 h-12 mx-auto text-muted-foreground/50 mb-3" />
+            <Gauge className="w-12 h-12 mx-auto text-muted-foreground/50 mb-3" />
             <h2 className="text-xl font-semibold mb-1">
               {allRated.length === 0
                 ? isOtherUser
@@ -553,7 +539,7 @@ export default function Rated() {
                       <h2 className="text-xl md:text-2xl font-bold tracking-tight">{cat.label}</h2>
                       <Badge variant="secondary">{items.length}</Badge>
                       <span className="text-xs text-muted-foreground hidden sm:inline">
-                        · среднее ★ {catAvg}
+                        · среднее <Score value={Number(catAvg)}/>
                       </span>
                     </div>
 
@@ -635,8 +621,7 @@ function RatedCard({ item, readOnly }: { item: RatedItem; readOnly: boolean }) {
               item.userRating
             )} text-sm font-bold px-2.5 py-0.5 rounded-md shadow-lg flex items-center gap-1`}
           >
-            <Star className="w-3.5 h-3.5 fill-current" />
-            {Number(item.userRating).toFixed(1).replace(/\.0$/, '')}
+            <Score value={item.userRating}/>
           </span>
 
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />

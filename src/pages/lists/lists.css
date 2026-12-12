@@ -1,0 +1,1369 @@
+/* Lists keeps the site's navigation but replaces the full-page grain with a soft aurora. */
+body:has(.rxl.world)::after {
+  display: none;
+}
+body:has(.rxl.world) #root > div > nav {
+  background: #090b13;
+  color: white;
+}
+body:has(.rxl.world) #root > div > main {
+  background: #080a12;
+}
+.rxl {
+  --ice: #acccff;
+  --soft: #a3acc2;
+  --edge: 1px solid #d9e5ff1a;
+  --glow: linear-gradient(116deg, #3b82f6, #a855f7, #ec4899);
+  color-scheme: dark;
+  color: #f7f9ff;
+  font: 500 15px/1.48 var(--rx-ui);
+  font-variant-numeric: tabular-nums;
+}
+.rxl.world {
+  min-height: calc(100dvh - 68px);
+  background:
+    radial-gradient(ellipse 63% 520px at 18% -130px, #26498e61, transparent),
+    radial-gradient(ellipse 60% 580px at 90% 180px, #482d793d, transparent), #080a12;
+}
+.rxl .wrap {
+  width: min(1200px, 91%);
+  margin: auto;
+  padding: clamp(34px, 4vw, 70px) 0 96px;
+}
+.rxl :is(h1, h2, h3) {
+  font-family: var(--rx-ui);
+  line-height: 1.15;
+  font-weight: 740;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.rxl h1 {
+  font-size: clamp(36px, 4vw, 60px);
+  letter-spacing: -0.055em;
+}
+.rxl .gallery h1 {
+  font-size: clamp(52px, 5vw, 78px);
+  line-height: 1;
+}
+.rxl h2 {
+  font-size: 23px;
+}
+.rxl h3 {
+  font-size: 18px;
+}
+.rxl svg {
+  flex: none;
+}
+.rxl :is(button, a, input, textarea, .glass) {
+  transition:
+    background-color 0.2s,
+    border-color 0.22s,
+    color 0.2s,
+    box-shadow 0.22s,
+    transform 0.3s cubic-bezier(0.2, 0.75, 0.24, 1);
+}
+.rxl :is(button, a):focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 3px;
+}
+.rxl button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rxl .muted,
+.rxl small {
+  color: var(--soft);
+}
+.rxl small {
+  display: block;
+  font-size: 13px;
+}
+.rxl .grow {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.rxl .line,
+.rxl .actions,
+.rxl .btn,
+.rxl .rating,
+.rxl .privacy,
+.rxl .switcher,
+.rxl .switcher button,
+.rxl .tabs,
+.rxl .tabs button,
+.rxl .filters,
+.rxl .filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rxl .line,
+.rxl .actions {
+  flex-wrap: wrap;
+}
+.rxl :is(.line, .actions, .btn, .switcher, .tabs, .filters, .privacy, .search) svg {
+  width: 17px;
+  height: 17px;
+}
+.rxl .headline,
+.rxl .toolbar,
+.rxl .bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rxl .glass,
+.rxl.share {
+  background:
+    radial-gradient(100% 95% at 3% -30%, #97b4ff17, transparent),
+    linear-gradient(145deg, #ffffff08, #ffffff01 76%), #111524b8;
+  border: var(--edge);
+  border-radius: 24px;
+  backdrop-filter: blur(24px);
+  box-shadow:
+    inset 0 1px #ffffff0b,
+    inset 0 -1px #03061642,
+    0 3px 6px #02051228,
+    0 22px 48px -18px #030511a8;
+}
+.rxl .btn {
+  justify-content: center;
+  padding: 0 18px;
+  min-height: 43px;
+  background: #ffffff0d;
+  border: var(--edge);
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.rxl .btn.primary {
+  background: linear-gradient(112deg, #d6eaff, #b8cfff 64%, #c3c0ff);
+  color: #0b1631;
+  box-shadow:
+    0 8px 24px -5px #528fff42,
+    inset 0 -2px 3px #738cc144,
+    inset 0 1px #fff8;
+}
+.rxl .btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 26px #87aeff30;
+  border-color: #ffffff4d;
+}
+.rxl .btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.rxl .toolbar {
+  border-bottom: var(--edge);
+  margin: 36px 0 20px;
+}
+.rxl .tabs {
+  gap: 30px;
+}
+.rxl .tabs button {
+  height: 62px;
+  position: relative;
+  color: var(--soft);
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.rxl .tabs button[aria-pressed='true'],
+.rxl .tabs button:hover {
+  color: white;
+}
+.rxl .tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--ice);
+  box-shadow: 0 0 18px #85acff99;
+  border-radius: 5px;
+}
+.rxl :is(input, textarea) {
+  display: block;
+  width: 100%;
+  background: linear-gradient(170deg, #080c1899, #0e112177);
+  box-shadow:
+    inset 0 2px 5px #03061550,
+    0 1px #ffffff08;
+  border: var(--edge);
+  border-radius: 12px;
+  padding: 10px 13px;
+  color: white;
+  font-size: 14px;
+  font-weight: 510;
+  min-width: 0;
+}
+.rxl :is(input, textarea):focus {
+  outline: none;
+  border-color: #95c2ff9e;
+  box-shadow: 0 0 0 3px #719bff14;
+}
+.rxl input::placeholder,
+.rxl textarea::placeholder {
+  color: #8d97b0;
+}
+
+.rxl .search {
+  position: relative;
+  display: block;
+  color: var(--soft);
+}
+.rxl .search svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.rxl .search input {
+  padding-left: 41px;
+}
+.rxl .toolbar .search {
+  width: min(310px, 32%);
+  margin-bottom: 12px;
+}
+.rxl .toolbar input {
+  background-color: #ffffff08;
+}
+.rxl .filters {
+  gap: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 28px;
+}
+.rxl .filters button,
+.rxl .switcher button {
+  flex: none;
+  font-size: 13px;
+  color: #b1bbd1;
+  justify-content: center;
+  border-radius: 30px;
+  background: #ffffff06;
+  padding: 9px 15px;
+  border: var(--edge);
+}
+.rxl .filters svg {
+  width: 15px;
+  height: 15px;
+}
+.rxl .filters button:hover,
+.rxl .switcher button:hover,
+.rxl .pick:hover:not(:disabled),
+.rxl .edit-item button:hover:not(:disabled) {
+  color: white;
+  background-color: #ffffff0e;
+}
+.rxl .filters button[aria-pressed='true'] {
+  color: #e5efff;
+  background: #95bbff24;
+  border-color: #aecaff55;
+}
+.rxl .message {
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+  overflow: hidden;
+  padding: 56px 24px 48px;
+}
+.rxl .message::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glow);
+  opacity: 0.19;
+  mask-image: radial-gradient(ellipse 48% 78% at 50% 34%, black, transparent);
+}
+.rxl .message h2 {
+  font-size: clamp(23px, 2.4vw, 32px);
+  text-wrap: balance;
+}
+.rxl .message p {
+  max-width: 480px;
+  margin: 12px auto 0;
+  color: #b2bcd3;
+  text-wrap: balance;
+}
+.rxl .message .btn {
+  margin: 24px 5px 0;
+}
+.rxl .fan {
+  position: relative;
+  width: min(500px, 94%);
+  aspect-ratio: 2.6;
+  margin: 0 auto 47px;
+}
+.rxl .fan img {
+  position: absolute;
+  top: 2%;
+  left: 38%;
+  width: 24%;
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  border-radius: 11%;
+  box-shadow:
+    0 14px 30px #0009,
+    0 0 0 1px #ffffff30;
+  transform-origin: center 100%;
+  transition: transform 0.55s cubic-bezier(0.17, 0.84, 0.23, 1.15);
+  background: #21263b;
+  transform: translate(calc(var(--n) * 65%), calc(var(--a) * 5%)) rotate(calc(var(--n) * 10deg));
+}
+.rxl .fan:hover img {
+  transform: translate(calc(var(--n) * 76%), calc(var(--a) * 6% - 5%)) rotate(calc(var(--n) * 12deg));
+}
+.rxl .fan img:nth-child(1) {
+  --n: -2;
+  --a: 2;
+}
+.rxl .fan img:nth-child(2) {
+  --n: -1;
+  --a: 1;
+  z-index: 1;
+}
+.rxl .fan img:nth-child(3) {
+  --n: 0;
+  --a: 0;
+  z-index: 2;
+}
+.rxl .fan img:nth-child(4) {
+  --n: 1;
+  --a: 1;
+  z-index: 1;
+}
+.rxl .fan img:nth-child(5) {
+  --n: 2;
+  --a: 2;
+}
+.rxl .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 334px), 1fr));
+  gap: 22px;
+}
+.rxl .listcard {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rxl .listcard > a {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.rxl .listcard:hover {
+  transform: translateY(-4px);
+  border-color: #a2baff45;
+  box-shadow:
+    0 18px 42px #0005,
+    0 0 26px #6c8bff11;
+}
+.rxl .montage {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  aspect-ratio: 2.12;
+  overflow: hidden;
+  background: #0d1020;
+}
+.rxl .montage > div {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.rxl .art {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(140deg, #294377, #2f1f49);
+  overflow: hidden;
+  position: relative;
+}
+.rxl .art > span {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  padding: 5px;
+}
+.rxl .montage .art,
+.rxl .art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s ease;
+}
+.rxl .listcard:hover img,
+.rxl .entry:hover img {
+  transform: scale(1.06);
+}
+.rxl .montage[data-count='1'] img,
+.rxl .montage[data-count='2'] img {
+  object-position: 50% 31%;
+}
+.rxl .montage[data-count='0'] {
+  place-items: center;
+  color: var(--ice);
+  background: radial-gradient(ellipse at bottom, #68509b58, transparent), #26376366;
+}
+.rxl .montage b {
+  position: absolute;
+  inset: 0;
+  background: #04081699;
+  display: grid;
+  place-items: center;
+  font-size: clamp(19px, 2vw, 28px);
+  letter-spacing: -0.06em;
+  backdrop-filter: blur(2px);
+}
+.rxl .card-text {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.rxl .card-text .line,
+.rxl .listcard footer {
+  font-size: 13px;
+  color: #b4bed5;
+}
+.rxl .privacy {
+  margin-left: auto;
+  font-size: 12px;
+  color: #d0c6ff;
+}
+.rxl .privacy svg {
+  width: 14px;
+  height: 14px;
+}
+.rxl .card-text h2 {
+  font-size: 21px;
+  line-height: 1.28;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-wrap: pretty;
+}
+.rxl .card-text small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rxl .listcard footer {
+  display: flex;
+  border-top: var(--edge);
+  margin: 0 20px;
+  min-height: 54px;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.rxl .listcard footer > :last-child {
+  margin-left: auto;
+}
+.rxl .listcard footer i {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  mask-image: radial-gradient(transparent 43%, black 48%);
+}
+.rxl .like {
+  min-height: 36px;
+  opacity: 1 !important;
+}
+.rxl .like:hover,
+.rxl .like[aria-pressed='true'],
+.rxl .danger {
+  color: #ff89ae;
+}
+.rxl .like[aria-pressed='true'] svg {
+  animation: rx-pop 0.32s ease;
+}
+.rxl .loading {
+  display: flex;
+  justify-content: center;
+  text-align: center;
+  padding: 42px 0;
+  font-size: 14px;
+}
+.rxl .spin {
+  animation: rx-spin 1s linear infinite;
+}
+.rxl .skeleton {
+  height: 320px;
+  animation: rx-skeleton 1.3s ease-in-out infinite alternate;
+}
+.rxl .enter {
+  animation: rx-enter 0.32s ease-out;
+}
+@keyframes rx-pop {
+  50% {
+    transform: scale(1.32);
+  }
+}
+@keyframes rx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes rx-skeleton {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+@keyframes rx-enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+
+.rxl .return {
+  font-size: 14px;
+  color: var(--soft);
+  margin-bottom: 24px;
+}
+.rxl .return:hover,
+.rxl .feature a:hover:not(.btn),
+.rxl .stats a:hover {
+  color: white;
+}
+.rxl .edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  gap: 22px;
+  margin: 32px 0 22px;
+  min-width: 0;
+}
+.rxl .panel {
+  padding: clamp(18px, 2vw, 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.rxl .settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #cad2e5;
+  min-width: 0;
+}
+.rxl textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+.rxl .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.rxl .switcher {
+  background: #05081380;
+  border: var(--edge);
+  border-radius: 14px;
+  padding: 4px;
+  gap: 3px;
+}
+.rxl .switcher button {
+  background: none;
+  border-radius: 10px;
+  flex: 1;
+  border-color: transparent;
+  padding: 8px 10px;
+}
+.rxl .switcher button[aria-pressed='true'] {
+  background: #cfdaff21;
+  border-color: #ffffff0c;
+  color: white;
+  box-shadow: 0 2px 6px #0002;
+}
+.rxl .settings a,
+.rxl .stats a,
+.rxl .tags a {
+  color: var(--ice);
+}
+.rxl .picker {
+  gap: 13px;
+}
+.rxl .picker .return {
+  margin: 0;
+  text-align: left;
+}
+.rxl .searchline {
+  display: flex;
+  gap: 8px;
+}
+.rxl .searchline label {
+  min-width: 0;
+  flex: 1;
+}
+.rxl .searchline .rx-choice {
+  width: auto;
+}
+.rxl .results {
+  flex: 1 0 244px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff24 transparent;
+}
+.rxl .pick,
+.rxl .edit-item {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.rxl .pick:focus-visible {
+  outline-offset: -2px;
+}
+.rxl .pick .art,
+.rxl .edit-item .art {
+  width: 43px;
+  aspect-ratio: 2/3;
+  border-radius: 10px;
+  flex: none;
+}
+.rxl .pick .art > span,
+.rxl .edit-item .art > span {
+  font-size: 0;
+}
+
+.rxl .pick-action,
+.rxl .pick b,
+.rxl .ep-code {
+  color: var(--ice);
+}
+.rxl .rating {
+  gap: 5px;
+  font-size: 13px;
+  color: #e5efff;
+  --rx-dial: #91d6fd;
+  font-weight: 600;
+}
+.rxl .contents {
+  grid-column: 1/-1;
+  gap: 12px;
+  display: flex;
+}
+.rxl .edit-item {
+  border-top: var(--edge);
+  border-radius: 0;
+  padding: 14px 0 0;
+}
+.rxl .edit-item strong {
+  width: 42px;
+  font-size: 19px;
+  letter-spacing: -0.04em;
+}
+.rxl .edit-item .art {
+  width: 52px;
+}
+.rxl .edit-item input {
+  padding: 6px 9px;
+  margin-top: 6px;
+}
+.rxl .edit-item .actions button {
+  padding: 10px;
+  color: var(--soft);
+  border-radius: 10px;
+  background: #ffffff06;
+}
+.rxl .bottom .primary {
+  margin-left: auto;
+}
+.rxl .error {
+  color: #ffafc8;
+  margin: 12px 0;
+}
+.rxl .feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 5%;
+  padding: clamp(24px, 3vw, 46px);
+}
+.rxl .feature .montage {
+  border-radius: 16px;
+  aspect-ratio: 1.7;
+  box-shadow: 0 15px 36px #0006;
+}
+.rxl .feature h1 {
+  font-size: clamp(30px, 3.5vw, 52px);
+  margin: 16px 0;
+}
+.rxl .feature .line {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.rxl .feature .privacy {
+  margin-left: 7px;
+}
+.rxl .feature p,
+.rxl .entry p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #c4cadd;
+}
+.rxl .tags {
+  display: flex;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rxl .feature .actions {
+  margin-top: 22px;
+  gap: 12px;
+}
+.rxl .feature .actions .line {
+  padding: 0 6px;
+}
+.rxl .stats {
+  display: flex;
+  margin: 30px 0 38px;
+  gap: 5%;
+  align-items: center;
+}
+.rxl .stats > div {
+  flex: 1;
+  min-width: 0;
+}
+.rxl .stats strong {
+  font-size: 34px;
+  letter-spacing: -0.05em;
+  margin-right: 10px;
+  line-height: 1.25;
+}
+.rxl .stats strong + small {
+  display: inline-block;
+}
+.rxl .stats .distribution {
+  flex: 1.5;
+}
+.rxl .distribution > div {
+  display: flex;
+  gap: 4px;
+  margin: 9px 0;
+}
+.rxl .distribution > div:last-child {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.rxl .distribution span {
+  height: 6px;
+  border-radius: 8px;
+  background: var(--tone);
+}
+.rxl .distribution div small::before {
+  content: '';
+  background: var(--tone);
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.rxl .distribution div > :nth-child(1) {
+  --tone: #91bfff;
+}
+.rxl .distribution div > :nth-child(2) {
+  --tone: #b497ff;
+}
+.rxl .distribution div > :nth-child(3) {
+  --tone: #eb9abf;
+}
+.rxl .distribution div > :nth-child(4) {
+  --tone: #7ed2d8;
+}
+.rxl .distribution div > :nth-child(5) {
+  --tone: #f4cd94;
+}
+.rxl .entries {
+  margin-top: 22px;
+  display: grid;
+  gap: 32px 20px;
+}
+.rxl .tiles {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
+}
+.rxl .entry {
+  min-width: 0;
+}
+.rxl .entry-image {
+  position: relative;
+}
+.rxl .entry .art {
+  aspect-ratio: 2/3;
+  border-radius: 17px;
+  box-shadow: 0 12px 24px #0003;
+}
+.rxl .entry-image :is(.rank, .rating) {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  border-radius: 9px;
+  background: #070b18b8;
+  backdrop-filter: blur(14px);
+  border: var(--edge);
+  padding: 4px 9px;
+  font-size: 15px;
+}
+.rxl .entry-image .rating {
+  left: auto;
+  right: 10px;
+  font-size: 13px;
+}
+.rxl .entry .line {
+  font-size: 12px;
+}
+.rxl .tiles .entry-image {
+  margin-bottom: 14px;
+}
+.rxl .entry h3 {
+  margin: 4px 0 0;
+  letter-spacing: -0.025em;
+}
+.rxl .entry p {
+  font-size: 14px;
+  margin-top: 8px;
+}
+.rxl .rows {
+  gap: 0;
+}
+.rxl .rows .entry {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 0;
+  border-top: var(--edge);
+}
+.rxl .rows .entry:hover {
+  background: #ffffff04;
+}
+.rxl .rows .art {
+  width: 58px;
+  border-radius: 9px;
+}
+.rxl .rows .rank {
+  top: -4px;
+  left: -3px;
+  font-size: 12px;
+  padding: 2px 5px;
+}
+.rxl .status {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.rxl .status .line {
+  width: 123px;
+}
+.rxl .seen {
+  color: var(--ice);
+}
+.rxl.share {
+  background: #131726f5;
+  width: min(94%, 620px);
+  max-width: none;
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 26px;
+}
+.rxl.share p {
+  color: var(--soft);
+  font-size: 14px;
+}
+.rxl.share .actions {
+  justify-content: center;
+}
+@media (max-width: 900px) {
+  .rxl .edit-grid {
+    grid-template-columns: 100%;
+  }
+  .rxl .results {
+    flex-basis: 320px;
+  }
+  .rxl .feature {
+    grid-template-columns: 100%;
+    gap: 24px;
+  }
+  .rxl .feature .montage {
+    grid-row: 1;
+    aspect-ratio: 2.7;
+  }
+  .rxl .status {
+    flex-direction: column;
+    align-items: end;
+    gap: 5px;
+  }
+  .rxl .status .line {
+    width: auto;
+  }
+}
+@media (max-width: 767px) {
+  .rxl .wrap {
+    padding: 28px 0 55px;
+  }
+  .rxl .headline {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .rxl .toolbar {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    margin: 24px 0 14px;
+    gap: 4px;
+  }
+  .rxl .toolbar .search {
+    width: 100%;
+    margin: 0;
+  }
+  .rxl .tabs {
+    justify-content: space-between;
+    gap: 0;
+  }
+  .rxl .tabs button {
+    font-size: 14px;
+    height: 52px;
+    gap: 6px;
+  }
+  .rxl .filters {
+    flex-wrap: nowrap;
+    overflow: auto;
+    scrollbar-width: none;
+    margin: 0 -5% 18px;
+    padding: 2px 5% 4px;
+  }
+  .rxl .filters button {
+    padding: 8px 12px;
+  }
+  .rxl .message {
+    padding: 34px 16px;
+  }
+  .rxl .message p {
+    font-size: 14px;
+  }
+  .rxl .fan {
+    margin-bottom: 32px;
+  }
+  .rxl .btn {
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .rxl .glass {
+    border-radius: 19px;
+  }
+  .rxl .headline h1:not(.gallery h1) {
+    font-size: 28px;
+  }
+  .rxl .editor .headline h1 {
+    font-size: 25px;
+  }
+  .rxl .edit-grid {
+    margin-top: 20px;
+    gap: 16px;
+  }
+  .rxl .panel {
+    padding: 16px;
+  }
+  .rxl .switcher button {
+    font-size: 12px;
+    padding: 9px 5px;
+  }
+  .rxl .pick,
+  .rxl .edit-item {
+    gap: 9px;
+  }
+  .rxl .pick {
+    padding: 8px 2px;
+  }
+  .rxl .edit-item {
+    flex-wrap: wrap;
+  }
+  .rxl .edit-item strong {
+    width: auto;
+  }
+  .rxl .edit-item .actions {
+    width: 100%;
+    justify-content: end;
+  }
+  .rxl .edit-item button {
+    padding: 10px 16px;
+  }
+  .rxl .bottom {
+    flex-wrap: wrap;
+  }
+  .rxl .feature {
+    padding: 18px;
+  }
+  .rxl .feature .montage {
+    aspect-ratio: 2;
+  }
+  .rxl .feature .actions {
+    gap: 6px;
+  }
+  .rxl .stats {
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 24px 0;
+  }
+  .rxl .stats .distribution {
+    flex-basis: 100%;
+  }
+  .rxl .stats small {
+    font-size: 12px;
+  }
+  .rxl .stats strong {
+    font-size: 28px;
+    display: block;
+  }
+  .rxl .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 14px;
+  }
+  .rxl .entry h3 {
+    font-size: 16px;
+  }
+  .rxl .entry p {
+    font-size: 13px;
+  }
+  .rxl .entry-image :is(.rank, .rating) {
+    font-size: 12px;
+    top: 6px;
+    left: 6px;
+    padding: 4px 7px;
+  }
+  .rxl .entry-image .rating {
+    left: auto;
+    right: 6px;
+  }
+  .rxl .rows .entry {
+    display: grid;
+    grid-template-columns: 54px 1fr;
+    gap: 6px 14px;
+  }
+  .rxl .rows .art {
+    width: 54px;
+  }
+  .rxl .rows .entry-image {
+    grid-row: span 2;
+  }
+  .rxl .rows .status {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+    grid-column: 2;
+  }
+}
+@media (max-width: 410px) {
+  .rxl .tabs svg {
+    display: none;
+  }
+
+  .rxl .pair {
+    grid-template-columns: 1fr;
+  }
+  .rxl .picker .switcher {
+    flex-wrap: wrap;
+  }
+  .rxl .editor .headline {
+    align-items: start;
+    flex-direction: column;
+  }
+  .rxl .listcard footer {
+    gap: 7px;
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rxl * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.rxl .edit-item .rx-choice {
+  margin-top: 6px;
+  padding: 6px 9px;
+  width: min(100%, 230px);
+}
+
+.rxl .picker .searchline {
+  align-items: center;
+  padding: 4px;
+  border: 1px solid #dbe7ff1c;
+  border-radius: 20px;
+  background: #080e1b99;
+  box-shadow:
+    inset 0 3px 7px #0305145c,
+    0 1px #fff1;
+}
+.rxl .searchline:focus-within {
+  border-color: #94bbfb66;
+}
+.rxl .searchline .search input {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.rxl .searchline .rx-choice {
+  min-height: 37px;
+  padding: 8px 13px;
+  font-size: 13px;
+  border-radius: 15px;
+}
+.rxl .searchline .search svg {
+  left: 12px;
+}
+.rxl .pick-caption {
+  margin: 5px 0 -6px 6px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.025em;
+}
+.rxl .results {
+  padding-right: 4px;
+}
+.rxl .pick {
+  position: relative;
+  padding: 10px 10px 10px 6px;
+  gap: 14px;
+  border: 1px solid transparent;
+  border-radius: 17px;
+}
+.rxl .pick:hover:not(:disabled),
+.rxl .pick:focus-visible {
+  background: linear-gradient(120deg, #95bfff16, #aab4ff0c);
+  box-shadow:
+    inset 0 1px #ffffff08,
+    0 3px 10px #02041224;
+  border-color: #bbd4ff16;
+}
+.rxl .pick-name {
+  font-size: 15px;
+  font-weight: 670;
+  letter-spacing: -0.018em;
+  line-height: 1.32;
+  display: block;
+}
+.rxl .pick .art,
+.rxl .edit-item .art {
+  box-shadow:
+    0 4px 8px #0004,
+    0 1px 2px #0007;
+  outline: 1px solid #ffffff20;
+  outline-offset: -1px;
+}
+.rxl .pick small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a6b1ca;
+  font-size: 12px;
+  margin-top: 6px;
+  line-height: 1.3;
+}
+.rxl .pick small svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.65;
+}
+.rxl .pick small i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #8290a9;
+  margin-inline: 1px;
+}
+.rxl .pick-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #d4eaff19, #a5b5ff0b);
+  box-shadow:
+    inset 0 1px #ffffff13,
+    0 2px 5px #0003;
+  border: 1px solid #bdccff24;
+  transition:
+    transform 0.22s,
+    color 0.18s,
+    background-color 0.18s;
+}
+.rxl .pick-action svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
+}
+.rxl .pick:hover:not(:disabled) .pick-action {
+  transform: scale(1.06);
+  background-color: #cbe2ff;
+  color: #0c1634;
+}
+.rxl .pick:active .pick-action {
+  transform: scale(0.95);
+}
+.rxl .pick:disabled {
+  opacity: 0.68;
+}
+.rxl .pick:disabled .pick-action {
+  color: #abf2d8;
+  background-color: #2d655257;
+}
+.rxl .position-count {
+  display: inline-flex;
+  min-width: 29px;
+  height: 28px;
+  justify-content: center;
+  align-items: center;
+  vertical-align: middle;
+  font-size: 14px;
+  border-radius: 10px;
+  background: #c6ddff10;
+  color: #bdd4ff;
+  box-shadow: inset 0 1px #fff1;
+  letter-spacing: 0;
+}
+.rxl .settings .rx-choice {
+  font-size: 14px;
+  min-height: 44px;
+}
+.rxl .panel.settings label {
+  letter-spacing: 0.005em;
+  font-weight: 600;
+}
+.rxl .edit-grid .panel {
+  border-radius: 26px;
+}
+.rxl .edit-grid .panel h2 {
+  font-size: 22px;
+}
+.rxl .settings .pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rxl .contents > p {
+  font-size: 14px;
+  font-weight: 500;
+}
+.rxl .editor .headline h1 {
+  letter-spacing: -0.05em;
+}
+.rxl .editor .btn.primary:disabled {
+  opacity: 0.62;
+}
+.rxl .editor .btn.primary {
+  border-radius: 50px;
+}
+@media (max-width: 1050px) and (min-width: 901px), (max-width: 520px) {
+  .rxl .settings .pair {
+    grid-template-columns: 1fr;
+  }
+  .rxl .pick {
+    gap: 9px;
+    padding: 8px 3px;
+  }
+  .rxl .pick-name {
+    font-size: 14px;
+  }
+  .rxl .pick .art {
+    width: 36px;
+  }
+  .rxl .searchline .rx-choice {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+  .rxl .searchline .rx-choice .rx-option {
+    gap: 6px;
+  }
+  .rxl .searchline .search input {
+    padding-left: 32px;
+    padding-right: 2px;
+    font-size: 13px;
+  }
+  .rxl .searchline .search svg {
+    left: 7px;
+  }
+}
+@media (max-width: 520px) {
+  .rxl .searchline .rx-choice .rx-option span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .rxl .searchline .rx-choice .rx-option svg {
+    height: 20px;
+    width: 20px;
+  }
+  .rxl .searchline .rx-choice {
+    min-width: 64px;
+  }
+  .rxl .searchline .rx-choice > span:first-child {
+    flex: 0 0 auto;
+  }
+  .rxl .panel.picker {
+    gap: 12px;
+  }
+}
+
+.rxl .pick .rx-score {
+  width: 36px;
+  height: 36px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  font-weight: 690;
+  background: linear-gradient(140deg, #9cbfff12, #9cbfff03);
+  border-radius: 50%;
+  font-size: 12px;
+  letter-spacing: -0.035em;
+  box-shadow:
+    inset 0 2px 5px #03061344,
+    0 1px #ffffff0a;
+}
+.rxl .pick .rx-score > svg {
+  position: absolute;
+  inset: -4px;
+  width: 44px;
+  height: 44px;
+  stroke-width: 1.2;
+}
+.rxl .pick .rx-score span {
+  position: relative;
+}
+.rxl .picker .pick-name {
+  text-wrap: pretty;
+}
+@media (max-width: 520px) {
+  .rxl .pick .rx-score {
+    height: 34px;
+    width: 34px;
+    font-size: 11.5px;
+  }
+  .rxl .pick .rx-score > svg {
+    height: 42px;
+    width: 42px;
+  }
+}

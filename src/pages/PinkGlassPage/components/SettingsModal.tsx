@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Globe2 as EngineIcon } from "lucide-react";
 import React, { useRef, useState } from 'react';
 import { X, Upload, Zap, Eye, Clock, Monitor, Image, Globe, Palette, Film, Download, Database, User, LogOut, Sliders } from 'lucide-react';
 import { useGlobal } from '../context/GlobalContext';
@@ -263,16 +265,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
 
                     <div className="p-3 rounded-xl bg-black/20">
                         <span className="text-white text-sm block mb-2">{t.searchEngine}</span>
-                        <select 
-                            value={settings.searchEngine}
-                            onChange={(e) => updateSettings({ searchEngine: e.target.value as any })}
-                            className="w-full bg-black/30 text-white text-sm border border-white/10 rounded-lg p-2 focus:outline-none focus:border-[var(--theme-color)] transition-colors"
-                        >
-                            <option value="google">Google</option>
-                            <option value="bing">Bing</option>
-                            <option value="duckduckgo">DuckDuckGo</option>
-                            <option value="yahoo">Yahoo</option>
-                        </select>
+                        <ChoiceMenu label="Поисковая система" value={settings.searchEngine} onChange={v=>updateSettings({searchEngine:v as typeof settings.searchEngine})} icon={EngineIcon} choices={[[ "google","Google"],["bing","Bing"],["duckduckgo","DuckDuckGo"],["yahoo","Yahoo"]]}/>
                     </div>
                 </section>
                 </>

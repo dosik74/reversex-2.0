@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { Score } from "@/components/ui/Score";
 import { OMDbRating } from '@/utils/omdbApi';
 
 interface IMDbRatingDisplayProps {
@@ -28,14 +28,6 @@ export const IMDbRatingDisplay = ({
     return null;
   }
 
-  const getRatingColor = (rating: number) => {
-    if (rating >= 8) return 'text-green-500';
-    if (rating >= 7) return 'text-blue-500';
-    if (rating >= 6) return 'text-yellow-500';
-    if (rating >= 5) return 'text-orange-500';
-    return 'text-red-500';
-  };
-
   const sizeClasses = {
     sm: 'text-xs font-bold',
     md: 'text-sm font-bold',
@@ -49,9 +41,9 @@ export const IMDbRatingDisplay = ({
   };
 
   return (
-    <div className={`flex items-center gap-1 bg-black/40 backdrop-blur-sm rounded ${containerClasses[size]}`}>
-      <span className={`${getRatingColor(rating.imdbRating)} ${sizeClasses[size]}`}>
-        ★ {rating.imdbRating.toFixed(1)}
+    <div className={`flex items-center gap-1 bg-black/65 text-white backdrop-blur-md rounded-full ${containerClasses[size]}`}>
+      <span className={`${sizeClasses[size]}`}>
+        <Score value={rating.imdbRating} source="IMDb"/>
       </span>
       {showVotes && rating.imdbVotes && (
         <span className={`text-muted-foreground ${size === 'sm' ? 'text-xs' : size === 'md' ? 'text-xs' : 'text-sm'}`}>

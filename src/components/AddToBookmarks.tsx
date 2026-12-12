@@ -106,7 +106,7 @@ const AddToBookmarks = ({
               disabled={isLoading}
               className="gap-2 cursor-pointer"
             >
-              <span className="text-lg">{config.icon}</span>
+              <span className="text-lg"><config.icon size="1em"/></span>
               <div className="flex-1">
                 <div className={`font-medium text-sm ${config.color}`}>
                   {config.label}

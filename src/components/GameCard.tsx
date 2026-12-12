@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Card } from "@/components/ui/card";
@@ -15,9 +16,6 @@ interface Game {
   description: string;
 }
 
-/** RAWG-шкала 0–5 (не 0–10 как у TMDB) */
-const ratingColor = (r: number) =>
-  r >= 4.3 ? 'bg-green-500' : r >= 3.4 ? 'bg-yellow-500' : 'bg-red-500';
 
 const GameCard = ({ game }: { game: Game }) => {
 
@@ -28,7 +26,7 @@ const GameCard = ({ game }: { game: Game }) => {
 
   return (
     <Link to={`/game/${game.id}`}>
-      <Card className="overflow-hidden hover-lift cursor-pointer group relative">
+      <Card className="rx-poster overflow-hidden hover-lift cursor-pointer group relative">
         <div className="aspect-[2/3] relative overflow-hidden bg-zinc-950">
           <PosterImage
             src={posterUrl}
@@ -36,16 +34,7 @@ const GameCard = ({ game }: { game: Game }) => {
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
           {/* Бейдж — только если оценок достаточно, иначе это шум */}
-          {(() => {
-            const votes = game.ratingsCount || 0;
-            if (votes < 10) return null;
-            const r = Number(game.rating);
-            return (
-              <span className={`absolute bottom-2 right-2 z-10 ${ratingColor(r)} text-black text-sm font-bold px-2 py-0.5 rounded-md shadow-lg group-hover:opacity-0 transition-opacity`}>
-                {r.toFixed(1)}
-              </span>
-            );
-          })()}
+          {(game.ratingsCount || 0) >= 10 && <Score value={game.rating} source="RAWG" max={5} className="rx-poster-score absolute bottom-2 right-2 z-10 group-hover:opacity-0 transition-opacity"/>}
           <div className="absolute top-2 right-2 z-10 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200">
             <ContentActionsButton
               contentId={game.id.toString()}
@@ -60,8 +49,8 @@ const GameCard = ({ game }: { game: Game }) => {
           </div>
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/0 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
           <div className="absolute bottom-0 left-0 right-0 p-3 transform translate-y-full group-hover:translate-y-0 transition-transform duration-300">
-            <div className="flex items-center gap-1 text-yellow-400 mb-1">
-              <span className="text-sm font-semibold">{Number(game.rating).toFixed(1)}</span>
+            <div className="flex items-center gap-1 text-white mb-1">
+              <Score value={game.rating} source="RAWG" max={5} className="text-sm"/>
               {(game.ratingsCount || 0) > 0 && (
                 <span className="text-xs text-white/60">· {formatVotes(game.ratingsCount)} оценок</span>
               )}

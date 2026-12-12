@@ -1,10 +1,11 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import supabase from "@/utils/supabase";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Star, Calendar, Clock, Film, Tv, Trash2, Edit, X } from "lucide-react";
+import { Gauge, Calendar, Clock, Film, Tv, Trash2, Edit, X } from "lucide-react";
 import { toast } from "sonner";
 
 interface WatchedItem {
@@ -216,8 +217,7 @@ const WatchedInteractive = ({ userId }: WatchedInteractiveProps) => {
             )}
             {item.rating > 0 && (
               <div className="absolute top-2 right-2 bg-black/80 rounded-full p-2 flex items-center gap-1">
-                <Star className="w-4 h-4 text-yellow-500 fill-yellow-500" />
-                <span className="text-sm font-bold">{item.rating}</span>
+                <Score value={item.rating} className="text-sm text-white"/>
               </div>
             )}
           </div>
@@ -309,7 +309,7 @@ const WatchedInteractive = ({ userId }: WatchedInteractiveProps) => {
 
                     {selectedItem.rating > 0 && (
                       <div className="flex items-center gap-2">
-                        <Star className="w-4 h-4 text-yellow-500 fill-yellow-500" />
+                        <Gauge className="w-4 h-4 text-sky-300" />
                         {editingRating === selectedItem.rating ? (
                           <div className="flex items-center gap-2">
                             <input

@@ -1,7 +1,8 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import supabase from "@/utils/supabase";
 import { Card, CardContent } from "@/components/ui/card";
-import { Star, MessageSquare, Heart } from "lucide-react";
+import { Gauge, MessageSquare, Heart } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
 
@@ -152,9 +153,8 @@ const UserActivity = ({ userId, showOnlyWatched = false }: UserActivityProps) =>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/0 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                 <div className="absolute bottom-0 left-0 right-0 p-3 transform translate-y-full group-hover:translate-y-0 transition-transform duration-300">
                   {activity.rating && (
-                    <div className="flex items-center gap-1 text-yellow-400 mb-1">
-                      <Star className="w-4 h-4 fill-current" />
-                      <span className="text-sm font-semibold">{activity.rating}/10</span>
+                    <div className="flex items-center gap-1 text-sky-400 mb-1">
+                      <Score value={activity.rating} className="text-sm"/>
                     </div>
                   )}
                   <h3 className="text-sm font-semibold text-white line-clamp-2">{activity.title}</h3>
@@ -168,7 +168,7 @@ const UserActivity = ({ userId, showOnlyWatched = false }: UserActivityProps) =>
           <Card key={activity.id} className="hover-lift animate-scale-in">
             <CardContent className="pt-6">
               <div className="flex items-start gap-4">
-                {activity.type === 'rating' && <Star className="w-5 h-5 text-yellow-400 mt-1" />}
+                {activity.type === 'rating' && <Gauge className="w-5 h-5 text-sky-400 mt-1" />}
                 {activity.type === 'comment' && <MessageSquare className="w-5 h-5 text-blue-400 mt-1" />}
                 {activity.type === 'favorite' && <Heart className="w-5 h-5 text-red-400 mt-1" />}
                 

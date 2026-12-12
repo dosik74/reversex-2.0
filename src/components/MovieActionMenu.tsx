@@ -1,6 +1,7 @@
+import { Score } from "@/components/ui/Score";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Star, Check, Clock, BookmarkPlus, Trash2 } from "lucide-react";
+import { Check, Clock, BookmarkPlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 interface MovieActionMenuProps {
@@ -72,8 +73,8 @@ const MovieActionMenu = ({
               ))}
             </div>
             {currentRating > 0 && (
-              <p className="text-xs text-yellow-400 mt-2">
-                ⭐ Ваша оценка: {currentRating}/10
+              <p className="text-xs text-foreground mt-2">
+                Ваша оценка · <Score value={currentRating}/>
               </p>
             )}
           </div>

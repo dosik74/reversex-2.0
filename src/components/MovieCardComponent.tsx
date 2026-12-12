@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { Heart, Share2, BookmarkPlus, BookmarkCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -132,7 +133,7 @@ const MovieCardComponent = ({ movie, onAction }: MovieCardComponentProps) => {
               variant={movie.rating >= 7 ? "default" : "secondary"}
               className="gap-1"
             >
-              ★ {movie.rating}
+              <Score value={movie.rating}/>
             </Badge>
             {imdbRating && imdbRating.imdbRating !== null && !imdbLoading && (
               <Badge className="gap-1 bg-yellow-600 text-black hover:bg-yellow-700">

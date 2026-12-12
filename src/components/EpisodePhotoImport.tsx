@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Layers3, ListOrdered } from "lucide-react";
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -106,10 +108,8 @@ export default function EpisodePhotoImport({seriesId,title,seasons,userId,loadSe
         {busy && <p role="status">{busy}</p>}
         {other && <p>На скриншоте другой сериал. <Link className="underline" to={'/series/'+other}>Открыть его страницу</Link></p>}
         {!!rows.length && <>
-          <label>Нумерация <select value={absolute?'absolute':'season'} disabled={!!busy} onChange={e=>setAbsolute(e.target.value==='absolute')}>
-            <option value="season">По сезонам на фото</option><option value="absolute">Сквозная, без спецвыпусков</option></select></label>
-          {!absolute && rows.some(r=>r.season===null) && <label>Сезон для серий без заголовка <select value={fallback} onChange={e=>setFallback(e.target.value)}>
-            <option value="">Выберите сезон</option>{seasons.map(s=><option key={s.season_number} value={s.season_number}>{s.season_number || 'Спецвыпуски'}</option>)}</select></label>}
+          <label>Нумерация <ChoiceMenu label="Нумерация" value={absolute?"absolute":"season"} disabled={!!busy} onChange={v=>setAbsolute(v==="absolute")} choices={[["season","По сезонам на фото",Layers3],["absolute","Сквозная, без спецвыпусков",ListOrdered]]}/></label>
+          {!absolute && rows.some(r=>r.season===null) && <label>Сезон для серий без заголовка <ChoiceMenu label="Сезон для серий без заголовка" value={fallback} onChange={setFallback} icon={Layers3} choices={[["","Выберите сезон"],...seasons.map(s=>[s.season_number,String(s.season_number||"Спецвыпуски")] as const)]}/></label>}
           <p className="text-sm text-neutral-300">Проверьте соответствие серий. Выбранные баллы заменят ваши оценки этих эпизодов.</p>
           <div className="max-h-64 overflow-auto"><table className="w-full text-sm"><thead><tr><th>Вкл.</th><th>Серия на фото</th><th>На сайте</th><th>Балл</th></tr></thead>
           <tbody>{rows.map((r,i)=><tr key={i}><td><input aria-label={'Включить строку '+(i+1)} type="checkbox" checked={r.include} disabled={!!busy} onChange={e=>edit(i,{include:e.target.checked})}/></td>

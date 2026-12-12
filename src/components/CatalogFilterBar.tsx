@@ -1,3 +1,4 @@
+import { Bookmark, SlidersHorizontal, Layers, Check } from "lucide-react";
 import { useEffect, useState } from 'react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { GENRES, SORTS, type GenreFilter, type SortOption } from '@/components/MovieSortFilter';
@@ -96,20 +97,20 @@ export default function CatalogFilterBar({
           <PopoverTrigger asChild>
             <button
               className={cn(
-                'inline-flex items-center gap-2 h-10 px-4 rounded-full border text-sm font-semibold transition-all',
+                'rx-button rx-raised inline-flex items-center gap-2 h-10 px-4 rounded-full border text-sm font-semibold transition-all',
                 statusActive
                   ? 'bg-foreground text-background border-transparent dark:bg-white dark:text-black'
                   : 'bg-muted/60 text-muted-foreground border-border hover:bg-muted hover:text-foreground dark:bg-white/[0.05] dark:border-white/[0.08] dark:hover:bg-white/[0.1] dark:hover:text-white',
               )}
             >
-              {statusLabel}
+              <Bookmark size={16}/>{statusLabel}
               {statusActive && counts[statusValue] > 0 && (
                 <span className="text-[11px] font-bold opacity-70">({counts[statusValue]})</span>
               )}
               {statusActive && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
             </button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-64 p-2">
+          <PopoverContent align="start" className="rx-popover w-64 p-2">
             <p className="px-2.5 pt-1.5 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
               Мои списки
             </p>
@@ -117,6 +118,7 @@ export default function CatalogFilterBar({
               {STATUS_ORDER.map((s) => {
                 const active = statusValue === s;
                 const label = s === 'all' ? 'Все' : CONTENT_STATUS_CONFIG[s as ContentStatus]?.label;
+                const Icon = s === "all" ? Layers : CONTENT_STATUS_CONFIG[s].icon;
                 const count = s === 'all' ? 0 : counts[s] || 0;
                 return (
                   <button
@@ -131,10 +133,11 @@ export default function CatalogFilterBar({
                     )}
                   >
                     <span className="inline-flex items-center gap-2">
-                      {active ? <span className="w-2 h-2 rounded-full bg-amber-500" /> : <span className="w-2" />}
+                      <Icon size={16}/>
                       {label}
                       {count > 0 && <span className="text-xs opacity-60">({count})</span>}
                     </span>
+                    {active && <Check size={15}/>}
                   </button>
                 );
               })}
@@ -148,13 +151,13 @@ export default function CatalogFilterBar({
         <PopoverTrigger asChild>
           <button
             className={cn(
-              'inline-flex items-center gap-2 h-10 px-4 rounded-full border text-sm font-semibold transition-all',
+              'rx-button rx-raised inline-flex items-center gap-2 h-10 px-4 rounded-full border text-sm font-semibold transition-all',
               activeFilterCount > 0
                 ? 'bg-foreground text-background border-transparent dark:bg-white dark:text-black'
                 : 'bg-muted/60 text-muted-foreground border-border hover:bg-muted hover:text-foreground dark:bg-white/[0.05] dark:border-white/[0.08] dark:hover:bg-white/[0.1] dark:hover:text-white',
             )}
           >
-            Фильтры
+            <SlidersHorizontal size={16}/> Фильтры
             {activeFilterCount > 0 && (
               <span className="min-w-5 h-5 px-1 rounded-full bg-amber-500 text-black text-[11px] font-bold inline-flex items-center justify-center">
                 {activeFilterCount}
@@ -162,7 +165,7 @@ export default function CatalogFilterBar({
             )}
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0 overflow-hidden">
+        <PopoverContent align="start" className="rx-popover w-80 max-w-[calc(100vw-2rem)] p-0 overflow-hidden">
           <div className="p-3 space-y-4 max-h-[70vh] overflow-y-auto">
             {/* Сортировка */}
             <div>
@@ -181,7 +184,7 @@ export default function CatalogFilterBar({
                         active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
                       )}
                     >
-                      {active ? <span className="w-2 h-2 rounded-full bg-amber-500" /> : <span className="w-2" />}
+                      <Check size={15} className={active?"":"invisible"}/>
                       {s.label}
                     </button>
                   );

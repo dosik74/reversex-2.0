@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import SeriesCard from "@/components/SeriesCard";
@@ -468,9 +469,7 @@ const SeriesPage = () => {
                         {s.title}
                       </span>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="text-xs font-bold text-amber-500 dark:text-amber-400">
-                          ★ {Number(s.rating).toFixed(1)}
-                        </span>
+                        <Score value={Number(s.rating)} className="text-xs" source="TMDB"/>
                         {s.year && (
                           <span className="text-[11px] font-medium text-muted-foreground">
                             · {s.year}

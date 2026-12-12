@@ -18,7 +18,6 @@ import {
   UserPlus,
   UserCheck,
   Users,
-  Star,
   Film,
   MessageSquare,
   MapPin,
@@ -1102,7 +1101,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
               <div className="rxp-tabs-shell">
                 <TabsList className={`grid w-full ${isOwnProfile ? 'grid-cols-4' : 'grid-cols-3'} bg-transparent p-0 h-auto`}>
                   <TabsTrigger value="favorites" className="rxp-tab-trigger">
-                    <Star className="w-4 h-4" />
+                    <Trophy className="w-4 h-4" />
                     <span className="rxp-tab-label">Top50</span>
                   </TabsTrigger>
 

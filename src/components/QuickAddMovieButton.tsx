@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useRef } from 'react';
-import { ChevronDown, Star, Check } from 'lucide-react';
+import { ChevronDown, Gauge, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ContentStatus, ContentType, CONTENT_STATUS_CONFIG } from '@/types/anime';
@@ -161,7 +161,7 @@ export default function QuickAddContentButton({
               }}
               className="w-full text-left px-4 py-2 text-sm text-white hover:bg-zinc-700 transition-colors flex items-center gap-2"
             >
-              <Star className="w-4 h-4" />
+              <Gauge className="w-4 h-4" />
               Оценить
             </button>
 

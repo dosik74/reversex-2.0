@@ -28,6 +28,7 @@ import {
   getInboxChannelName,
   messagePreview,
 } from "@/lib/messagesRealtime";
+import { Layers } from "lucide-react";
 
 const Layout = () => {
   const { isDark, toggleTheme } = useTheme();
@@ -41,6 +42,17 @@ const Layout = () => {
   const [scrollPosition, setScrollPosition] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
+  useEffect(() => {
+    if (!location.pathname.startsWith('/lists')) return;
+    const nav = document.getElementById('mobile-nav-scroll');
+    const active = nav?.querySelector<HTMLAnchorElement>('a[href="/lists"]');
+    if (nav && active && nav.clientWidth) {
+      const left = nav.scrollLeft + active.getBoundingClientRect().left - nav.getBoundingClientRect().left
+        - (nav.clientWidth - active.clientWidth) / 2;
+      nav.scrollLeft = left;
+      setScrollPosition(left);
+    }
+  }, [location.pathname]);
 
   // Вернулись из OAuth или по magic-ссылке из письма с незавершённым
   // QR-подтверждением — везём обратно на экран approve, раз сессия уже есть.
@@ -78,6 +90,7 @@ const Layout = () => {
     { icon: Film, label: 'Explore', path: '/explore-movies' },
     { icon: Tv, label: 'Series', path: '/series' },
     { icon: Gamepad, label: 'Games', path: '/games' },
+    { icon: Layers, label: 'Lists', path: '/lists' },
     { icon: Bookmark, label: 'Bookmarks', path: '/bookmarks' },
     { icon: History, label: 'История', path: historyPath },
     { icon: Users, label: 'Друзья', path: '/friends' },
@@ -407,7 +420,8 @@ const Layout = () => {
               />
             </Link>
 
-            <div className="hidden lg:flex items-center gap-0.5">
+            <NavLink to="/lists" className="lg:hidden flex items-center gap-2 text-white"><Layers size={16} /> Lists</NavLink>
+            <div className="hidden lg:flex items-center gap-0.5 min-w-0 overflow-x-auto scrollbar-hide">
               {[
                 { to: '/', icon: Home, label: 'Home' },
                 { to: '/movies', icon: Film, label: 'Movies' },
@@ -418,6 +432,7 @@ const Layout = () => {
                   { to: '/tier-lists', icon: Crown, label: 'Tier Lists', isBeta: true },
                 ] : []),
                 { to: '/games', icon: Gamepad, label: 'Games' },
+                { to: '/lists', icon: Layers, label: 'Lists' },
                 { to: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
                 { to: '/music', icon: Music, label: 'Music' },
                 { to: '/books', icon: Book, label: 'Books' },
@@ -427,7 +442,7 @@ const Layout = () => {
                   to={to}
                   end={to === '/'}
                   className={({ isActive }) =>
-                    `flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
+                    `flex shrink-0 items-center gap-1.5 px-2 xl:px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
                       isActive
                         ? 'bg-white text-black shadow-[0_0_16px_rgba(255,255,255,0.25)]'
                         : isBeta

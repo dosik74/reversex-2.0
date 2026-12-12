@@ -3,7 +3,7 @@ import {
   CheckCheck,
   Pause,
   Play,
-  Star,
+  Heart,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -70,7 +70,7 @@ export const POSTER_STATUS_THEME: Record<ContentStatus, PosterStatusTheme> = {
   },
   favorite: {
     label: "Избранное",
-    Icon: Star,
+    Icon: Heart,
     badge: "bg-amber-400/95 text-black border-amber-100/70",
     ring: "ring-amber-300/80",
     bar: "bg-amber-300",

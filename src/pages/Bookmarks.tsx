@@ -261,7 +261,7 @@ const Bookmarks = () => {
                       activeTab === status ? config.bgColor : "border-transparent"
                     }`}
                   >
-                    <span className="text-xl">{config.icon}</span>
+                    <span className="text-xl"><config.icon size="1em"/></span>
                     <span className="text-xs sm:text-sm font-medium">
                       {config.label}
                     </span>
@@ -282,7 +282,7 @@ const Bookmarks = () => {
           </div>
         ) : filteredBookmarks.length === 0 ? (
           <Card className={`p-12 text-center ${statusConfig.bgColor}`}>
-            <div className="text-4xl mb-4">{statusConfig.icon}</div>
+            <div className="text-4xl mb-4"><statusConfig.icon size="1em"/></div>
             <h3 className="text-xl font-semibold mb-2">{emptyStateMessages[activeTab]}</h3>
             <p className="text-muted-foreground">
               Add new {activeTab} items to see them here

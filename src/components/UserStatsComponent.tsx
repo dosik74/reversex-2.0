@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -176,7 +177,7 @@ const UserStatsComponent = ({ userId }: UserStatsComponentProps) => {
           <div>
             <p className="text-xs text-muted-foreground mb-1">Average Rating</p>
             <Badge variant="outline">
-              ★ {stats.averageRating.toFixed(1)}/10
+              <Score value={stats.averageRating}/>
             </Badge>
           </div>
         </CardContent>

@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState } from "react";
 import supabase from "@/utils/supabase";
 import {
@@ -9,7 +10,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { Star } from "lucide-react";
 import { toast } from "sonner";
 
 const RatingDialog = ({
@@ -63,8 +63,7 @@ const RatingDialog = ({
         <div className="space-y-6 py-4">
           <div className="text-center">
             <div className="flex items-center justify-center gap-2 mb-4">
-              <Star className="w-8 h-8 fill-yellow-400 text-yellow-400" />
-              <span className="text-4xl font-bold">{rating.toFixed(1)}</span>
+              <Score value={rating} className="text-4xl"/>
             </div>
             <Slider
               value={[rating]}

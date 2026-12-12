@@ -3,7 +3,7 @@ import supabase from "@/utils/supabase";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { Star, Trash2, GripVertical } from "lucide-react";
+import { Heart, Trash2, GripVertical } from "lucide-react";
 import {
   DndContext,
   closestCenter,
@@ -200,7 +200,7 @@ const FavoriteMovies = ({ userId, isOwnProfile }: FavoriteMoviesProps) => {
     return (
       <Card>
         <CardContent className="pt-6 text-center">
-          <Star className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+          <Heart className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
           <p className="text-muted-foreground">
             {isOwnProfile ? 'No favorite movies yet. Add some from movie pages!' : 'No favorites to display'}
           </p>
@@ -213,7 +213,7 @@ const FavoriteMovies = ({ userId, isOwnProfile }: FavoriteMoviesProps) => {
     <div className="space-y-4">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-2xl font-bold flex items-center gap-2">
-          <Star className="w-6 h-6 text-primary" />
+          <Heart className="w-6 h-6 text-primary" />
           Top {enrichedFavorites.length} Movies
         </h2>
         {isOwnProfile && enrichedFavorites.length < 50 && (

@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useMemo, useRef, useState } from 'react';
 import { Upload, X, FileText, Check, Loader2, Download } from 'lucide-react';
 import { useBookmarks } from '@/context/BookmarkContext';
@@ -23,7 +24,6 @@ const TYPE_LABEL: Record<string, string> = {
   game: 'Игры',
 };
 
-const formatScore = (score: number) => Number(score).toFixed(1).replace(/\.0$/, '');
 
 interface ImportBookmarksDialogProps {
   defaultSource?: ImportSource;
@@ -362,7 +362,7 @@ export default function ImportBookmarksDialog({
                       <span className="text-white truncate flex-1">{it.enriched?.title || it.title}{it.year ? ` (${it.year})` : ''}</span>
                       <span className="text-zinc-500 shrink-0">{TYPE_LABEL[it.contentType]}</span>
                       <span className="text-zinc-500 shrink-0">→ {CONTENT_STATUS_CONFIG[statusOverride || it.status].label}</span>
-                      {it.userRating ? <span className="text-amber-300 shrink-0 tabular-nums font-bold">★{formatScore(it.userRating)}/10</span> : null}
+                      {it.userRating ? <span className="text-slate-100 shrink-0 tabular-nums"><Score value={it.userRating}/>/10</span> : null}
                     </div>
                   ))}
                 </div>

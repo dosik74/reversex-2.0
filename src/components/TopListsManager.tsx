@@ -3,7 +3,7 @@ import supabase from "@/utils/supabase";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Plus, Trash2, GripVertical, Film, Tv, Gamepad, Book, Music } from "lucide-react";
 import { toast } from "sonner";
@@ -281,18 +281,8 @@ const TopListsManager = ({ userId, isOwnProfile }: { userId: string; isOwnProfil
             </div>
             <div>
               <label className="text-sm font-medium">Media Type</label>
-              <Select value={newListType} onValueChange={(v: any) => setNewListType(v)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="movie">Movies</SelectItem>
-                  <SelectItem value="anime">Anime</SelectItem>
-                  <SelectItem value="game">Games</SelectItem>
-                  <SelectItem value="book">Books</SelectItem>
-                  <SelectItem value="music">Music</SelectItem>
-                </SelectContent>
-              </Select>
+              <ChoiceMenu label="Media Type" value={newListType} onChange={v=>setNewListType(v as typeof newListType)}
+                choices={[["movie","Movies",Film],["anime","Anime",Tv],["game","Games",Gamepad],["book","Books",Book],["music","Music",Music]]}/>
             </div>
             <Button onClick={createList} className="w-full">
               Create List

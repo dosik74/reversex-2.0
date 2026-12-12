@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Clock3 as DurationIcon } from "lucide-react";
 import { useState } from 'react';
 import supabase from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
@@ -368,14 +370,7 @@ export default function AccountModeration() {
                           onChange={(e) => setCustomAmount(e.target.value)}
                           className="w-28"
                         />
-                        <select
-                          value={customUnit}
-                          onChange={(e) => setCustomUnit(e.target.value as 'h' | 'd')}
-                          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                        >
-                          <option value="h">часов</option>
-                          <option value="d">дней</option>
-                        </select>
+                        <ChoiceMenu label="Единица времени" icon={DurationIcon} value={customUnit} onChange={v=>setCustomUnit(v as "h"|"d")} choices={[["h","часов"],["d","дней"]]} className="rx-compact"/>
                       </div>
                     )}
                   </div>

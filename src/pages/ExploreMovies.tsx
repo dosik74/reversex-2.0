@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Search, ChevronDown } from "lucide-react";
@@ -251,8 +252,8 @@ const ExploreMovies = () => {
                         loading="lazy"
                       />
                       {status?.rating ? (
-                        <div className="absolute top-1 right-1 bg-yellow-500 text-black px-1.5 py-0.5 rounded text-xs font-bold">
-                          ⭐ {status.rating}
+                        <div className="absolute top-1 right-1 bg-black/70 backdrop-blur-md text-white px-2 py-1 rounded-full text-xs">
+                          <Score value={status.rating}/>
                         </div>
                       ) : null}
                       {status?.status ? (

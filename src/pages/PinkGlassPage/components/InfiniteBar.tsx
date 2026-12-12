@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Plus, Star, X } from 'lucide-react';
+import { Plus, Bookmark as BookmarkIcon, X } from 'lucide-react';
 import { Bookmark } from '../types';
 import { TRANSLATIONS } from '../constants';
 import { useGlobal } from '../context/GlobalContext';
@@ -99,7 +99,7 @@ const InfiniteBar: React.FC<InfiniteBarProps> = ({ language }) => {
           <div className="w-full max-w-sm glass-panel p-5 rounded-3xl shadow-2xl transform transition-all scale-100">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-                  <Star size={16} className="theme-text-accent" />
+                  <BookmarkIcon size={16} className="theme-text-accent" />
                   {t.addShortcut}
               </h2>
               <button onClick={() => setIsModalOpen(false)} className="p-1 rounded-full hover:bg-white/10 text-white/70 hover:text-white"><X size={18} /></button>

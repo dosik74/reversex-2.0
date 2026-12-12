@@ -1,8 +1,9 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { getSeriesDetails, getSeriesVideos, getSeriesCredits, getSimilarSeries, getSeriesRecommendations, discoverSeriesByGenres, rankBySimilarity, orderCrew, getMoviePosterUrl, formatGenreName, statusRu, formatRuntime } from "@/utils/tmdbApi";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Star, Play, ChevronRight } from "lucide-react";
+import { ArrowUpRight, Play, ChevronRight } from "lucide-react";
 import ContentActionsButton from "@/components/ContentActionsButton";
 import PremiumWatch from "@/components/PremiumWatch";
 import EpisodeRatings from "@/components/EpisodeRatings";
@@ -357,15 +358,14 @@ const SeriesDetail = () => {
                             className="w-full aspect-[2/3] object-cover group-hover:scale-110 transition-transform duration-300"
                           />
                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
-                            <Star className="w-6 h-6 fill-yellow-400 text-yellow-400" />
+                            <ArrowUpRight className="w-6 h-6 text-white" />
                           </div>
                         </div>
                         <p className="font-semibold text-sm truncate group-hover:text-primary transition-colors">
                           {similar.title}
                         </p>
                         <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />
-                          {similar.vote_average.toFixed(1)}
+                          <Score value={similar.vote_average} source="TMDB"/>
                         </div>
                       </Link>
                     ))}

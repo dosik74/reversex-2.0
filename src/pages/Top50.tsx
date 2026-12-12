@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { ArrowDownAZ as SortName, Clock3 as SortDate, ListOrdered as SortRank, Gauge as SortRating } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -780,7 +782,7 @@ export default function Top50() {
         title: b.title,
         posterUrl: b.posterUrl || null,
         year: b.releaseYear,
-        subtitle: b.userRating ? `Моя оценка: ★ ${b.userRating}` : b.genre,
+        subtitle: b.userRating ? `Моя оценка · ${b.userRating}` : b.genre,
       }));
   }, [bookmarks, byCategory, activeCategory]);
 
@@ -896,27 +898,11 @@ export default function Top50() {
 
             {/* Контрол сортировки + действия (без лишних значков) */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <div className="inline-flex items-center rounded-xl border border-white/15 bg-black/40 px-3 h-10 text-sm">
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortMode)}
-                  aria-label="Сортировка"
-                  className="bg-transparent text-xs sm:text-sm font-medium focus:outline-none cursor-pointer"
-                >
-                  <option value="rank_asc" className="bg-zinc-950 text-white">
-                    Позиция (1–50)
-                  </option>
-                  <option value="rating_desc" className="bg-zinc-950 text-white">
-                    Оценка пользователя
-                  </option>
-                  <option value="date_desc" className="bg-zinc-950 text-white">
-                    Дата добавления
-                  </option>
-                  <option value="title_asc" className="bg-zinc-950 text-white">
-                    По названию
-                  </option>
-                </select>
-              </div>
+              <ChoiceMenu label="Сортировка" className="rx-compact" value={sortBy} onChange={v=>setSortBy(v as SortMode)}
+                choices={[["rank_asc","Позиция (1–50)",SortRank],
+                  ["rating_desc","Оценка пользователя",SortRating],
+                  ["date_desc","Дата добавления",SortDate],
+                  ["title_asc","По названию",SortName]]}/>
 
               {isOwn && (
                 <Button

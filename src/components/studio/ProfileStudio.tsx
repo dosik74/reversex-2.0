@@ -1,9 +1,12 @@
+import { Score } from "@/components/ui/Score";
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Gauge as RatingIcon, Type as FontIcon, Clock3 as SortDate, ArrowDownAZ as SortName } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Move, MousePointer2, Type, Plus, Undo2, Save, FileJson, RotateCcw, Check,
   CaseSensitive, Pencil, Grid2X2, X, Settings2, Image as ImageIcon, Sparkles, ChevronUp, ChevronDown, Trash2,
-  Bookmark, Users, UserPlus, MessageSquare, Eye, EyeOff, Layers, Link2, Video, Star, Trophy, Upload, Loader2, GripVertical, Send, ExternalLink,
+  Bookmark, Users, UserPlus, MessageSquare, Eye, EyeOff, Layers, Link2, Video, Award, Trophy, Upload, Loader2, GripVertical, Send, ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import supabase from "@/lib/supabase";
@@ -703,16 +706,19 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
     commit(withVariant(current, { texts: { ...v.texts, [key]: normalizeTextHtml(html) } }), false);
   };
 
+  const inlineRange = useRef<Range | null>(null);
   useEffect(() => {
     if (!editing || !isOwn) return;
-    const onUp = () => {
+    const onUp = (event: MouseEvent) => {
+      if ((event.target as Element)?.closest(".studio-inline, .rx-options")) return;
       const sel = window.getSelection();
       const text = sel?.toString().trim();
       if (!sel || !text || !sel.rangeCount) { setInline(null); return; }
       const node = sel.getRangeAt(0).commonAncestorContainer;
       const el = (node.nodeType === 1 ? node : node.parentElement) as HTMLElement | null;
       if (!el?.closest("[data-text-key]")) { setInline(null); return; }
-      const r = sel.getRangeAt(0).getBoundingClientRect();
+      inlineRange.current = sel.getRangeAt(0).cloneRange();
+      const r = inlineRange.current.getBoundingClientRect();
       setInline({ x: Math.min(window.innerWidth - 280, r.left), y: Math.max(60, r.top - 64) });
     };
     document.addEventListener("mouseup", onUp);
@@ -735,11 +741,11 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
 
   const applyInlineFont = (font: string) => {
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount || sel.isCollapsed) {
+    if (!sel || !inlineRange.current?.commonAncestorContainer.isConnected) {
       toast.info("Сначала выдели текст");
       return;
     }
-    const range = sel.getRangeAt(0);
+    const range = inlineRange.current;
     const span = document.createElement("span");
     span.style.fontFamily = `'${font}', sans-serif`;
     try {
@@ -749,6 +755,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
       range.insertNode(span);
     }
     sel.removeAllRanges();
+    setInline(null);
     saveInlineTexts();
     toast.success(`Шрифт: ${font}`);
   };
@@ -1090,7 +1097,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
               onClick={() => navigate(profileHandle ? `/rated/${profileHandle}` : "/rated")}
               className="rounded-xl border border-[#1e222e] bg-[#10121a] px-3.5 py-2 text-xs font-semibold text-amber-300 hover:border-amber-500/50 transition-colors"
             >
-              ★ Оценки
+              <RatingIcon size={15} className="inline" /> Оценки
             </button>
             {isOwn && <button type="button" onClick={() => setEditing(true)} className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-[#04161c]">{tx("blk_actions_btnEdit", "Редактировать")}</button>}
             <button type="button" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/${profileHandle}`).then(() => toast.success("Ссылка на профиль скопирована"))} className="rounded-xl border border-[#1e222e] bg-[#10121a] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-white/30 transition-colors">{tx("blk_actions_btnShare", "↗ Поделиться")}</button>
@@ -1100,7 +1107,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
       case "stat": {
         const m = b.meta || {};
         const statIcons = { bookmark: Bookmark, users: Users, userPlus: UserPlus, message: MessageSquare };
-        const Icon = statIcons[m.icon as keyof typeof statIcons] || Star;
+        const Icon = statIcons[m.icon as keyof typeof statIcons] || Award;
         const onStatClick =
           m.label === "ЗАКЛАДКИ"
             ? () => setActiveTab("ЗАКЛАДКИ")
@@ -1176,13 +1183,13 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         return (
           <div className="grid grid-cols-2 sm:flex h-full w-full items-center gap-1.5 rounded-2xl sm:rounded-full bg-[#10121a] p-1.5">
             {[
-              { id: "ЗАКЛАДКИ", label: `🔖 ЗАКЛАДКИ (${data.profile?.stats.bookmarks || 0})` },
-              { id: "ОЦЕНКИ", label: `★ ОЦЕНКИ (${data.profile?.stats.rated || 0})` },
-              { id: "КОММЕНТАРИИ", label: `💬 КОММЕНТЫ (${(data.profile?.titleComments.length || 0) + wallComments.length})` },
-              { id: "TOP50", label: "🏆 TOP50" },
+              { id: "ЗАКЛАДКИ", icon: Bookmark, label: `ЗАКЛАДКИ (${data.profile?.stats.bookmarks || 0})` },
+              { id: "ОЦЕНКИ", icon: RatingIcon, label: `ОЦЕНКИ (${data.profile?.stats.rated || 0})` },
+              { id: "КОММЕНТАРИИ", icon: MessageSquare, label: `КОММЕНТЫ (${(data.profile?.titleComments.length || 0) + wallComments.length})` },
+              { id: "TOP50", icon: Trophy, label: "TOP50" },
             ].map((t) => (
               <button key={t.id} type="button" onClick={() => setActiveTab(t.id)} className={`studio-tab sm:flex-1 rounded-xl sm:rounded-full py-2 px-2 text-[11px] font-bold tracking-wider truncate ${activeTab === t.id ? "rx-btn-cyan" : "text-slate-400 hover:text-white"}`}>
-                {t.label}
+                <t.icon size={14} className="inline mr-1"/> {t.label}
               </button>
             ))}
           </div>
@@ -1190,7 +1197,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
       case "bmBanner":
         return (
           <div className="flex h-full w-full flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:px-4">
-            <div className="flex items-center gap-3 min-w-0"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400"><Star className="h-4 w-4" /></div><div className="min-w-0"><div className="text-xs font-bold text-white truncate">Закладки и оценки пользователя</div><div className="text-[11px] text-slate-400 truncate">В закладках: {data.profile?.stats.bookmarks || 0} · Оценок: {data.profile?.stats.rated || 0}</div></div></div>
+            <div className="flex items-center gap-3 min-w-0"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400"><Award className="h-4 w-4" /></div><div className="min-w-0"><div className="text-xs font-bold text-white truncate">Закладки и оценки пользователя</div><div className="text-[11px] text-slate-400 truncate">В закладках: {data.profile?.stats.bookmarks || 0} · Оценок: {data.profile?.stats.rated || 0}</div></div></div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button type="button" onClick={() => navigate(profileHandle ? `/top50/${profileHandle}` : "/top50")} className="rounded-full border border-purple-500/35 bg-purple-500/15 px-3.5 py-2 text-[11px] font-bold text-purple-300 hover:bg-purple-500/25 transition-colors">Топ 50 ↗</button>
               <button type="button" onClick={() => navigate(profileHandle ? `/rated/${profileHandle}` : "/rated")} className="rounded-full border border-amber-500/35 bg-amber-500/15 px-3.5 py-2 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25 transition-colors">Оценки ↗</button>
@@ -1299,8 +1306,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                         <span className="inline-block mt-1 rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-300">{r.cat}</span>
                       </div>
                       <div className="shrink-0 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-black flex items-center gap-1">
-                        <Star className="h-3.5 w-3.5 fill-black" />
-                        {Number(r.userRating).toFixed(1).replace(/\.0$/, "")}
+                        <Score value={r.userRating}/>
                       </div>
                     </Link>
                   ))}
@@ -1406,9 +1412,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                   </div>
                   <div className="flex w-full sm:w-auto items-center gap-2">
                     <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Поиск по названию..." className="flex-1 min-w-0 sm:w-44 rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400" />
-                    <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="shrink-0 rounded-xl border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 outline-none">
-                      <option value="date">По дате</option><option value="title">По названию</option>
-                    </select>
+                    <ChoiceMenu className="rx-compact" label="Сортировка" value={sortBy} onChange={setSortBy} choices={[["date","По дате",SortDate],["title","По названию",SortName]]}/>
                   </div>
                 </div>
                 <div className="flex flex-col gap-2.5">
@@ -1429,7 +1433,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-bold text-slate-200"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" />{m.status}</span>
                           {m.userRating != null && m.userRating > 0 && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-black text-amber-300">
-                              <Star className="h-3 w-3 fill-amber-300" /> {m.userRating}
+                              <Score value={m.userRating}/>
                             </span>
                           )}
                         </div>
@@ -1647,7 +1651,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
       {/* Inline toolbar */}
       {editing && isOwn && inline && (
         <div className="studio-inline studio-ui" style={{ left: inline.x, top: inline.y }}>
-          <select onChange={(e) => applyInlineFont(e.target.value)} defaultValue=""><option value="">Шрифт</option>{FONTS.map((f) => <option key={f}>{f}</option>)}</select>
+          <ChoiceMenu className="rx-compact" label="Шрифт выделения" value="" onChange={applyInlineFont} icon={FontIcon} choices={[["","Шрифт"], ...FONTS.map(f=>[f,f] as const)]}/>
           <button onClick={() => execInline("bold")}><b>B</b></button>
           <button onClick={() => execInline("italic")}><i>I</i></button>
           <button onClick={() => execInline("underline")}><u>U</u></button>
@@ -1706,7 +1710,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
               <input type="range" min={0} max={100} value={selectedBlockData.radius} onChange={(e) => patchBlock(selectedBlockData.id, { radius: +e.target.value })} />
               <input type="range" min={10} max={100} value={selectedBlockData.opacity * 100} onChange={(e) => patchBlock(selectedBlockData.id, { opacity: +e.target.value / 100 })} />
               <p className="studio-label">Шрифт блока</p>
-              <select value={selectedBlockData.font} onChange={(e) => patchBlock(selectedBlockData.id, { font: e.target.value })}><option value="">По умолчанию</option>{FONTS.map((f) => <option key={f}>{f}</option>)}</select>
+              <ChoiceMenu label="Шрифт блока" value={selectedBlockData.font} onChange={font=>patchBlock(selectedBlockData.id,{font})} icon={FontIcon} choices={[["","По умолчанию"],...FONTS.map(f=>[f,f] as const)]}/>
               <p className="studio-label">Фон блока</p>
               <div className="studio-row">
                 {(["default", "color", "image", "video", "avatar"] as const).map((m) => (
@@ -1750,7 +1754,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
           ) : (
             <>
               <p className="studio-label">Шрифт детали</p>
-              <select value={partCfg?.font || ""} onChange={(e) => patchPart(selectedBlockData.id, selectedPart, { font: e.target.value })}><option value="">По умолчанию</option>{FONTS.map((f) => <option key={f}>{f}</option>)}</select>
+              <ChoiceMenu label="Шрифт элемента" value={partCfg?.font||""} onChange={font=>patchPart(selectedBlockData.id,selectedPart,{font})} icon={FontIcon} choices={[["","По умолчанию"],...FONTS.map(f=>[f,f] as const)]}/>
               <p className="studio-label">Размер шрифта</p>
               <input type="range" min={8} max={140} value={partCfg?.fontSize || 16} onChange={(e) => patchPart(selectedBlockData.id, selectedPart, { fontSize: +e.target.value })} />
               <p className="studio-label">Цвет</p>

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Check, X, MessageSquare, Search, UserPlus, Share2, Bookmark, Star, Trophy } from "lucide-react";
+import { Check, X, MessageSquare, Search, UserPlus, Share2, Bookmark, Gauge, Trophy } from "lucide-react";
 
 interface ProfileMini {
   id: string;
@@ -310,7 +310,7 @@ const FriendsSystem = ({ userId, currentUserId, onMessage }: FriendsSystemProps)
           </Button>
           <Button asChild size="sm" variant="outline" className="gap-1.5 text-amber-400 border-amber-500/30 hover:bg-amber-500/10">
             <Link to={`/rated/${handle}`}>
-              <Star className="w-3.5 h-3.5" />
+              <Gauge className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Оценки</span>
             </Link>
           </Button>
@@ -491,7 +491,7 @@ const FriendsSystem = ({ userId, currentUserId, onMessage }: FriendsSystemProps)
                         </Button>
                         <Button asChild size="sm" variant="outline" className="h-8 px-2.5 text-xs text-amber-400 border-amber-500/30">
                           <Link to={`/rated/${handle}`}>
-                            <Star className="w-3.5 h-3.5 mr-1" />
+                            <Gauge className="w-3.5 h-3.5 mr-1" />
                             Оценки
                           </Link>
                         </Button>

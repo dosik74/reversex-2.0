@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { UsersRound, UserRound, Clapperboard, Palette } from "lucide-react";
 import './episodeChart.css';
 import EpisodePhotoImport from './EpisodePhotoImport';
 import { appearance, defaultAppearance, downloadChart, themes, type Appearance } from './episodeChartExport';
@@ -139,10 +141,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
       </header>
       <div className="rx-content">
       <div className="flex flex-wrap items-center gap-2">
-      <select aria-label="Источник оценок" value={source} onChange={e => setSource(e.target.value as Source)}
-        className="rounded-full border border-white/15 bg-[#232329] px-3 py-2 text-sm">
-        <option value="average">Зрители сайта</option><option value="mine">{snapshot || incoming === 'mine' && shared.has('votes') ? 'Оценки автора ссылки' : 'Мои оценки'}</option><option value="imdb">IMDb</option>
-      </select>
+      <ChoiceMenu className="rx-compact" label="Источник оценок" value={source} onChange={v=>setSource(v as Source)} choices={[["average","Зрители сайта",UsersRound],["mine", snapshot || incoming==="mine" && shared.has("votes") ? "Оценки автора ссылки":"Мои оценки",UserRound],["imdb","IMDb",Clapperboard]]}/>
       <button className="rx-tool" aria-expanded={customizing} onClick={()=>setCustomizing(!customizing)}><SlidersHorizontal size={16}/>Вид</button>
       <button className="rx-tool" disabled={busy || !pageReady} onClick={()=>share('link')} title="Скопировать ссылку на этот вид"><Link2 size={16}/>Ссылка</button>
       <button className="rx-tool" disabled={busy || !pageReady} onClick={()=>share('png')} title="Скачать отображаемые серии в PNG"><Download size={16}/>{busy ? '…' : 'PNG'}</button>
@@ -151,8 +150,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
       </div>
 
         {customizing && <div className="rx-controls">
-          <label>Палитра<select value={settings.theme} onChange={e=>customize({theme:e.target.value as Appearance['theme']})}>
-            {Object.entries(themes).map(([key,t])=><option key={key} value={key}>{t.label}</option>)}</select></label>
+          <label>Палитра<ChoiceMenu className="rx-compact" label="Палитра" value={settings.theme} onChange={v=>customize({theme:v as Appearance["theme"]})} icon={Palette} choices={Object.entries(themes).map(([k,t])=>[k,t.label])}/></label>
           <label><input type="checkbox" checked={settings.compact} onChange={e=>customize({compact:e.target.checked})}/>Компактные карточки</label>
           <label><input type="checkbox" checked={settings.tinted} onChange={e=>customize({tinted:e.target.checked})}/>Цветная заливка</label>
         </div>}

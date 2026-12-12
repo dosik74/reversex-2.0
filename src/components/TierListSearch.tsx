@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -173,7 +174,7 @@ const TierListSearch = ({ onAddItem }: TierListSearchProps) => {
                   </div>
                   <div className="p-2">
                     <p className="text-xs font-semibold truncate">{result.title}</p>
-                    <p className="text-xs text-muted-foreground">⭐ {result.rating.toFixed(1)}</p>
+                    <p className="text-xs text-muted-foreground"><Score value={result.rating} max={result.contentType==="game"?5:10}/></p>
                   </div>
                 </CardContent>
               </Card>

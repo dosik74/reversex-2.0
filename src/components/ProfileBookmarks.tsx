@@ -1,7 +1,10 @@
+import { Score } from "@/components/ui/Score";
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Clock3 as SortDate, Gauge as SortRating, CalendarDays as SortYear, ArrowDownAZ as SortName } from "lucide-react";
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-  Search, X, Star, Trash2, Bookmark as BookmarkIcon,
+  Search, X, Heart, Trash2, Bookmark as BookmarkIcon,
   Film, Tv, Gamepad2, Clapperboard,
   MoreVertical, ExternalLink, Check, ChevronDown, Play, CalendarClock,
   CheckCheck, Pause, ArrowRight, Plus, type LucideIcon
@@ -106,7 +109,7 @@ const STATUS_THEME: Record<
     idleTab: 'bg-zinc-900/70 border-white/10 text-zinc-300 hover:border-amber-500/40 hover:text-amber-300 hover:bg-amber-500/5',
     badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
     dot: 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.9)]',
-    icon: Star,
+    icon: Heart,
   },
 };
 
@@ -363,16 +366,7 @@ export default function ProfileBookmarks({ userId, isOwnProfile, username }: Pro
             )}
           </div>
 
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="h-8 px-2.5 rounded-xl bg-black/40 border border-white/10 text-xs text-zinc-300 font-semibold focus:outline-none cursor-pointer"
-          >
-            <option value="date" className="bg-zinc-900 text-white">По дате</option>
-            <option value="rating" className="bg-zinc-900 text-white">По оценке</option>
-            <option value="year" className="bg-zinc-900 text-white">По году</option>
-            <option value="title" className="bg-zinc-900 text-white">По названию</option>
-          </select>
+          <ChoiceMenu className="rx-compact" label="Сортировка" value={sortBy} onChange={v=>setSortBy(v as typeof sortBy)} choices={[["date","По дате",SortDate],["rating","По оценке",SortRating],["year","По году",SortYear],["title","По названию",SortName]]}/>
         </div>
       </div>
 
@@ -519,9 +513,8 @@ export default function ProfileBookmarks({ userId, isOwnProfile, username }: Pro
                   {/* Оценка пользователя */}
                   {bookmark.userRating ? (
                     <div className="flex flex-col items-center">
-                      <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 text-xs font-black tabular-nums">
-                        <Star className="w-3.5 h-3.5 fill-current" />
-                        <span>{Number(bookmark.userRating).toFixed(1)}</span>
+                      <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-sky-200/10 border border-sky-200/20 text-slate-100 text-xs font-black tabular-nums">
+                        <Score value={Number(bookmark.userRating)} source="Оценка пользователя"/>
                       </div>
                       <span className="text-[10px] text-zinc-500 mt-0.5 hidden sm:block">Оценка</span>
                     </div>

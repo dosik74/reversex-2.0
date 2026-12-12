@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import AddToBookmarksButton from '@/components/AddToBookmarksButton';
 
 // Пример использования на странице Movies:
@@ -104,7 +105,7 @@ export const GameCard = ({ game }: any) => {
       <div className="p-4">
         <h3 className="font-semibold line-clamp-2 mb-2">{game.name}</h3>
         <p className="text-sm text-muted-foreground">
-          ⭐ {game.rating}/5
+          <Score value={game.rating} max={5}/>
         </p>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -115,7 +116,7 @@ const PopularContent = ({ onAddItem }: PopularContentProps) => {
               <div className="p-2 flex-1 flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-semibold truncate line-clamp-2">{item.title}</p>
-                  <p className="text-xs text-muted-foreground">⭐ {item.rating.toFixed(1)}</p>
+                  <p className="text-xs text-muted-foreground"><Score value={item.rating} max={item.contentType==="game"?5:10}/></p>
                 </div>
               </div>
             </CardContent>

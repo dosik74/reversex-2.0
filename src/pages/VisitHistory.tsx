@@ -6,12 +6,13 @@ import { useAppContext } from '@/context/AppContext';
 export const historyPath = '/activity/history';
 type Visit = { path: string; title: string; time: number };
 const sections: Record<string,string> = {
+  '/lists':'Списки', '/lists/new':'Новый список',
   '/':'Главная', '/movies':'Фильмы', '/explore-movies':'Каталог фильмов', '/series':'Сериалы',
   '/games':'Игры', '/bookmarks':'Закладки', '/rated':'Оценённые', '/friends':'Друзья', '/settings':'Настройки',
   '/music':'Музыка', '/books':'Книги', '/ws':'Watch', '/recommendations':'Рекомендации',
   '/tier-lists':'Тир-листы', '/admin':'Управление сайтом', '/tusau':'Тұсау',
 };
-const detailNames: Record<string,string> = { movie:'Фильм', series:'Сериал', watch:'Просмотр', game:'Игра',
+const detailNames: Record<string,string> = { lists:'Список', movie:'Фильм', series:'Сериал', watch:'Просмотр', game:'Игра',
   person:'Персона', company:'Компания', studio:'Студия', profile:'Профиль', id:'Профиль', ws:'Сериал', bookmarks:'Закладки' };
 
 function readVisits(key:string): Visit[] {

@@ -1,8 +1,8 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Star } from "lucide-react";
 import { getGameDescriptionRu } from "@/lib/translationToggle";
 import BackButton from "@/components/BackButton";
 import ContentActionsButton from "@/components/ContentActionsButton";
@@ -144,8 +144,7 @@ const GameDetail = () => {
                 variant="detail"
               />
               <div className="flex items-center gap-2 bg-black/50 px-4 py-2 rounded-lg">
-                <Star className="w-5 h-5 fill-yellow-400 text-yellow-400" />
-                <span className="text-xl font-bold text-white">{(game.rating ?? 0).toFixed(1)}</span>
+                <Score value={game.rating ?? 0} source="RAWG" max={5} className="text-xl text-white"/>
               </div>
             </div>
           </div>

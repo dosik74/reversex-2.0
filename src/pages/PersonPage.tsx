@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import {
@@ -11,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import BackButton from "@/components/BackButton";
-import { Star, Cake, MapPin, Briefcase } from "lucide-react";
+import { Clapperboard, Cake, MapPin, Briefcase } from "lucide-react";
 
 const DEPARTMENT_RU: Record<string, string> = {
   Acting: 'Актёр',
@@ -191,7 +192,7 @@ const PersonPage = () => {
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">
-                  <Star className="w-4 h-4 fill-yellow-400 text-yellow-400" />
+                  <Clapperboard className="w-4 h-4" />
                   {acted.length} в кадре · {directed.length} за кадром
                 </span>
               </div>
@@ -272,9 +273,8 @@ const PersonPage = () => {
                             className="w-full aspect-[2/3] object-cover group-hover:scale-105 transition-transform duration-300"
                           />
                           {w.vote_average > 0 && (
-                            <span className="absolute bottom-1.5 right-1.5 bg-black/70 text-xs font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
-                              <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />
-                              {w.vote_average.toFixed(1)}
+                            <span className="absolute bottom-1.5 right-1.5 bg-black/70 backdrop-blur-md text-white text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1">
+                              <Score value={w.vote_average} source="TMDB"/>
                             </span>
                           )}
                           {w.media === 'series' && (

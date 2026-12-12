@@ -1,5 +1,6 @@
+import { Score } from "@/components/ui/Score";
 import { ContentBookmark, CONTENT_STATUS_CONFIG } from "@/types/anime";
-import { Star, Trash2, X } from "lucide-react";
+import { Heart, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface ContentCardProps {
@@ -49,7 +50,7 @@ const ContentCard = ({ bookmark, onUpdate, onDelete, onFavorite }: ContentCardPr
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/20 to-primary/5">
-            <span className="text-3xl opacity-20">{statusConfig.icon}</span>
+            <span className="text-3xl opacity-20"><statusConfig.icon size="1em"/></span>
           </div>
         )}
 
@@ -71,7 +72,7 @@ const ContentCard = ({ bookmark, onUpdate, onDelete, onFavorite }: ContentCardPr
               : "bg-black/40 text-white hover:bg-black/60"
           }`}
         >
-          <Star
+          <Heart
             size={18}
             className={bookmark.isFavorite ? "fill-current" : ""}
           />
@@ -104,23 +105,7 @@ const ContentCard = ({ bookmark, onUpdate, onDelete, onFavorite }: ContentCardPr
         {bookmark.externalRating && (
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Rating:</span>
-            <div className="flex gap-0.5">
-              {[...Array(5)].map((_, i) => (
-                <span
-                  key={i}
-                  className={`text-lg ${
-                    i < Math.floor(bookmark.externalRating! / 2)
-                      ? "text-yellow-400"
-                      : "text-gray-400"
-                  }`}
-                >
-                  ★
-                </span>
-              ))}
-            </div>
-            <span className="text-xs font-semibold ml-1">
-              {bookmark.externalRating}/10
-            </span>
+            <Score value={bookmark.externalRating} max={bookmark.contentType==="game"?5:10} className="text-xs"/>
           </div>
         )}
 
@@ -134,13 +119,8 @@ const ContentCard = ({ bookmark, onUpdate, onDelete, onFavorite }: ContentCardPr
                   <button
                     key={star}
                     onClick={() => handleRatingChange(star * 2)}
-                    className={`transition-colors duration-200 ${
-                      bookmark.userRating && bookmark.userRating >= star * 2
-                        ? "text-amber-400"
-                        : "text-gray-400 hover:text-amber-300"
-                    }`}
-                  >
-                    ★
+                    className="rx-step" aria-label={"Оценка "+star*2+" из 10"} data-active={bookmark.userRating >= star*2}>
+                    {star*2}
                   </button>
                 ))}
               </div>

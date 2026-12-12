@@ -1,5 +1,5 @@
 import VisitHistory, { historyPath } from './pages/VisitHistory';
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -111,6 +111,7 @@ const AnalyticsTracker = () => {
 };
 
 const queryClient = new QueryClient();
+const Lists = lazy(() => import("./pages/lists/Lists"));
 
 const App = () => {
   const [error, setError] = useState<string | null>(null);
@@ -235,6 +236,7 @@ const App = () => {
                     <Route path="/qr-scan" element={<QrScanPage />} />
                     <Route path="/settings" element={<Settings />} />
                     <Route path="/games" element={<Games />} />
+                    <Route path="/lists/*" element={<Suspense fallback={<div role="status" className="p-10">Загружаем списки…</div>}><Lists /></Suspense>} />
                     <Route path="/game/:id" element={<GameDetail />} />
                     <Route path="/music" element={<PlaceholderPage title="Music" icon={Music} />} />
                     <Route path="/books" element={<PlaceholderPage title="Books" icon={Book} />} />

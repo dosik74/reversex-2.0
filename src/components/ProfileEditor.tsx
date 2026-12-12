@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { CircleDashed, CircleCheck, Moon as AwayIcon, CircleMinus } from "lucide-react";
 import { useState } from "react";
 import supabase from "@/utils/supabase";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -179,17 +181,7 @@ const ProfileEditor = ({ profile, open, onClose, onUpdate }: ProfileEditorProps)
 
             <div>
               <Label htmlFor="status">Статус</Label>
-              <select
-                id="status"
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                className="w-full px-3 py-2 border rounded-md bg-background"
-              >
-                <option value="offline">Оффлайн</option>
-                <option value="online">Онлайн</option>
-                <option value="idle">Неактивен</option>
-                <option value="dnd">Не беспокоить</option>
-              </select>
+              <ChoiceMenu id="status" label="Статус" value={formData.status} onChange={v=>setFormData({...formData,status:v})} choices={[["offline","Оффлайн",CircleDashed],["online","Онлайн",CircleCheck],["idle","Неактивен",AwayIcon],["dnd","Не беспокоить",CircleMinus]]}/>
             </div>
 
             <div>

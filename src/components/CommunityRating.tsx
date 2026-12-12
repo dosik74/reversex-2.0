@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect } from 'react';
-import { Star, Users, User, X } from 'lucide-react';
+import { Users, User, X } from 'lucide-react';
 import { ContentType } from '@/types/anime';
 import { getCommunityRating, submitCommunityRating, CommunityRatingData } from '@/services/communityRatingService';
 import supabase from '@/lib/supabase';
@@ -107,7 +107,7 @@ export default function CommunityRating({ contentId, contentType }: CommunityRat
                     </div>
                 </div>
 
-                {/* Star Voting Row (1-10 integers) */}
+                {/* Voting Row (1-10 integers) */}
                 <div>
                     <p className="text-xs text-zinc-500 mb-2">
                         {data.userRating ? 'Изменить оценку:' : 'Оцените:'}
@@ -122,11 +122,7 @@ export default function CommunityRating({ contentId, contentType }: CommunityRat
                                     onMouseEnter={() => setHoveredStar(n)}
                                     onMouseLeave={() => setHoveredStar(null)}
                                     onClick={() => handleVote(n)}
-                                    className={`relative w-8 h-8 rounded-lg text-xs font-bold transition-all duration-200 ${isActive
-                                            ? 'bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-lg shadow-amber-500/20 scale-110'
-                                            : 'bg-zinc-800/80 text-zinc-500 hover:bg-zinc-700 hover:text-zinc-300'
-                                        } ${loading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:scale-110'}`}
-                                    title={`${n}/10`}
+                                    className="rx-step" data-active={isActive} aria-pressed={data.userRating===n} title={n+"/10"}
                                 >
                                     {n}
                                 </button>

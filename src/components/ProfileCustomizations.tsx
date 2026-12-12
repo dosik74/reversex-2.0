@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Lock, Palette, Sparkles, Crown, Star } from "lucide-react";
+import { Lock, Palette, Sparkles, Crown, Wand2 } from "lucide-react";
 
 interface ProfileCustomizationsProps {
   level: number;
@@ -10,7 +10,7 @@ const customizations = [
   { level: 10, name: "Custom Colors", icon: Palette, description: "Customize your profile colors" },
   { level: 20, name: "Animated Badges", icon: Sparkles, description: "Add animated badges to your profile" },
   { level: 30, name: "Premium Frames", icon: Crown, description: "Unlock premium avatar frames" },
-  { level: 40, name: "Profile Effects", icon: Star, description: "Add special effects to your profile" },
+  { level: 40, name: "Profile Effects", icon: Wand2, description: "Add special effects to your profile" },
   { level: 50, name: "Elite Status", icon: Crown, description: "Display elite status badge" },
 ];
 

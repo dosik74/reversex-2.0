@@ -2,7 +2,7 @@ import { TMDB_API_KEY, TMDB_BASE_URL } from '@/utils/tmdbApi';
 
 export type Entry = {
   id:number; season_number:number; episode_number:number; name:string; overview:string;
-  still_path:string|null; air_date?:string; runtime?:number; originalPath?:string;
+  still_path:string|null; air_date?:string; runtime?:number; originalPath?:string; vote_average?:number;
 };
 export type Season = {season_number:number; episode_count:number; episodes?:Entry[]};
 type Group = {name:string; episodes:Entry[]};

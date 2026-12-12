@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -11,7 +12,7 @@ import {
   Compass,
   ArrowRight,
   SearchX,
-  Star,
+  Gauge,
   Layers,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -266,8 +267,7 @@ export default function GlobalSearchResults({
                         )}
                         {bm.userRating > 0 && (
                           <span className="inline-flex items-center gap-0.5 text-xs text-yellow-500 font-medium">
-                            <Star className="w-3 h-3 fill-yellow-500" />
-                            {bm.userRating}
+                            <Score value={Number(bm.userRating)}/>
                           </span>
                         )}
                       </div>
@@ -488,7 +488,7 @@ export default function GlobalSearchResults({
                       to={`/rated/${userHandle}`}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 transition-colors"
                     >
-                      <Star className="w-3 h-3" />
+                      <Gauge className="w-3 h-3" />
                       Оценки
                     </Link>
                   </div>

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import supabase from "@/utils/supabase";
-import { Users, TrendingUp, Crown, Star, Bookmark, ArrowRight } from "lucide-react";
+import { Users, TrendingUp, Crown, Layers3, Bookmark, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import "@/styles/profile-fonts.css";
 
@@ -292,7 +292,7 @@ const ProfileSidebar = ({ userId, userLevel = 1, userXP = 0 }: ProfileSidebarPro
                     {item.title}
                   </p>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    <Star className="w-3 h-3 text-accent fill-accent" />
+                    <Layers3 className="w-3 h-3 text-accent" />
                     <span className="font-pixel text-[7px] text-muted-foreground">
                       {item.items_count ?? 0}
                     </span>

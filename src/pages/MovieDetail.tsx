@@ -1,8 +1,9 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { getMovieDetails, getMovieVideos, getMovieCredits, getSimilarMovies, getMovieRecommendations, discoverMoviesByGenres, rankBySimilarity, orderCrew, getMoviePosterUrl, formatGenreName, statusRu, formatRuntime, formatMoney } from "@/utils/tmdbApi";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Star, Play, ChevronRight } from "lucide-react";
+import { ArrowUpRight, Play, ChevronRight } from "lucide-react";
 import { useIMDbRating } from "@/hooks/useIMDbRating";
 import CommunityRating from "@/components/CommunityRating";
 import ContentActionsButton from "@/components/ContentActionsButton";
@@ -204,8 +205,7 @@ const MovieDetail = () => {
                 <PremiumWatch kind="movie" id={movie.id} title={movie.title} />
 
                 <div className="flex items-center gap-2 bg-card/80 px-4 py-2 rounded-lg">
-                  <Star className="w-5 h-5 fill-yellow-400 text-yellow-400" />
-                  <span className="text-2xl font-bold">{movie.vote_average.toFixed(1)}</span>
+                  <Score value={movie.vote_average} source="TMDB" className="text-2xl"/>
                   <span className="text-sm text-muted-foreground">/10</span>
                 </div>
 
@@ -393,15 +393,14 @@ const MovieDetail = () => {
                             className="w-full aspect-[2/3] object-cover group-hover:scale-110 transition-transform duration-300"
                           />
                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
-                            <Star className="w-6 h-6 fill-yellow-400 text-yellow-400" />
+                            <ArrowUpRight className="w-6 h-6 text-white" />
                           </div>
                         </div>
                         <p className="font-semibold text-sm truncate group-hover:text-primary transition-colors">
                           {similar.title}
                         </p>
                         <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />
-                          {similar.vote_average.toFixed(1)}
+                          <Score value={similar.vote_average} source="TMDB"/>
                         </div>
                       </Link>
                     ))}

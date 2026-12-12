@@ -1,3 +1,4 @@
+import { CalendarClock, CheckCheck, CircleX, Heart, Pause, Play, type LucideIcon } from "lucide-react";
 // Status categories with Material Design 3 colors
 export type ContentStatus = 'favorite' | 'watching' | 'planned' | 'watched' | 'postponed' | 'dropped';
 export type ContentType = 'anime' | 'movie' | 'series' | 'game';
@@ -30,7 +31,7 @@ export interface ContentStatusConfig {
   color: string;
   bgColor: string;
   borderColor: string;
-  icon: string;
+  icon: LucideIcon;
 }
 
 export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> = {
@@ -40,7 +41,7 @@ export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> =
     color: 'text-purple-500',
     bgColor: 'bg-purple-500/10',
     borderColor: 'border-purple-500',
-    icon: '⭐',
+    icon: Heart,
   },
   watching: {
     status: 'watching',
@@ -48,7 +49,7 @@ export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> =
     color: 'text-green-500',
     bgColor: 'bg-green-500/10',
     borderColor: 'border-green-500',
-    icon: '▶️',
+    icon: Play,
   },
   planned: {
     status: 'planned',
@@ -56,7 +57,7 @@ export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> =
     color: 'text-red-500',
     bgColor: 'bg-red-500/10',
     borderColor: 'border-red-500',
-    icon: '📋',
+    icon: CalendarClock,
   },
   watched: {
     status: 'watched',
@@ -64,7 +65,7 @@ export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> =
     color: 'text-gray-500',
     bgColor: 'bg-gray-500/10',
     borderColor: 'border-gray-500',
-    icon: '✓',
+    icon: CheckCheck,
   },
   postponed: {
     status: 'postponed',
@@ -72,7 +73,7 @@ export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> =
     color: 'text-orange-500',
     bgColor: 'bg-orange-500/10',
     borderColor: 'border-orange-500',
-    icon: '⏸️',
+    icon: Pause,
   },
   dropped: {
     status: 'dropped',
@@ -80,7 +81,7 @@ export const CONTENT_STATUS_CONFIG: Record<ContentStatus, ContentStatusConfig> =
     color: 'text-red-600',
     bgColor: 'bg-red-600/10',
     borderColor: 'border-red-600',
-    icon: '✗',
+    icon: CircleX,
   },
 };
 

@@ -1,7 +1,10 @@
+import { Score } from "@/components/ui/Score";
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Clock3 as SortDate, Gauge as SortRating, CalendarDays as SortYear, ArrowDownAZ as SortName } from "lucide-react";
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Search, X, Star, Trash2, Trophy, Bookmark as BookmarkIcon,
+  Search, X, Heart, Trash2, Trophy, Bookmark as BookmarkIcon,
   Film, Tv, Gamepad2, Clapperboard, Sparkles,
   MoreVertical, ExternalLink, Check, ChevronDown, Play, CalendarClock,
   CheckCheck, Pause, ArrowRight, type LucideIcon, SlidersHorizontal,
@@ -130,7 +133,7 @@ const STATUS_THEME: Record<
     badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
     dot: 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.9)]',
     bar: 'bg-amber-400',
-    icon: Star,
+    icon: Heart,
   },
 };
 
@@ -186,7 +189,7 @@ function RatingModal({
         <div className="flex items-start justify-between mb-4">
           <div className="min-w-0 pr-2">
             <h3 className="text-xl font-bold text-white flex items-center gap-2">
-              <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
+              <SortRating className="w-5 h-5 text-sky-300" />
               Ваша оценка
             </h3>
             <p className="text-xs text-zinc-400 truncate mt-0.5">{title}</p>
@@ -405,13 +408,10 @@ function KinopoiskBookmarkRow({
             bookmark.userRating ? (
               <div className="flex flex-col items-center">
                 <div
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-200/10 border border-sky-200/20 text-slate-100"
                   title="Оценка пользователя"
                 >
-                  <Star className="w-3.5 h-3.5 fill-current" />
-                  <span className="bk-epic text-base font-black tabular-nums">
-                    {Number(bookmark.userRating).toFixed(1)}
-                  </span>
+                  <Score value={Number(bookmark.userRating)} source="Оценка пользователя"/>
                 </div>
                 <span className="text-[10px] text-zinc-500 mt-0.5 hidden sm:block">Оценка</span>
               </div>
@@ -421,13 +421,10 @@ function KinopoiskBookmarkRow({
               {bookmark.userRating ? (
                 <button
                   onClick={() => setRatingOpen(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 hover:bg-amber-400/25 transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-200/10 border border-sky-200/20 text-slate-100 hover:bg-sky-200/20 transition-colors"
                   title="Изменить оценку"
                 >
-                  <Star className="w-3.5 h-3.5 fill-current" />
-                  <span className="bk-epic text-base font-black tabular-nums">
-                    {Number(bookmark.userRating).toFixed(1)}
-                  </span>
+                  <Score value={Number(bookmark.userRating)} source="Оценка пользователя"/>
                 </button>
               ) : (
                 <button
@@ -435,7 +432,7 @@ function KinopoiskBookmarkRow({
                   className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/10 text-zinc-500 hover:text-amber-300 transition-colors text-xs font-medium"
                   title="Поставить оценку"
                 >
-                  <Star className="w-3.5 h-3.5" />
+                  <SortRating className="w-3.5 h-3.5" />
                   <span className="hidden md:inline">Оценить</span>
                 </button>
               )}
@@ -486,7 +483,7 @@ function KinopoiskBookmarkRow({
                     }}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-zinc-200 hover:bg-white/10 transition-colors text-left"
                   >
-                    <Star className="w-3.5 h-3.5 text-amber-400" />
+                    <SortRating className="w-3.5 h-3.5 text-sky-300" />
                     <span>
                       {bookmark.userRating
                         ? `Изменить оценку (${Number(bookmark.userRating).toFixed(1)})`
@@ -773,7 +770,7 @@ export default function BookmarksNew() {
                 to={targetProfile?.username ? `/rated/${targetProfile.username}` : `/rated/${effectiveUserId}`}
                 className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-black transition-all border border-amber-500/30 shadow-lg"
               >
-                <Star className="w-4 h-4" />
+                <SortRating className="w-4 h-4" />
                 <span>Оценки</span>
               </Link>
               <button
@@ -816,7 +813,7 @@ export default function BookmarksNew() {
                 to="/rated"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-black transition-all border border-amber-500/30"
               >
-                <Star className="w-4 h-4" />
+                <SortRating className="w-4 h-4" />
                 <span>Оценённые</span>
               </Link>
               {currentUserId && (
@@ -923,16 +920,7 @@ export default function BookmarksNew() {
               )}
             </div>
 
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="h-9 px-3 rounded-full bg-black/40 border border-white/10 text-xs text-zinc-300 font-semibold focus:outline-none cursor-pointer"
-            >
-              <option value="date" className="bg-zinc-900 text-white">По дате</option>
-              <option value="rating" className="bg-zinc-900 text-white">По оценке</option>
-              <option value="year" className="bg-zinc-900 text-white">По году</option>
-              <option value="title" className="bg-zinc-900 text-white">По названию</option>
-            </select>
+            <ChoiceMenu className="rx-compact" label="Сортировка" value={sortBy} onChange={v=>setSortBy(v as typeof sortBy)} choices={[["date","По дате",SortDate],["rating","По оценке",SortRating],["year","По году",SortYear],["title","По названию",SortName]]}/>
           </div>
         </div>
 

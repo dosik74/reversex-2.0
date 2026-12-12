@@ -1,3 +1,4 @@
+import { Score } from "@/components/ui/Score";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import CatalogSearch from "@/components/CatalogSearch";
@@ -593,9 +594,7 @@ const Movies = () => {
                 {hero.title}
               </h1>
               <div className="mv-hero-text flex flex-wrap items-center gap-x-3 gap-y-2 mt-4 text-sm" style={{ animationDelay: '120ms' }}>
-                <span className="font-black text-amber-300">
-                  {hero.rating.toFixed(1)}
-                </span>
+                <Score value={hero.rating} source="TMDB"/>
                 {hero.votes ? <span className="text-white/50 text-xs font-semibold">{hero.votes.toLocaleString('ru-RU')} оценок</span> : null}
                 <span className="text-white/30">•</span>
                 <span className="font-semibold text-white/85">{hero.year}</span>
@@ -787,9 +786,7 @@ const Movies = () => {
                           {m.title}
                         </span>
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="text-xs font-bold text-amber-500 dark:text-amber-400">
-                            ★ {m.rating.toFixed(1)}
-                          </span>
+                          <Score value={m.rating} className="text-xs" source="TMDB"/>
                           <span className="text-[11px] font-medium text-muted-foreground">
                             · {m.year}
                           </span>

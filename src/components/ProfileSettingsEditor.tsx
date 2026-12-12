@@ -1,3 +1,5 @@
+import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
+import { Globe2 as VisibilityAll, UsersRound as VisibilityFriends, LockKeyhole as VisibilityHidden } from "lucide-react";
 import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -612,15 +614,7 @@ const ProfileSettingsEditor = ({ userId, open, onClose, initial, onSaved }: Prof
                   <span className="flex-1 text-sm min-w-0 truncate">{BLOCK_LABELS[block.type] || block.type}</span>
 
                   {/* Видимость */}
-                  <select
-                    value={block.visibility}
-                    onChange={(e) => updateBlock(i, { visibility: e.target.value as ShowcaseBlock['visibility'] })}
-                    className="bg-muted/50 border rounded-lg px-2 py-1 text-xs cursor-pointer"
-                  >
-                    <option value="all">Все</option>
-                    <option value="friends">Друзья</option>
-                    <option value="hidden">Скрыто</option>
-                  </select>
+                  <ChoiceMenu className="rx-compact" label="Видимость" value={block.visibility} onChange={v=>updateBlock(i,{visibility:v as ShowcaseBlock["visibility"]})} choices={[["all","Все",VisibilityAll],["friends","Друзья",VisibilityFriends],["hidden","Скрыто",VisibilityHidden]]}/>
                 </div>
               ))}
             </div>
