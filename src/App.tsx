@@ -1,3 +1,4 @@
+import { useAnalytics } from "@/hooks/useAnalytics";
 import VisitHistory, { historyPath } from './pages/VisitHistory';
 import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
