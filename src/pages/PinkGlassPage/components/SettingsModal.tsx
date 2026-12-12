@@ -11,12 +11,13 @@ import AuthModal from './AuthModal';
 
 interface SettingsModalProps {
   onClose: () => void;
-  onEdit: () => void;
+  editing: boolean;
+  onToggleEditor: () => void;
 }
 
 type Tab = 'general' | 'profile';
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onEdit }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggleEditor }) => {
   const { settings, updateSettings, importData, exportData, user, logout, lastSynced } = useGlobal();
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const [showLogin, setShowLogin] = useState(false);
@@ -124,25 +125,20 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onEdit }) => {
             
             {activeTab === 'general' ? (
                 <>
-                <div
-                  className="w-full p-4 flex gap-3 items-center rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 text-left transition-colors">
+                <button type="button" role="switch" aria-checked={editing}
+                  aria-label={ru?'Конструктор страницы':'Page builder'}
+                  onClick={onToggleEditor} disabled={busy}
+                  className="group w-full p-4 flex gap-3 items-center rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 text-left transition-colors">
                   <Sliders size={18} className="theme-text-accent"/>
                   <span className="flex-1 text-sm font-semibold">{ru?'Конструктор страницы':'Page builder'}
-                    <span className="block text-xs font-normal text-white/60 mt-1">{ru?'Положение, размеры и видимость блоков':'Position, size and visibility'}</span>
+                    <span className="block text-xs font-normal text-white/60 mt-1">
+                      {editing ? (ru?'Закрыть без сохранения правок':'Close without saving edits')
+                               : (ru?'Открыть инструменты редактирования':'Show editing tools')}
+                    </span>
                   </span>
-                  <button type="button" role="switch" aria-label={ru?'Использовать свой макет':'Use custom layout'}
-                    aria-checked={settings.layoutEnabled ?? !!settings.pageLayout}
-                    disabled={busy}
-                    onClick={()=>{
-                      if(!settings.pageLayout) onEdit();
-                      else updateSettings({layoutEnabled:settings.layoutEnabled===false});
-                    }}
-                    className="group w-10 rounded-full p-1 bg-white/20 aria-checked:bg-[var(--theme-color)]">
+                  <span className="w-10 rounded-full p-1 bg-white/20 group-aria-checked:bg-[var(--theme-color)]">
                     <span className="block w-4 h-4 rounded-full bg-white transition-transform group-aria-checked:translate-x-4"/>
-                  </button>
-                </div>
-                <button onClick={onEdit} disabled={busy} className="w-full rounded-xl theme-bg-accent py-2.5 text-sm hover:bg-white/15">
-                  {ru?'Настроить макет':'Edit layout'}
+                  </span>
                 </button>
                 {/* Appearance */}
                 <section className="space-y-3">

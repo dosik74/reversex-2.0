@@ -54,14 +54,14 @@ export function Builder({children,editing,close}:{children:React.ReactNode;editi
   const change=(id:BlockId,values:Config)=>setLayout(old=>({...old,[id]:{...old[id],...values}}));
   const cfg=layout[selected]??{};
   const fields=[['size',ru?'Размер':'Size',40,180,100],['x','X',-90,90,0],['y','Y',-90,90,0]] as const;
-  return <Editor.Provider value={{layout:editing?layout:settings.layoutEnabled===false?{}:settings.pageLayout??{},editing,selected,select,change}}>
+  return <Editor.Provider value={{layout:editing?layout:settings.pageLayout??{},editing,selected,select,change}}>
     {children}
-    {editing && <section className="br-tools" style={top?{top:12}:{bottom:12}} onKeyDown={e=>{if(e.key==='Escape') close();}}>
+    {editing && <section className="br-tools" style={top?{top:12}:{bottom:80}} onKeyDown={e=>{if(e.key==='Escape') close();}}>
       <div className="flex items-center gap-2">
         <PanelsTopLeft size={17}/><strong className="mr-auto">{ru?'Конструктор':'Page builder'}</strong>
         <button title={ru?'Переместить панель':'Move panel'} onClick={()=>setTop(!top)}><ArrowDownUp/></button>
         <button title={ru?'Отмена':'Cancel'} onClick={close}><X/></button>
-        <button className="theme-bg" onClick={()=>{updateSettings({pageLayout:layout,layoutEnabled:true});close();}}><Check/>{ru?'Готово':'Done'}</button>
+        <button className="theme-bg" onClick={()=>{updateSettings({pageLayout:layout});close();}}><Check/>{ru?'Сохранить':'Save'}</button>
       </div>
       <p className="text-white/60">{ru?'Перетащите блок или выберите его ниже':'Drag a block or select one below'}</p>
       <div className="flex flex-wrap gap-1">

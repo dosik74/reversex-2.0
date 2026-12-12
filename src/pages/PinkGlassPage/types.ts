@@ -20,7 +20,6 @@ export type BlockId = 'bar'|'clock'|'header'|'logo'|'search'|'grid'|'footer';
 export type PageLayout = Partial<Record<BlockId,{ x?:number; y?:number; size?:number; hidden?:boolean }>>;
 
 export interface AppSettings {
-  layoutEnabled?: boolean;
   pageLayout?: PageLayout;
   wallpaperRevision?: number;
   wallpaperScale?: number;

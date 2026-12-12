@@ -329,14 +329,14 @@ const App: React.FC = () => {
         </Builder>
 
         <button 
-            hidden={editing} onClick={() => setIsSettingsOpen(true)}
+            onClick={() => setIsSettingsOpen(true)}
             className="fixed bottom-6 right-6 p-3 rounded-full bg-black/20 hover:bg-[rgba(var(--theme-rgb),0.4)] backdrop-blur-md text-white/70 hover:text-white transition-all duration-300 z-40 border border-white/5 hover:rotate-90"
-            title={editing ? "Cancel" : "Settings"}
+            title="Settings"
         >
             <Settings size={20} />
         </button>
 
-        {isSettingsOpen && <SettingsModal onEdit={()=>{setIsSettingsOpen(false);setEditing(true);}} onClose={() => setIsSettingsOpen(false)} />}
+        {isSettingsOpen && <SettingsModal editing={editing} onToggleEditor={()=>{setEditing(!editing);setIsSettingsOpen(false);}} onClose={() => setIsSettingsOpen(false)} />}
         {isAuthOpen && <AuthModal language={settings.language} onClose={() => setIsAuthOpen(false)} />}
 
         <button
