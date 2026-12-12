@@ -155,10 +155,19 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
     }
   }, [userId, bookmarks]);
 
+  const bookmarkIndex = useMemo(() => {
+    const index = new Map<string, ContentBookmark>();
+    for (const bookmark of bookmarks) {
+      const key = bookmark.contentType + ":" + bookmark.contentId;
+      if (!index.has(key)) index.set(key, bookmark);
+    }
+    return index;
+  }, [bookmarks]);
+
   const getBookmark = useCallback(
     (contentType: ContentType, contentId: string) =>
-      bookmarks.find((b) => b.contentType === contentType && b.contentId === String(contentId)) || null,
-    [bookmarks]
+      bookmarkIndex.get(contentType + ":" + contentId) ?? null,
+    [bookmarkIndex]
   );
 
   const isBookmarked = useCallback(

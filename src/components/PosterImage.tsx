@@ -24,8 +24,10 @@ export default function PosterImage({
   mediaType,
   mediaId,
 }: PosterImageProps) {
-  const [loaded, setLoaded] = useState(false);
-  const [hasError, setHasError] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string>();
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const loaded = loadedSrc === src;
+  const hasError = failedSrc === src;
   const { getProgress } = usePlaybackProgress();
 
   const isValidSrc = !!src && !hasError;
@@ -46,12 +48,14 @@ export default function PosterImage({
       {/* 2. Само изображение с плавным проявлением */}
       {isValidSrc ? (
         <img
+          key={src}
+          decoding="async"
           src={src}
           alt=""
           aria-label={alt}
           loading={loading}
-          onLoad={() => setLoaded(true)}
-          onError={() => setHasError(true)}
+          onLoad={() => setLoadedSrc(src)}
+          onError={() => setFailedSrc(src)}
           className={`${className} transition-opacity duration-500 ease-out ${
             loaded ? "opacity-100" : "opacity-0"
           }`}

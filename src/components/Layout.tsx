@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import RouteLoader from "./RouteLoader";
 import { useState, useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -582,7 +584,9 @@ const Layout = () => {
 
       <main className="flex-1 min-w-0 w-full max-w-full overflow-x-clip pb-24 md:pb-0">
         <VisitTracker />
-        <Outlet />
+        <Suspense fallback={<RouteLoader />}>
+          <Outlet />
+        </Suspense>
       </main>
 
       {/* Notifications Panel (works on both desktop and mobile) */}

@@ -16,7 +16,6 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { getPopularMovies, getTrendingMovies, searchMovies, getTopRatedMovies } from "@/utils/tmdbApi";
 import { useTranslation } from "react-i18next";
 import { ContentStatus } from "@/types/anime";
-import supabase from "@/lib/supabase";
 
 interface Movie {
   id: number;
@@ -58,11 +57,11 @@ const Movies = () => {
   const { t } = useTranslation();
   const { getBookmark } = useBookmarks();
   const observerTarget = useRef<HTMLDivElement>(null);
-  
+
   const [tab, setTab] = useState<'trending' | 'top1000'>(() => moviesMemoryCache?.tab || 'trending');
   const [trendingMovies, setTrendingMoviesState] = useState<Movie[]>(() => moviesTrendingMemoryCache || []);
   const [allMovies, setAllMoviesState] = useState<Movie[]>(() => moviesMemoryCache?.allMovies || []);
-  const [displayMovies, setDisplayMovies] = useState<Movie[]>([]);
+  const [searchItems, setSearchItems] = useState<Movie[]>([]);
   const [preview, setPreview] = useState<{query:string; items:Movie[]; error?:boolean} | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(() => !moviesMemoryCache || moviesMemoryCache.allMovies.length === 0);
@@ -77,61 +76,13 @@ const Movies = () => {
     setAllMoviesState(movies);
   };
   const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<ContentStatus | 'all'>('all');
   const [sortBy, setSortBy] = useState<SortOption>('popularity');
   const [genreFilter, setGenreFilter] = useState<GenreFilter>('all');
-  const [userBookmarks, setUserBookmarks] = useState<Set<string>>(new Set());
 
   // Restore scroll after content loads
   useScrollRestore(!loading ? 0 : 50);
-
-  // Load user bookmarks
-  useEffect(() => {
-    loadUserBookmarks();
-  }, []);
-
-  const loadUserBookmarks = async () => {
-    try {
-      const { data: user } = await supabase.auth.getUser();
-      if (!user.user?.id) return;
-
-      const { data } = await supabase
-        .from('content_bookmarks')
-        .select('content_id')
-        .eq('user_id', user.user.id)
-        .eq('content_type', 'movie');
-
-      if (data) {
-        setUserBookmarks(new Set(data.map((item: any) => item.content_id.toString())));
-      }
-    } catch (error) {
-      console.error('Error loading bookmarks:', error);
-    }
-  };
-
-  // Infinite scroll observer
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loading && !isSearching) {
-          loadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
-    }
-
-    return () => {
-      if (observerTarget.current) {
-        observer.unobserve(observerTarget.current);
-      }
-    };
-  }, [hasMore, loading, isSearching, page]);
 
   useEffect(() => {
     if (moviesMemoryCache && moviesMemoryCache.tab === tab && moviesMemoryCache.allMovies.length > 0) {
@@ -182,14 +133,27 @@ const Movies = () => {
     return result;
   }, [allMovies, selectedCategory, sortBy, genreFilter]);
 
-  // Initialize display when allMovies loads (skip if grid already populated — background pages keep appending)
+  const results = searchQuery.trim() ? searchItems : filteredAndSortedMovies;
+  const displayMovies = results.slice(0, page * MOVIES_PER_PAGE);
+  const hasMore = results.length > displayMovies.length;
+
+  // Infinite scroll observer
   useEffect(() => {
-    if (allMovies.length > 0 && displayMovies.length === 0) {
-      setDisplayMovies(filteredAndSortedMovies.slice(0, MOVIES_PER_PAGE));
-      setPage(1);
-      setHasMore(filteredAndSortedMovies.length > MOVIES_PER_PAGE);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !isSearching) {
+          setPage(page + 1);
+        }
+      },
+      { threshold: 0.1 }
+    );
+
+    if (observerTarget.current) {
+      observer.observe(observerTarget.current);
     }
-  }, [allMovies.length]);
+
+    return () => observer.disconnect();
+  }, [hasMore, loading, isSearching, page, results]);
 
   useEffect(() => {
     if (searchQuery.trim()) {
@@ -199,9 +163,7 @@ const Movies = () => {
     } else {
       setPreview(null);
       // Apply filtered and sorted movies
-      setDisplayMovies(filteredAndSortedMovies.slice(0, MOVIES_PER_PAGE));
       setPage(1);
-      setHasMore(filteredAndSortedMovies.length > MOVIES_PER_PAGE);
       setIsSearching(false);
     }
   }, [searchQuery, selectedCategory, sortBy, genreFilter]);
@@ -327,7 +289,7 @@ const Movies = () => {
           transformedMovies.forEach(m => seen.add(m.id));
 
           allTopMovies = [...allTopMovies, ...transformedMovies];
-          
+
           // Stop if we have enough movies or reached the end
           if (allTopMovies.length >= 1000 || movies.length === 0) {
             break;
@@ -342,8 +304,6 @@ const Movies = () => {
       allTopMovies = allTopMovies.slice(0, 1000);
 
       setAllMovies(allTopMovies);
-      setDisplayMovies(allTopMovies.slice(0, MOVIES_PER_PAGE));
-      setHasMore(allTopMovies.length > MOVIES_PER_PAGE);
     } catch (error) {
       console.error('Error fetching top movies:', error);
     } finally {
@@ -361,7 +321,7 @@ const Movies = () => {
       setIsSearching(true);
       setLoading(true);
       const { movies } = await searchMovies(query, 1);
-      
+
       const transformedMovies: Movie[] = dedupeById(movies
         .filter(m => m.poster_path)
         .map(m => ({
@@ -378,28 +338,16 @@ const Movies = () => {
 
       if (!isCurrent()) return;
       setPreview({query:searchQuery, items:transformedMovies.slice(0,5)});
-      setAllMovies(transformedMovies);
-      setDisplayMovies(transformedMovies.slice(0, MOVIES_PER_PAGE));
+      setSearchItems(transformedMovies);
       setPage(1);
-      setHasMore(transformedMovies.length > MOVIES_PER_PAGE);
     } catch (error) {
       if (!isCurrent()) return;
+      setSearchItems([]);
       setPreview({query:searchQuery, items:[], error:true});
       console.error('Error searching movies:', error);
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (isCurrent()) { setLoading(false); setIsSearching(false); }
     }
-  };
-
-  const loadMore = () => {
-    const nextPage = page + 1;
-    const start = page * MOVIES_PER_PAGE;
-    const end = start + MOVIES_PER_PAGE;
-
-    const source = filteredAndSortedMovies;
-    setDisplayMovies((prev) => [...prev, ...source.slice(start, end)]);
-    setPage(nextPage);
-    setHasMore(end < source.length);
   };
 
   // Kinopoisk-style rows mode: no active filters/search, trending tab
@@ -697,7 +645,7 @@ const Movies = () => {
               }}
             />
             <p className="text-xs font-semibold text-muted-foreground px-1">
-              <span className="text-foreground">{filtersActive || searchQuery.trim() ? filteredAndSortedMovies.length : allMovies.length}</span> в каталоге
+              <span className="text-foreground">{filtersActive || searchQuery.trim() ? results.length : allMovies.length}</span> в каталоге
             </p>
           </div>
         </div>
@@ -817,7 +765,7 @@ const Movies = () => {
               </div>
             ))}
           </div>
-          
+
           {/* Infinite Scroll Observer */}
           <div ref={observerTarget} className="flex justify-center py-8">
             {hasMore && <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-cyan-500" />}

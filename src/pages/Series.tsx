@@ -15,7 +15,6 @@ import { getPopularSeries, getTrendingSeries, searchSeries, getMoviePosterUrl } 
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useTranslation } from "react-i18next";
 import { ContentStatus } from "@/types/anime";
-import supabase from "@/lib/supabase";
 
 interface Series {
   id: number;
@@ -42,7 +41,7 @@ const SeriesPage = () => {
 
   const [trendingSeries, setTrendingSeriesState] = useState<Series[]>(() => seriesTrendingMemoryCache || []);
   const [allSeries, setAllSeriesState] = useState<Series[]>(() => seriesMemoryCache || []);
-  const [displaySeries, setDisplaySeries] = useState<Series[]>([]);
+  const [searchItems, setSearchItems] = useState<Series[]>([]);
   const [preview, setPreview] = useState<{query:string; items:Series[]; error?:boolean} | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(() => !seriesMemoryCache || seriesMemoryCache.length === 0);
@@ -58,61 +57,13 @@ const SeriesPage = () => {
   };
   const [isSearching, setIsSearching] = useState(false);
   const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
   const [searchResultsTotal, setSearchResultsTotal] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState<ContentStatus | 'all'>('all');
   const [sortBy, setSortBy] = useState<SortOption>('popularity');
   const [genreFilter, setGenreFilter] = useState<GenreFilter>('all');
-  const [userBookmarks, setUserBookmarks] = useState<Set<string>>(new Set());
 
   // Restore scroll after content loads
   useScrollRestore(!loading ? 0 : 50);
-
-  // Load user bookmarks
-  useEffect(() => {
-    loadUserBookmarks();
-  }, []);
-
-  const loadUserBookmarks = async () => {
-    try {
-      const { data: user } = await supabase.auth.getUser();
-      if (!user.user?.id) return;
-
-      const { data } = await supabase
-        .from('content_bookmarks')
-        .select('content_id')
-        .eq('user_id', user.user.id)
-        .eq('content_type', 'series');
-
-      if (data) {
-        setUserBookmarks(new Set(data.map((item: any) => item.content_id.toString())));
-      }
-    } catch (error) {
-      console.error('Error loading bookmarks:', error);
-    }
-  };
-
-  // Infinite scroll observer
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loading && !isSearching) {
-          loadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
-    }
-
-    return () => {
-      if (observerTarget.current) {
-        observer.unobserve(observerTarget.current);
-      }
-    };
-  }, [hasMore, loading, isSearching, page]);
 
   // Apply filters and sorting to all series
   const filteredAndSortedSeries = useMemo(() => {
@@ -150,14 +101,27 @@ const SeriesPage = () => {
     return result;
   }, [allSeries, selectedCategory, sortBy, genreFilter]);
 
-  // Initialize display when allSeries loads (skip if grid already populated)
+  const results = searchQuery.trim() ? searchItems : filteredAndSortedSeries;
+  const displaySeries = results.slice(0, page * SERIES_PER_PAGE);
+  const hasMore = results.length > displaySeries.length;
+
+  // Infinite scroll observer
   useEffect(() => {
-    if (allSeries.length > 0 && displaySeries.length === 0) {
-      setDisplaySeries(filteredAndSortedSeries.slice(0, SERIES_PER_PAGE));
-      setPage(1);
-      setHasMore(filteredAndSortedSeries.length > SERIES_PER_PAGE);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !isSearching) {
+          setPage(page + 1);
+        }
+      },
+      { threshold: 0.1 }
+    );
+
+    if (observerTarget.current) {
+      observer.observe(observerTarget.current);
     }
-  }, [allSeries.length]);
+
+    return () => observer.disconnect();
+  }, [hasMore, loading, isSearching, page, results]);
 
   useEffect(() => {
     if (seriesMemoryCache && seriesMemoryCache.length > 0 && seriesTrendingMemoryCache && seriesTrendingMemoryCache.length > 0) {
@@ -175,9 +139,7 @@ const SeriesPage = () => {
     } else {
       setPreview(null);
       // Apply filtered and sorted series
-      setDisplaySeries(filteredAndSortedSeries.slice(0, SERIES_PER_PAGE));
       setPage(1);
-      setHasMore(filteredAndSortedSeries.length > SERIES_PER_PAGE);
       setIsSearching(false);
     }
   }, [searchQuery, selectedCategory, sortBy, genreFilter]);
@@ -192,7 +154,7 @@ const SeriesPage = () => {
       setIsSearching(true);
       setLoading(true);
       const results = await searchSeries(query);
-      
+
       const transformed = dedupeById(results.results.map((series: any) => ({
         id: series.id,
         title: series.name || series.original_name,
@@ -205,17 +167,15 @@ const SeriesPage = () => {
 
       if (!isCurrent()) return;
       setPreview({query:searchQuery, items:transformed.slice(0,5)});
-      setAllSeries(transformed);
-      setDisplaySeries(transformed.slice(0, SERIES_PER_PAGE));
+      setSearchItems(transformed);
       setSearchResultsTotal(results.total_results);
       setPage(1);
-      setHasMore(transformed.length > SERIES_PER_PAGE);
     } catch (error) {
       if (!isCurrent()) return;
+      setSearchItems([]);
       setPreview({query:searchQuery, items:[], error:true});
       console.error('Error searching series:', error);
-      setAllSeries([]);
-      setDisplaySeries([]);
+
     } finally {
       if (isCurrent()) { setLoading(false); setIsSearching(false); }
     }
@@ -308,17 +268,6 @@ const SeriesPage = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const loadMore = () => {
-    const nextPage = page + 1;
-    const start = page * SERIES_PER_PAGE;
-    const end = start + SERIES_PER_PAGE;
-
-    const source = filteredAndSortedSeries;
-    setDisplaySeries((prev) => [...prev, ...source.slice(start, end)]);
-    setPage(nextPage);
-    setHasMore(end < source.length);
   };
 
   // Kinopoisk-style rows mode: no active filters/search
@@ -496,7 +445,7 @@ const SeriesPage = () => {
               <SeriesCard key={series.id} series={series} totalSeasons={series.totalSeasons} />
             ))}
           </div>
-          
+
           {/* Infinite Scroll Observer */}
           <div ref={observerTarget} className="flex justify-center py-8">
             {hasMore && <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-cyan-500" />}

@@ -1,5 +1,5 @@
 import VisitHistory, { historyPath } from './pages/VisitHistory';
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -12,98 +12,66 @@ import { LanguageProvider } from "@/context/LanguageContext";
 import { BetaProvider } from "@/context/BetaContext";
 import BetaRouteGuard from "./components/BetaRouteGuard";
 
-import Auth from "./pages/Auth";
-import QRAuthPage from "./pages/QRAuthPage";
-import QrScanPage from "./pages/QrScanPage";
+import RouteLoader from "./components/RouteLoader";
 import Layout from "./components/Layout";
-import Movies from "./pages/Movies";
-import ExploreMovies from "./pages/ExploreMovies";
-import MovieDetail from "./pages/MovieDetail";
-import SeriesPage from "./pages/Series";
-import SeriesDetail from "./pages/SeriesDetail";
-import Watch from "./pages/Watch";
-import PlayerHub from "./pages/PlayerHub";
-import PersonPage from "./pages/PersonPage";
-import CompanyPage from "./pages/CompanyPage";
-import StudioPage from "./pages/StudioPage";
-import WSHome from "./pages/ws/WSHome";
-import WSShowPage from "./pages/ws/WSShowPage";
-import Games from "./pages/Games";
-import GameDetail from "./pages/GameDetail";
-import Profile from "./pages/Profile";
-import ProfileEdit from "./pages/ProfileEdit";
-import PlaceholderPage from "./pages/PlaceholderPage";
-import NotFound from "./pages/NotFound";
 import Index from "./pages/Index";
-import Settings from "./pages/Settings";
-import TierLists from "./pages/TierLists";
-import BookmarksNew from "./pages/BookmarksNew";
-import Rated from "./pages/Rated";
-import Top50 from "./pages/Top50";
-import FriendsPage from "./pages/Friends";
 import ScrollRestoration from "./components/ScrollRestoration";
-import Recommendations from "./pages/Recommendations";
-import FileDownload from "./pages/FileDownload";
-import FileDownload2 from "./pages/FileDownload2";
-import FileDownload3 from "./pages/FileDownload3";
-import FileBrowserDownload from "./pages/FileBrowserDownload";
-import YouTubeDownloader from "./pages/YouTubeDownloader";
-import ProfileCard from "./pages/ProfileCard";
-import AdminDashboard from "./pages/AdminDashboard";
-import Tusau from "./pages/Tusau";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { AppProvider } from "@/context/AppContext";
 import { BookmarkProvider } from "@/context/BookmarkContext";
 import { PlaybackProgressProvider } from "@/context/PlaybackProgressContext";
 
-// Task Pages imports
-import Task20 from "./pages/Task20";
-import Task21 from "./pages/Task21";
-import Task22 from "./pages/Task22";
-import Task23 from "./pages/Task23";
-import Task24 from "./pages/Task24";
-import Task25 from "./pages/Task25";
-
-// Workspace imports
-import Workspace from "./pages/Workspace";
-import WorkspaceAuth from "./pages/WorkspaceAuth";
-import WorkspaceProject from "./pages/WorkspaceProject";
-import WorkspaceSettings from "./pages/WorkspaceSettings";
-import WorkspaceInvite from "./pages/WorkspaceInvite";
-
-// Pink Glass Start Page
-import PinkGlassPage from "./pages/PinkGlassPage";
-
-// Batyrhan Start Page
-import BatrPage from "./pages/BatrPage";
-
-import supabase from "@/lib/supabase";
-import { useAnalytics } from "@/hooks/useAnalytics";
-import { Navigate, useParams } from "react-router-dom";
 import "./App.css";
 
-/* Перенаправление /id/custom_name → /profile/userId */
-const ProfileBySlug = () => {
-  const { slug } = useParams<{ slug: string }>();
-  const [target, setTarget] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    supabase
-      .from("profiles")
-      .select("id")
-      .eq("custom_slug", slug)
-      .single()
-      .then(({ data }) => {
-        if (data?.id) setTarget(data.id);
-        else setFailed(true);
-      });
-  }, [slug]);
-
-  if (target) return <Navigate to={`/profile/${target}`} replace />;
-  if (failed) return <Navigate to="/not-found" replace />;
-  return null;
-};
+const Auth = lazy(() => import("./pages/Auth"));
+const QRAuthPage = lazy(() => import("./pages/QRAuthPage"));
+const QrScanPage = lazy(() => import("./pages/QrScanPage"));
+const Movies = lazy(() => import("./pages/Movies"));
+const ExploreMovies = lazy(() => import("./pages/ExploreMovies"));
+const MovieDetail = lazy(() => import("./pages/MovieDetail"));
+const SeriesPage = lazy(() => import("./pages/Series"));
+const SeriesDetail = lazy(() => import("./pages/SeriesDetail"));
+const Watch = lazy(() => import("./pages/Watch"));
+const PlayerHub = lazy(() => import("./pages/PlayerHub"));
+const PersonPage = lazy(() => import("./pages/PersonPage"));
+const CompanyPage = lazy(() => import("./pages/CompanyPage"));
+const StudioPage = lazy(() => import("./pages/StudioPage"));
+const WSHome = lazy(() => import("./pages/ws/WSHome"));
+const WSShowPage = lazy(() => import("./pages/ws/WSShowPage"));
+const Games = lazy(() => import("./pages/Games"));
+const GameDetail = lazy(() => import("./pages/GameDetail"));
+const Profile = lazy(() => import("./pages/Profile"));
+const ProfileEdit = lazy(() => import("./pages/ProfileEdit"));
+const PlaceholderPage = lazy(() => import("./pages/PlaceholderPage"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const Settings = lazy(() => import("./pages/Settings"));
+const TierLists = lazy(() => import("./pages/TierLists"));
+const BookmarksNew = lazy(() => import("./pages/BookmarksNew"));
+const Rated = lazy(() => import("./pages/Rated"));
+const Top50 = lazy(() => import("./pages/Top50"));
+const FriendsPage = lazy(() => import("./pages/Friends"));
+const Recommendations = lazy(() => import("./pages/Recommendations"));
+const FileDownload = lazy(() => import("./pages/FileDownload"));
+const FileDownload2 = lazy(() => import("./pages/FileDownload2"));
+const FileDownload3 = lazy(() => import("./pages/FileDownload3"));
+const FileBrowserDownload = lazy(() => import("./pages/FileBrowserDownload"));
+const YouTubeDownloader = lazy(() => import("./pages/YouTubeDownloader"));
+const ProfileCard = lazy(() => import("./pages/ProfileCard"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const Tusau = lazy(() => import("./pages/Tusau"));
+const Task20 = lazy(() => import("./pages/Task20"));
+const Task21 = lazy(() => import("./pages/Task21"));
+const Task22 = lazy(() => import("./pages/Task22"));
+const Task23 = lazy(() => import("./pages/Task23"));
+const Task24 = lazy(() => import("./pages/Task24"));
+const Task25 = lazy(() => import("./pages/Task25"));
+const Workspace = lazy(() => import("./pages/Workspace"));
+const WorkspaceAuth = lazy(() => import("./pages/WorkspaceAuth"));
+const WorkspaceProject = lazy(() => import("./pages/WorkspaceProject"));
+const WorkspaceSettings = lazy(() => import("./pages/WorkspaceSettings"));
+const WorkspaceInvite = lazy(() => import("./pages/WorkspaceInvite"));
+const PinkGlassPage = lazy(() => import("./pages/PinkGlassPage"));
+const BatrPage = lazy(() => import("./pages/BatrPage"));
 
 const AnalyticsTracker = () => {
   useAnalytics();
@@ -114,48 +82,6 @@ const queryClient = new QueryClient();
 const Lists = lazy(() => import("./pages/lists/Lists"));
 
 const App = () => {
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    console.log("🚀 App component mounted");
-    
-    async function checkSupabase() {
-      try {
-        // Only check Supabase if environment variables are configured
-        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-        const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-        
-        if (!supabaseUrl || !supabaseAnonKey) {
-          console.warn("⚠️  Supabase переменные окружения не установлены");
-          return;
-        }
-        
-        console.log("🔍 Проверка подключения Supabase...");
-        const { data, error } = await supabase.from("comments").select("*").limit(1);
-        if (error) {
-          console.error("❌ Ошибка Supabase:", error.message);
-        } else {
-          console.log("✅ Подключение к Supabase успешно:", data);
-        }
-      } catch (err) {
-        console.error("❌ Ошибка при подключении к Supabase:", err);
-      }
-    }
-
-    checkSupabase();
-  }, []);
-
-  if (error) {
-    return (
-      <div style={{ width: '100%', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#1a1a1a', color: 'white' }}>
-        <div style={{ textAlign: 'center' }}>
-          <h1>Error</h1>
-          <p>{error}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
@@ -171,6 +97,7 @@ const App = () => {
                 <BrowserRouter>
                 <ScrollRestoration />
                 <AnalyticsTracker />
+                <Suspense fallback={<RouteLoader />}>
                 <Routes>
                   <Route path="/auth" element={<Auth />} />
                   <Route path="/qr-auth" element={<QRAuthPage />} />
@@ -247,6 +174,7 @@ const App = () => {
 
                   <Route path="*" element={<NotFound />} />
                 </Routes>
+                </Suspense>
               </BrowserRouter>
             </TooltipProvider>
                 </PlaybackProgressProvider>
