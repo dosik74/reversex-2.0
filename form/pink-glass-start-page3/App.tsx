@@ -343,7 +343,7 @@ const App: React.FC = () => {
             <main className="flex-1 flex flex-col items-center justify-center -mt-8 px-4 w-full">
             <div className="mb-8 animate-fade-in-down flex justify-center">
                 <a 
-                href="https://reversex.vercel.app/" 
+                href="https://reversex-2-0.vercel.app/"
                 className="cursor-pointer block group"
                 title="ReverseX"
                 >

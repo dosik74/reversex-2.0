@@ -189,7 +189,7 @@ const App: React.FC = () => {
           {/* Logo */}
           <div className="mb-12 animate-fade-in-down flex justify-center">
              <a 
-               href="https://reversex.vercel.app/" 
+               href="https://reversex-2-0.vercel.app/"
                className="cursor-pointer block group"
                title="ReverseX"
              >

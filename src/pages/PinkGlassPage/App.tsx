@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Settings, User, LogOut, Cloud, CloudUpload, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { BACKGROUNDS } from './constants';
 import { useGlobal } from './context/GlobalContext';
+import Launcher from './components/Launcher';
 import SearchBar from './components/SearchBar';
 import AppMenu from './components/AppMenu';
 import OSCurtain from './components/OSCurtain';
@@ -346,27 +347,8 @@ const App: React.FC = () => {
             </header>
 
             <main className="flex-1 flex flex-col items-center justify-center -mt-8 px-4 w-full">
-            <div className="mb-8 animate-fade-in-down flex flex-col items-center">
-                <button
-                    onClick={() => setIsUrlModalOpen(true)}
-                    className="mb-2 p-1.5 rounded-full bg-white/5 hover:bg-white/20 text-white/50 hover:text-white backdrop-blur-md border border-white/5 transition-all duration-300 hover:scale-110 shadow-lg"
-                    title="Open URL"
-                >
-                    <LinkIcon size={14} />
-                </button>
-                <a 
-                href="https://reversex.vercel.app/" 
-                className="cursor-pointer block group"
-                title="ReverseX"
-                >
-                    <img 
-                    src="./logo.png" 
-                    alt="Logo" 
-                    className="h-24 md:h-28 w-auto drop-shadow-[0_0_15px_rgba(var(--theme-rgb),0.4)] transition-transform duration-500 group-hover:scale-105"
-                    />
-                </a>
-            </div>
-            
+            <Launcher language={settings.language} openUrl={() => setIsUrlModalOpen(true)} />
+
             <SearchBar engine={settings.searchEngine} language={settings.language} />
             
             <div className="animate-fade-in-up w-full flex justify-center">
