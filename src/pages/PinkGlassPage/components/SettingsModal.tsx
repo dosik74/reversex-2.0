@@ -5,15 +5,18 @@ import { X, Upload, Zap, Eye, Clock, Monitor, Image, Globe, Palette, Film, Downl
 import { useGlobal } from '../context/GlobalContext';
 import { TRANSLATIONS } from '../constants';
 import { saveVideo, deleteVideo } from '../utils/db';
+import { extractWallpaper, validateWallpaper } from '../utils/wallpaper';
+import { WallpaperControls } from './Wallpaper';
 import AuthModal from './AuthModal';
 
 interface SettingsModalProps {
   onClose: () => void;
+  onEdit: () => void;
 }
 
 type Tab = 'general' | 'profile';
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onEdit }) => {
   const { settings, updateSettings, importData, exportData, user, logout, lastSynced } = useGlobal();
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const [showLogin, setShowLogin] = useState(false);
@@ -37,16 +40,25 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
     }
   };
 
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState('');
+  const ru = settings.language === 'ru';
   const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-          await saveVideo(file);
-          updateSettings({ customVideo: true, customBackground: null });
-      } catch (err) {
-          console.error("Video save failed", err);
-          alert("Failed to save video.");
-      }
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || busy) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const media = await extractWallpaper(file, ru);
+      await validateWallpaper(media,ru);
+      await saveVideo(media);
+      updateSettings({ customVideo:true, customBackground:null, wallpaperRevision:Date.now() });
+      setNotice((ru?'Фон установлен · ':'Applied · ')+media.name);
+    } catch (err) {
+      setNotice(err instanceof Error && err.name === 'Error' ? err.message :
+        ru?'Не удалось сохранить фон. Проверьте файл и свободное место.':'Check your file and available storage.');
+    } finally { setBusy(false); }
   };
 
   const handleJsonImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -66,6 +78,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
   const clearVideo = async () => {
       try {
           await deleteVideo();
+          setNotice("");
           updateSettings({ customVideo: false });
       } catch (err) {
           console.error("Failed to delete video", err);
@@ -77,7 +90,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-md glass-panel rounded-3xl shadow-2xl relative flex flex-col max-h-[85vh]">
         
         {/* Header with Tabs */}
@@ -111,6 +124,26 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
             
             {activeTab === 'general' ? (
                 <>
+                <div
+                  className="w-full p-4 flex gap-3 items-center rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 text-left transition-colors">
+                  <Sliders size={18} className="theme-text-accent"/>
+                  <span className="flex-1 text-sm font-semibold">{ru?'Конструктор страницы':'Page builder'}
+                    <span className="block text-xs font-normal text-white/60 mt-1">{ru?'Положение, размеры и видимость блоков':'Position, size and visibility'}</span>
+                  </span>
+                  <button type="button" role="switch" aria-label={ru?'Использовать свой макет':'Use custom layout'}
+                    aria-checked={settings.layoutEnabled ?? !!settings.pageLayout}
+                    disabled={busy}
+                    onClick={()=>{
+                      if(!settings.pageLayout) onEdit();
+                      else updateSettings({layoutEnabled:settings.layoutEnabled===false});
+                    }}
+                    className="group w-10 rounded-full p-1 bg-white/20 aria-checked:bg-[var(--theme-color)]">
+                    <span className="block w-4 h-4 rounded-full bg-white transition-transform group-aria-checked:translate-x-4"/>
+                  </button>
+                </div>
+                <button onClick={onEdit} disabled={busy} className="w-full rounded-xl theme-bg-accent py-2.5 text-sm hover:bg-white/15">
+                  {ru?'Настроить макет':'Edit layout'}
+                </button>
                 {/* Appearance */}
                 <section className="space-y-3">
                     <h3 className="theme-text-accent text-xs font-bold uppercase tracking-widest flex items-center gap-2">
@@ -160,14 +193,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                         <span className="text-white text-sm block mb-2">{t.customVideo}</span>
                         <div className="flex gap-2">
                             <button 
-                                onClick={() => videoInputRef.current?.click()}
+                                disabled={busy} onClick={() => videoInputRef.current?.click()}
                                 className="flex-1 py-2 px-3 theme-bg-accent hover:bg-white/10 theme-text-accent rounded-lg text-xs font-medium flex items-center justify-center gap-2 transition-all border theme-border"
                             >
-                                <Film size={14}/> {t.uploadVideo}
+                                <Film size={14}/> {busy ? (ru?'Загрузка…':'Loading…') : (ru?'Видео, GIF или ZIP':'Video, GIF or ZIP')}
                             </button>
                             {settings.customVideo && (
                                 <button 
-                                    onClick={clearVideo}
+                                    disabled={busy} onClick={clearVideo}
                                     className="py-2 px-3 bg-red-500/20 hover:bg-red-500/30 text-red-100 rounded-lg text-xs transition-all border border-red-500/20"
                                 >
                                     {t.reset}
@@ -175,12 +208,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                             )}
                             <input 
                                 type="file" 
-                                accept="video/*" 
+                                accept="video/*,image/gif,image/webp,image/apng,.zip,application/zip"
                                 ref={videoInputRef} 
                                 className="hidden" 
                                 onChange={handleVideoUpload}
                             />
                         </div>
+                        <p className="mt-2 text-xs text-white/60">{ru?'ZIP до 256 МБ. Для scene.pkg используется превью GIF или видео. Фон хранится на этом устройстве.':'ZIP up to 256 MB. Scene packages use the GIF preview or video. Stored on this device.'}</p>
+                        <p role="status" className="mt-1 text-xs break-all">{notice}</p>
+                        {settings.customVideo && <WallpaperControls/>}
                     </div>
 
                     <div className="p-3 rounded-xl bg-black/20">

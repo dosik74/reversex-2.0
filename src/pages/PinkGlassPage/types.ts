@@ -16,7 +16,18 @@ export interface AppItem {
   icon: string; // Changed to string for URL
 }
 
+export type BlockId = 'bar'|'clock'|'header'|'logo'|'search'|'grid'|'footer';
+export type PageLayout = Partial<Record<BlockId,{ x?:number; y?:number; size?:number; hidden?:boolean }>>;
+
 export interface AppSettings {
+  layoutEnabled?: boolean;
+  pageLayout?: PageLayout;
+  wallpaperRevision?: number;
+  wallpaperScale?: number;
+  wallpaperX?: number;
+  wallpaperY?: number;
+  wallpaperDim?: number;
+  wallpaperFit?: 'cover'|'contain'|'fill';
   blurAmount: number; // px
   isAnimationEnabled: boolean;
   timeFormat: '12h' | '24h';

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { Settings, User, LogOut, Cloud, CloudUpload, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { BACKGROUNDS } from './constants';
 import { useGlobal } from './context/GlobalContext';
@@ -14,7 +14,8 @@ import SettingsModal from './components/SettingsModal';
 import AuthModal from './components/AuthModal';
 import TopNav from './components/TopNav';
 import Clock from './components/Clock';
-import { getVideo } from './utils/db';
+import { Wallpaper } from './components/Wallpaper';
+import { Builder, Block } from './components/Builder';
 import { supabase } from './utils/supabaseClient';
 import { WhiteWaveSvg, DarkWaveSvg, DotWavesSvg, CarbonSvg, CircuitSvg } from './components/SvgBackgrounds';
 import { 
@@ -49,7 +50,7 @@ const hexToRgb = (hex: string) => {
 
 const App: React.FC = () => {
   const { 
-    settings, updateSettings, bgIndex, setBgIndex, user, isSyncing,
+    settings, bgIndex, setBgIndex, user, isSyncing,
     topLinks, setTopLinks,
     bookmarks, setBookmarks
   } = useGlobal();
@@ -58,8 +59,7 @@ const App: React.FC = () => {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isUrlModalOpen, setIsUrlModalOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const [editing,setEditing] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeItem, setActiveItem] = useState<Bookmark | null>(null);
   const [isOSCurtainOpen, setIsOSCurtainOpen] = useState(false);
@@ -187,39 +187,6 @@ const App: React.FC = () => {
 
   // --- End DND Logic ---
 
-  // Handle Video Loading from IDB
-  useEffect(() => {
-    let active = true;
-    if (settings.customVideo) {
-        getVideo().then((blob) => {
-            if (active && blob) {
-                const url = URL.createObjectURL(blob);
-                setVideoUrl(url);
-            } else if (active && !blob) {
-                updateSettings({ customVideo: false });
-            }
-        }).catch(err => {
-            console.error("Failed to load video", err);
-            updateSettings({ customVideo: false });
-        });
-    } else {
-        setVideoUrl(null);
-    }
-    
-    return () => {
-        active = false;
-        if (videoUrl) URL.revokeObjectURL(videoUrl);
-    };
-  }, [settings.customVideo]);
-
-  // Ensure video plays when URL updates
-  useEffect(() => {
-    if (videoRef.current && videoUrl) {
-      videoRef.current.load();
-      videoRef.current.play().catch(e => console.log("Auto-play blocked", e));
-    }
-  }, [videoUrl]);
-
   const handleLogout = async () => {
       await supabase.auth.signOut();
   };
@@ -276,15 +243,7 @@ const App: React.FC = () => {
 
         {/* Background Layer System */}
         <div className="absolute inset-0 overflow-hidden z-0 bg-[#000]">
-            <video 
-            ref={videoRef}
-            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-in-out ${videoUrl ? 'opacity-100' : 'opacity-0'}`}
-            src={videoUrl || undefined}
-            autoPlay muted loop playsInline
-            />
-            <div className={`absolute inset-0 bg-black/40 transition-opacity duration-1000 ${videoUrl ? 'opacity-100' : 'opacity-0'}`} />
-            <div 
-                className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${videoUrl ? 'opacity-0' : 'opacity-100'}`}
+            <div className="absolute inset-0"
                 style={{ 
                     background: settings.customBackground ? `url(${settings.customBackground}) center/cover no-repeat` : currentBgValue 
                 }}
@@ -297,17 +256,19 @@ const App: React.FC = () => {
                 <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 pointer-events-none mix-blend-overlay" />
                 <div className={`absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20 pointer-events-none ${!settings.customBackground && settings.isAnimationEnabled && !currentSvgId ? 'animate-gradient-slow' : ''}`} />
             </div>
+            <Wallpaper />
         </div>
 
+        <Builder editing={editing} close={()=>setEditing(false)}>
         {/* Fixed Infinite Bar at absolute top */}
-        <InfiniteBar language={settings.language} />
+        <Block id="bar"><InfiniteBar language={settings.language} /></Block>
 
         {/* Main Content Area */}
         <div className="relative z-10 w-full h-full flex flex-col pt-12">
             
-            <Clock format={settings.timeFormat} />
+            <Block id="clock"><Clock format={settings.timeFormat} /></Block>
 
-            <header className="flex justify-end items-center p-4 pr-6 gap-2 mt-2">
+            <Block id="header"><header className="flex justify-end items-center p-4 pr-6 gap-2 mt-2">
                 <TopNav language={settings.language} />
                 
                 {user ? (
@@ -344,37 +305,38 @@ const App: React.FC = () => {
                 )}
 
                 <AppMenu language={settings.language} />
-            </header>
+            </header></Block>
 
             <main className="flex-1 flex flex-col items-center justify-center -mt-8 px-4 w-full">
-            <Launcher language={settings.language} openUrl={() => setIsUrlModalOpen(true)} />
+            <Block id="logo"><Launcher language={settings.language} openUrl={() => setIsUrlModalOpen(true)} /></Block>
 
-            <SearchBar engine={settings.searchEngine} language={settings.language} />
+            <Block id="search"><SearchBar engine={settings.searchEngine} language={settings.language} /></Block>
             
-            <div className="animate-fade-in-up w-full flex justify-center">
+            <Block id="grid"><div className="animate-fade-in-up w-full flex justify-center">
                 <BookmarkGrid language={settings.language} />
-            </div>
+            </div></Block>
             </main>
 
-            <footer className="p-8 flex justify-center animate-fade-in-up pb-12 relative">
+            <Block id="footer"><footer className="p-8 flex justify-center animate-fade-in-up pb-12 relative">
             {!settings.lockBackground && !settings.customBackground && !settings.customVideo && (
                 <BackgroundSwitcher 
                     currentIndex={bgIndex}
                     onSwitch={setBgIndex}
                 />
             )}
-            </footer>
+            </footer></Block>
         </div>
+        </Builder>
 
         <button 
-            onClick={() => setIsSettingsOpen(true)}
+            hidden={editing} onClick={() => setIsSettingsOpen(true)}
             className="fixed bottom-6 right-6 p-3 rounded-full bg-black/20 hover:bg-[rgba(var(--theme-rgb),0.4)] backdrop-blur-md text-white/70 hover:text-white transition-all duration-300 z-40 border border-white/5 hover:rotate-90"
-            title="Settings"
+            title={editing ? "Cancel" : "Settings"}
         >
             <Settings size={20} />
         </button>
 
-        {isSettingsOpen && <SettingsModal onClose={() => setIsSettingsOpen(false)} />}
+        {isSettingsOpen && <SettingsModal onEdit={()=>{setIsSettingsOpen(false);setEditing(true);}} onClose={() => setIsSettingsOpen(false)} />}
         {isAuthOpen && <AuthModal language={settings.language} onClose={() => setIsAuthOpen(false)} />}
 
         <button

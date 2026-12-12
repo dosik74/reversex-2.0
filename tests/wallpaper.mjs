@@ -1,0 +1,14 @@
+import {zipSync,strToU8} from 'fflate';
+import {extractWallpaper} from '../src/pages/PinkGlassPage/utils/wallpaper.ts';
+import assert from 'node:assert/strict';
+const zip = entries => new File([zipSync(entries)], 'wallpaper.zip');
+const scene = {'demo/scene.pkg':strToU8('scene'),'demo/project.json':strToU8('{}'),'demo/shaders/test':strToU8('shader')};
+const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64');
+const pack={...scene,'demo/preview.gif':gif};
+const result=await extractWallpaper(zip(pack),true);
+assert.equal(result.type,'image/gif');
+assert.deepEqual(Buffer.from(await result.arrayBuffer()),gif);
+assert.equal((await extractWallpaper(zip({...pack,'demo/background.mp4':strToU8('movie')}),true)).type,'video/mp4');
+await assert.rejects(extractWallpaper(zip(scene),true),/preview.gif/);
+await assert.rejects(extractWallpaper(new File(['bad'],'bad.zip'),true));
+console.log('ZIP selection, preview bytes, unsupported and corrupt archives passed');
