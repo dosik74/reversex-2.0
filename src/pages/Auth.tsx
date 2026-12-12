@@ -1,3 +1,4 @@
+import { siteLogo } from "@/brand";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -243,7 +244,7 @@ const Auth = () => {
         </div>
         <div className="text-center mb-8">
           <img
-            src="/logo.png"
+            src={siteLogo}
             alt="ReverseX"
             className="h-24 w-auto mx-auto mb-4"
           />

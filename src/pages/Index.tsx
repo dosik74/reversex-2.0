@@ -1,3 +1,4 @@
+import { siteLogo } from "@/brand";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Search, Film, TrendingUp, Gamepad2, ArrowRight, Bookmark, Sparkles, Users, X, Loader2 } from "lucide-react";
@@ -173,7 +174,7 @@ const Index = () => {
           {/* Левая часть */}
           <div className="min-w-0">
             <motion.img
-              src="/logo.png"
+              src={siteLogo}
               alt="ReverseX"
               className="h-12 sm:h-16 md:h-20 w-auto object-contain mb-4 sm:mb-6"
               initial={{ opacity: 0, scale: 0.8 }}
@@ -298,7 +299,7 @@ const Index = () => {
               <span className="absolute bottom-4 right-8 w-2 h-2 rounded-full bg-primary shadow-[0_0_16px_hsl(256_45%_58%)]" />
             </motion.div>
             <motion.img
-              src="/logo.png"
+              src={siteLogo}
               alt=""
               className="relative w-60 object-contain drop-shadow-2xl"
               animate={{ y: [0, -16, 0], rotate: [0, 2, 0, -2, 0] }}

@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "logo:classic": "node scripts/logo.mjs classic",
+    "logo:gold": "node scripts/logo.mjs gold",
     "dev": "vite",
     "server": "node server.js",
     "dev:full": "concurrently \"npm run server\" \"npm run dev\"",

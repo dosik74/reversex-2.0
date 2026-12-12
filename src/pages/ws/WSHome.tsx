@@ -1,3 +1,4 @@
+import { siteLogo } from "@/brand";
 import { useState, useMemo } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Search, Tv } from 'lucide-react';
@@ -25,7 +26,7 @@ export default function WSHome() {
         <div className="flex flex-col md:flex-row items-center gap-6 md:gap-10 py-8">
           <div className="flex-shrink-0">
             <img
-              src="/logo.png"
+              src={siteLogo}
               alt="ReverseX"
               className="h-24 md:h-32 w-auto drop-shadow-[0_0_30px_rgba(255,0,255,0.3)]"
             />

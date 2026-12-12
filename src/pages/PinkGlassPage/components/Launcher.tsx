@@ -1,3 +1,4 @@
+import { siteLogo } from "@/brand";
 import { Bookmark, Layers, Link } from 'lucide-react';
 import './launcher.css';
 
@@ -26,7 +27,7 @@ export default function Launcher({ language, openUrl }: {
         </a>
       </div>
       <a className="rx-launch-logo" href={home} title="ReverseX">
-        <img src="/logo.png" alt="ReverseX" className="h-24 md:h-28 w-auto" />
+        <img src={siteLogo} alt="ReverseX" className="h-24 md:h-28 w-auto" />
       </a>
     </div>
   );

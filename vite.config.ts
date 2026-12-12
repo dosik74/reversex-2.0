@@ -1,3 +1,4 @@
+import { siteLogo } from "./src/brand";
 import { defineConfig, type Plugin } from "vite";
 import episodeRating from "./api/episode-rating.js";
 import russianPlayers from "./api/russian-players.js";
@@ -17,6 +18,11 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [{
+    name: "site-logo",
+    transformIndexHtml: { order: "pre", handler(html) {
+      return html.replaceAll("%SITE_LOGO%", siteLogo);
+    } },
+  }, {
     name: "episode-rating-api",
     configureServer(server) {
       server.middlewares.use("/api/episode-rating", episodeRating);

@@ -1,3 +1,4 @@
+import { siteLogo } from "@/brand";
 import { Suspense } from "react";
 import RouteLoader from "./RouteLoader";
 import { useState, useEffect } from "react";
@@ -289,7 +290,7 @@ const Layout = () => {
       <header className="md:hidden sticky top-0 z-40 px-3 pt-2 pb-2 bg-background/85 backdrop-blur-xl border-b border-border/60">
         <div className="flex items-center justify-between gap-2 min-w-0">
           <Link to="/" className="flex items-center gap-2 min-w-0 shrink-0">
-            <img src="/logo.png" alt="ReverseX" className="h-7 w-auto object-contain" />
+            <img src={siteLogo} alt="ReverseX" className="h-7 w-auto object-contain" />
             <span className="font-grotesk font-bold text-base tracking-tight truncate">ReverseX</span>
           </Link>
 
@@ -416,7 +417,7 @@ const Layout = () => {
           <div className="flex items-center justify-between h-14 pl-3 pr-2.5 rounded-full border border-white/10 bg-black/60 backdrop-blur-2xl shadow-[0_8px_40px_rgba(0,0,0,0.6),0_0_24px_hsl(190_90%_50%/0.12)] pointer-events-auto">
             <Link to="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
               <img
-                src="/logo.png"
+                src={siteLogo}
                 alt="ReverseX"
                 className="h-7 md:h-8 w-auto object-contain"
               />

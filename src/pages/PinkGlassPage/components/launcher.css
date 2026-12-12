@@ -104,3 +104,7 @@
     transition: none;
   }
 }
+
+.rx-launch-logo:has(img[src="/logo-gold.png"])::before {
+  background: linear-gradient(150deg, #ffdb44, #9b3912);
+}

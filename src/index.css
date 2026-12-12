@@ -347,3 +347,5 @@ All colors MUST be HSL.
     letter-spacing: -0.16em;
   }
 }
+
+img[src="/logo-gold.png"] { border-radius: 22%; }
