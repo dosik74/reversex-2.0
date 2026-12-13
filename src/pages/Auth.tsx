@@ -1,5 +1,7 @@
+import AccountIdentity from "@/components/AccountIdentity";
 import { siteLogo } from "@/brand";
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useAppContext } from "@/context/AppContext";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import supabase from "@/utils/supabase";
@@ -39,19 +41,10 @@ const Auth = () => {
   const [mfaPending, setMfaPending] = useState<{ factorId: string; challengeId: string } | null>(null);
   const [mfaCode, setMfaCode] = useState('');
 
-  // Если уже залогинен — показываем это явно, а не форму входа
-  const [currentUserLabel, setCurrentUserLabel] = useState<string | null>(null);
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setCurrentUserLabel(session.user.user_metadata?.username || session.user.email || null);
-      }
-    });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
-      setCurrentUserLabel(session?.user ? (session.user.user_metadata?.username || session.user.email) : null);
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  const { user: currentUser } = useAppContext();
+  const showLogin = (message: string) => toast.success(message, {
+    description: <AccountIdentity compact />, duration: 6500,
+  });
 
   const fail = (message: string) => {
     const mapped = /invalid login credentials/i.test(message || '')
@@ -105,7 +98,7 @@ const Auth = () => {
       // MFA проверить не удалось — пускаем дальше, иначе можно вообще не войти
     }
     saveQrAccount(user, username);
-    toast.success('Вы успешно вошли!');
+    showLogin('Вы успешно вошли!');
     redirectAfterLogin();
   };
 
@@ -123,7 +116,7 @@ const Auth = () => {
       if (error) throw error;
       setMfaPending(null);
       setMfaCode('');
-      toast.success('Вы успешно вошли!');
+      showLogin('Вы успешно вошли!');
       redirectAfterLogin();
     } catch (error: any) {
       fail('Неверный код 2FA. Попробуйте ещё раз.');
@@ -189,7 +182,7 @@ const Auth = () => {
       }
 
       if (data.user) saveQrAccount(data.user, username);
-      toast.success('Аккаунт создан! Добро пожаловать.');
+      showLogin('Аккаунт создан! Добро пожаловать.');
       redirectAfterLogin();
     } catch (error: any) {
       if (/already registered|already exists|duplicate|User already/i.test(error.message || '')) {
@@ -251,14 +244,14 @@ const Auth = () => {
           <p className="text-muted-foreground">{t('auth.tagline')}</p>
         </div>
 
-        {currentUserLabel && !mfaPending ? (
+        {currentUser && !mfaPending && !loading ? (
           <Card className="card-glow">
             <CardHeader className="text-center">
               <span className="inline-flex w-14 h-14 rounded-full bg-green-500/15 items-center justify-center mx-auto mb-2">
                 <span className="text-2xl">✓</span>
               </span>
               <CardTitle>{t('auth.loggedIn')}</CardTitle>
-              <CardDescription>{currentUserLabel}</CardDescription>
+              <AccountIdentity />
               <Link to="/auth/recovery" className="text-sm text-primary hover:underline">{t('auth.forgotLink')}</Link>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -270,7 +263,6 @@ const Auth = () => {
                 className="w-full"
                 onClick={async () => {
                   await supabase.auth.signOut();
-                  setCurrentUserLabel(null);
                 }}
               >
                 {t('auth.signOut')}
@@ -281,7 +273,7 @@ const Auth = () => {
         <Card className="card-glow">
           <CardHeader>
             <CardTitle>{t('auth.welcome')}</CardTitle>
-            <CardDescription>Вход и регистрация по юзернейму и паролю</CardDescription>
+            <CardDescription>Вход по логину или почте</CardDescription>
           </CardHeader>
           <CardContent>
             <Button
@@ -350,7 +342,7 @@ const Auth = () => {
                       name="username"
                       type="text"
                       autoComplete="username"
-                      placeholder="ваш_юзернейм"
+                      placeholder="username / email"
                       required
                     />
                   </div>
@@ -429,7 +421,7 @@ const Auth = () => {
       open={showQRAuth}
       onClose={() => setShowQRAuth(false)}
       onSuccess={async () => {
-        toast.success('Вы вошли через QR!');
+        showLogin('Вы вошли через QR!');
         navigate('/');
       }}
     />

@@ -1,3 +1,4 @@
+import AccountIdentity from "@/components/AccountIdentity";
 import WallpaperGallery from './WallpaperGallery';
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Globe2 as EngineIcon } from "lucide-react";
@@ -338,7 +339,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
                         </div>
                         {user ? (
                             <>
-                                <h3 className="text-lg font-semibold text-white">{user.email}</h3>
+                                <div className="w-full text-white"><AccountIdentity /></div>
                                 <p className="text-xs text-white/50 mt-1 flex items-center gap-1">
                                     {syncError?<button className="text-amber-300" onClick={retry}>{ru?'Ошибка синхронизации · Повторить':'Sync failed · Retry'}</button>:isSyncing?(ru?'Сохранение…':'Saving…'):t.lastSynced} · <span className="text-white/80">{lastSynced ? lastSynced.toLocaleTimeString() : t.never}</span>
                                 </p>

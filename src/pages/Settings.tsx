@@ -1,3 +1,4 @@
+import AccountIdentity from "@/components/AccountIdentity";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -126,6 +127,7 @@ const Settings = () => {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2 rounded-xl bg-secondary/30 px-4 py-3"><AccountIdentity /></div>
                   <button
                     type="button"
                     onClick={() => navigate(username ? `/${username}/edit` : `/profile/${currentUserId}/edit`)}

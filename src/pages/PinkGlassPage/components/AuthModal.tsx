@@ -1,3 +1,5 @@
+import AccountIdentity from "@/components/AccountIdentity";
+import { toast } from "sonner";
 import React, { useState } from 'react';
 import { X, Mail, Lock, LogIn, UserPlus, CheckCircle } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
@@ -58,6 +60,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ language, onClose }) => {
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        toast.success(language === "ru" ? "Вы вошли" : "Signed in", {description: <AccountIdentity compact />, duration: 6500});
         onClose();
       }
     } catch (err: any) {
