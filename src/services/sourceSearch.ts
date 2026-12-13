@@ -1,18 +1,60 @@
-type Option = { value: string; label: string; state?: string };
+type Option = {
+  value: string; label: string; state?: string; lang?: string; language?: string;
+  height?: number; bitrateBps?: number; bitrateMbps?: number;
+};
 type Field = 'server' | 'source' | 'audio' | 'quality';
 type State = Partial<Record<Field, string>> & {
   servers?: Option[]; sources?: Option[]; audios?: Option[]; qualities?: Option[];
 };
+export type StreamChoices = { audio: Option[]; quality: Option[]; currentAudio?: string; currentQuality?: string };
 const options = (value?: Option[]) => Array.isArray(value)
-  ? value.filter(item => typeof item?.label === 'string' && typeof item.value === 'string') : [];
-const russian = (item: Option) =>
-  /(?:^|[^\p{L}])(?:ru|rus|russian|рус(?:ский|ская|ское)?)(?:$|[^\p{L}])/iu.test(item.label);
-const height = (item: Option) => /4k|uhd/i.test(item.label) ? 2160 : Number(/(\d{3,4})p/i.exec(item.label)?.[1] || 0);
+  ? value.filter(item => typeof item?.label === 'string' && typeof item.value === 'string' && item.state !== 'failed') : [];
+
+function russian(item: Option) {
+  if (/субтит|subtitles?|(?:^|\W)subs?\b|комментари|commentary|аудиоописан/iu.test(item.label)) return false;
+  const lang = item.lang || item.language;
+  if (lang && /^(ru|rus|russian)(?:[-_]|$)/i.test(lang)) return true;
+  if (lang && !/^(und|unknown)$/i.test(lang)) return false;
+  return /(?:^|[^\p{L}])(?:ru|rus|russian|рус(?:ский|ская|ское|ские)?|дубляж|дублированн(?:ый|ая|ое)|многоголос(?:ый|ая|ое)|двухголос(?:ый|ая|ое)|одноголос(?:ый|ая|ое))(?:$|[^\p{L}])/iu.test(item.label);
+}
+
+function audioPriority(item: Option) {
+  const label = item.label;
+  const rank = /дубляж|дублирован|\bdub\b/i.test(label) ? 30 :
+    /многоголос|\bmvo\b/i.test(label) ? 20 : /одноголос|любительск/i.test(label) ? 0 : 10;
+  return rank + Number(/5\.1|7\.1|atmos/i.test(label));
+}
+
+function height(item: Option) {
+  if (Number.isFinite(item.height)) return Number(item.height);
+  const label = item.label.trim();
+  if (/^auto|^авто/i.test(label)) return 0;
+  const pixels = /\d{3,4}\s*[xх×]\s*(\d{3,4})|(?:^|\D)(\d{3,4})\s*[pр]|^(\d{3,4})$/i.exec(label);
+  if (pixels) return Number(pixels[1] || pixels[2] || pixels[3]);
+  if (/\b4k\b|\buhd\b/i.test(label)) return 2160;
+  return /full\s*hd|\bfhd\b/i.test(label) ? 1080 : 0;
+}
+
+export function mbps(item: Option) {
+  if (Number(item.bitrateBps) > 0) return Number(item.bitrateBps) / 1e6;
+  if (Number(item.bitrateMbps) > 0) return Number(item.bitrateMbps);
+  const match = /(\d+(?:[.,]\d+)?)\s*(mbps|mb\/s|мбит\/с|kbps|кбит\/с)/i.exec(item.label);
+  return match ? Number(match[1].replace(',', '.')) / (/^[kк]/i.test(match[2]) ? 1000 : 1) : 0;
+}
+
+export function streamChoices(state: State): StreamChoices {
+  return {
+    currentAudio: state.audio, currentQuality: state.quality,
+    audio: options(state.audios).filter(russian).sort((a,b) => audioPriority(b)-audioPriority(a)),
+    quality: options(state.qualities).filter(q => height(q) >= 1080 && (!mbps(q) || mbps(q) >= 5))
+      .sort((a,b) => height(b)-height(a) || mbps(b)-mbps(a)),
+  };
+}
 
 // A selection request is only successful when a later snapshot confirms both settings.
 export function createSourceSearch(
   select: (field: Field, value: string) => void,
-  report: (match: { audio: string; quality: string } | null) => void,
+  report: (match: { audio: string; quality: string } | null, choices?: StreamChoices) => void,
   exhausted: () => void,
   timeoutMs = 6000,
 ) {
@@ -24,7 +66,9 @@ export function createSourceSearch(
   let pending: { field: Field; value: string } | undefined;
   let stopped = false;
   let matched = false;
+  let initialized = false;
   let timer: ReturnType<typeof setTimeout>;
+  let attempts = 0;
   const arm = () => { clearTimeout(timer); timer = setTimeout(advance, timeoutMs); };
   function request(field: Field, value: string) {
     if (field === 'quality' || field === 'audio') {
@@ -39,7 +83,9 @@ export function createSourceSearch(
   function advance() {
     if (stopped) return;
     pending = undefined;
+    initialized = false;
     if (matched) { matched = false; report(null); }
+    if (++attempts > 5) { stopped = true; clearTimeout(timer); exhausted(); return; }
     const source = options(state.sources).find(item => russian(item) && item.value !== state.source &&
       !triedSources.has(JSON.stringify([state.server, item.value])));
     if (source) {
@@ -60,6 +106,14 @@ export function createSourceSearch(
   }
   arm();
   return {
+    choose(field: 'audio' | 'quality', value: string) {
+      if (stopped || !matched || pending || state[field] === value) return;
+      if (!streamChoices(state)[field].some(item => item.value === value)) return;
+      requestedSettings.clear();
+      matched = false;
+      report(null);
+      request(field, value);
+    },
     update(next: State) {
       if (stopped) return;
       if (pending && next[pending.field] !== pending.value) return;
@@ -68,22 +122,33 @@ export function createSourceSearch(
       if (next.servers?.length) servers = options(next.servers);
       if (next.server) triedServers.add(next.server);
       const audios = options(next.audios);
-      const activeAudio = audios.find(item => item.value === next.audio && russian(item));
+      const choices = streamChoices(next);
+      const activeAudio = choices.audio.find(item => item.value === next.audio);
       const activeSource = options(next.sources).find(item => item.value === next.source && russian(item));
       const audio = activeAudio || (!audios.length && activeSource);
-      const qualities = options(next.qualities).filter(item => height(item) >= 1080);
+      const qualities = choices.quality;
       const quality = qualities.find(item => item.value === next.quality);
+      if (matched && (!audio || !quality)) { matched = false; report(null); arm(); }
+      // Prefer a dub on initial selection, then respect the viewer's changes.
+      const bestAudio = choices.audio[0];
+      if ((!initialized || !activeAudio) && bestAudio && next.audio !== bestAudio.value) {
+        request('audio',bestAudio.value);
+        if (pending) return;
+      }
+      const best = qualities[0];
+      const upgrade = !initialized && quality && best && height(quality) === height(best) && mbps(best) > mbps(quality);
+      if (audio && best && (!quality || upgrade)) {
+        request('quality',best.value);
+        if (pending) return;
+      }
       if (audio && quality) {
+        initialized = true;
         clearTimeout(timer);
         requestedSettings.clear();
         matched = true;
-        report({ audio: audio.label, quality: quality.label });
+        report({ audio: audio.label, quality: quality.label }, choices);
         return;
       }
-      if (matched) { matched = false; report(null); arm(); }
-      const candidate = audios.find(russian);
-      if (!activeAudio && candidate) request('audio', candidate.value);
-      else if (audio && qualities.length) request('quality', qualities.sort((a,b) => height(b) - height(a))[0].value);
     },
     failed: advance,
     stop() { stopped = true; clearTimeout(timer); },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSourceSearch } from './sourceSearch.ts';
+import { createSourceSearch, streamChoices, mbps } from './sourceSearch.ts';
 
 const ru = { value: 'r', label: 'Russian' };
 const en = { value: 'e', label: 'English' };
@@ -35,4 +35,53 @@ test('unresponsive player exhausts once, stopped search never calls back', t => 
   t.mock.timers.tick(20);
   first.failed();
   assert.equal(calls, 1);
+});
+
+test('only Russian audio, not subtitles or commentary; dub over voiceover', () => {
+  const tracks = [
+    {value:'a',label:'Многоголосый'}, {value:'b',label:'Дубляж 5.1',lang:'ru-RU'},
+    {value:'c',label:'Russian subtitles'}, {value:'d',label:'RU комментарии'},
+    {value:'e',label:'Дубляж',lang:'en'}, {value:'f',label:'Studio',lang:'rus'}
+  ];
+  assert.deepEqual(streamChoices({audios:tracks}).audio.map(t=>t.value), ['b','a','f']);
+});
+
+test('HD floor and declared bitrate, rejecting auto and failed streams', () => {
+  const choices = streamChoices({qualities:[
+    {value:'a',label:'1080p',bitrateBps:4999999}, {value:'b',label:'Full HD · 5,5 Мбит/с'},
+    {value:'c',label:'1920x1080 · 8000 kbps'}, {value:'d',label:'4K',state:'failed'},
+    {value:'e',label:'Auto (1080p)'}, {value:'f',label:'2160p',bitrateMbps:16}, sd, hd,
+  ]});
+  assert.deepEqual(choices.quality.map(q=>q.value),['f','c','b','h']);
+  assert.deepEqual(choices.quality.map(mbps),[16,8,5.5,0]);
+});
+
+test('manual voice and quality changes survive player updates; no English or SD', () => {
+  const commands = [], matches = [];
+  const search = createSourceSearch((...cmd)=>commands.push(cmd),m=>matches.push(m),()=>assert.fail());
+  const state = { audios:[ru,en,{value:'dub',label:'Дубляж'}],audio:'r',
+    qualities:[sd,hd,{value:'4',label:'4K'}],quality:'h' };
+  search.update(state);
+  search.update({...state,audio:'dub'});
+  search.choose('audio','e');
+  search.choose('quality','l');
+  search.choose('audio','r');
+  search.update(state);
+  search.choose('quality','4');
+  search.update({...state,quality:'4'});
+  assert.deepEqual(commands,[['audio','dub'],['audio','r'],['quality','4']]);
+  assert.deepEqual(matches.at(-1),{audio:'Russian',quality:'4K'});
+  search.stop();
+});
+
+test('picks higher bitrate at the same resolution and waits for acknowledgment', () => {
+  const commands = [], matches = [];
+  const search = createSourceSearch((...cmd)=>commands.push(cmd),m=>matches.push(m),()=>assert.fail());
+  const state = { audios:[ru], audio:'r', quality:'h', qualities:[hd,{...hd,value:'high',bitrateMbps:9}] };
+  search.update(state);
+  assert.deepEqual(commands,[['quality','high']]);
+  assert.equal(matches.length,0);
+  search.update({...state,quality:'high'});
+  assert.equal(matches.length,1);
+  search.stop();
 });

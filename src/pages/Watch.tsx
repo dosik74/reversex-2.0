@@ -34,7 +34,7 @@ export default function Watch({ mediaType }: WatchProps) {
 
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
   const [playerMode, setPlayerMode] = useState<'primary' | 'torrents' | 'backup'>('primary');
-  const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents' | 'premium'>('auto');
+  const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
   const { getProgress, recordProgress } = usePlaybackProgress();
 
@@ -170,11 +170,12 @@ export default function Watch({ mediaType }: WatchProps) {
     ? String(new Date(details.release_date).getFullYear())
     : '';
   const isAnimeHint = Boolean(details?.genres?.some((g) => g.id === 16));
-  const isSmartMoviePrimary = mediaType === 'movie' && !isAnimeHint;
+  // Premium uses the same server-authorized path for movies, shows and anime.
+  const isSmartMoviePrimary = premiumChecked && !premiumOwner && mediaType === 'movie' && !isAnimeHint;
   const movieRuntimeMinutes = details?.runtime || 105;
 
   const movieSourcesQuery = useQuery({
-    queryKey: ['watch-movie-sources', contentId, details?.title, details?.original_title, releaseYear, Boolean(premiumOwner)],
+    queryKey: ['watch-movie-sources', contentId, details?.title, details?.original_title, releaseYear],
     queryFn: () =>
       resolvePlayerSources({
         mediaType: 'movie',
@@ -183,7 +184,6 @@ export default function Watch({ mediaType }: WatchProps) {
         originalTitle: details!.original_title,
         year: releaseYear,
         isAnimeHint: false,
-        premium: Boolean(premiumOwner),
       }),
     enabled: Boolean(details) && isSmartMoviePrimary && Number.isFinite(contentId) && contentId > 0,
     staleTime: 300_000,
@@ -252,32 +252,6 @@ export default function Watch({ mediaType }: WatchProps) {
     ].filter(Boolean);
     return `Запасной: Торрент (${parts.join(' · ')})`;
   }, [bestMovieTorrent]);
-
-  // Prefetch torrents in background for series/anime so switching to Torrents tab is instant
-  useEffect(() => {
-    if (!details || !Number.isFinite(contentId) || contentId <= 0 || isSmartMoviePrimary) return;
-    const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : undefined;
-    void fetchTorrentsForMedia({
-      mediaType,
-      tmdbId: contentId,
-      title: details.title,
-      originalTitle: details.original_title,
-      year: releaseYear,
-      season: mediaType === 'series' ? activeSeasonNumber : undefined,
-      episode: epNum,
-      isAnimeHint,
-    });
-  }, [
-    details,
-    contentId,
-    mediaType,
-    releaseYear,
-    activeSeasonNumber,
-    activeEpisode?.episode_number,
-    activeEpisodeNumber,
-    isAnimeHint,
-    isSmartMoviePrimary,
-  ]);
 
   // Record lightweight visual marker ONLY when watching via external iframe backup players (never fabricates fake resume seconds!)
   useEffect(() => {
@@ -415,7 +389,7 @@ export default function Watch({ mediaType }: WatchProps) {
                       : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
                   }`}
                 >
-                  Основной плеер
+                  {premiumOwner ? 'Premium · RU 1080p+' : 'Основной плеер'}
                 </button>
                 <button
                   type="button"
@@ -505,31 +479,6 @@ export default function Watch({ mediaType }: WatchProps) {
                     );
                   }
 
-                  if (primaryOverride === 'premium' && premiumOwner) {
-                    return (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setPrimaryOverride('auto')}
-                            className="rounded-full border border-white/20 bg-black px-3 py-1 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
-                          >
-                            Вернуться к Collaps / автоподбору
-                          </button>
-                        </div>
-                        <PremiumPlayerFrame
-                          key={searchKey}
-                          owner={premiumOwner}
-                          kind="movie"
-                          id={contentId}
-                          title={details.title}
-                          runtimeSeconds={(details.runtime || 105) * 60}
-                          onUnavailable={() => setPrimaryOverride('auto')}
-                        />
-                      </div>
-                    );
-                  }
-
                   if (
                     movieSourcesQuery.isLoading ||
                     (!verifiedCollapsSource && !hasOnlineRussian && movieTorrentsQuery.isLoading)
@@ -556,7 +505,6 @@ export default function Watch({ mediaType }: WatchProps) {
                         preloadedLoading={false}
                         onOpenTorrents={() => setPrimaryOverride('torrents')}
                         torrentFallbackLabel={torrentFallbackLabel}
-                        onOpenPremium={premiumOwner ? () => setPrimaryOverride('premium') : undefined}
                       />
                     );
                   }
@@ -575,15 +523,6 @@ export default function Watch({ mediaType }: WatchProps) {
                             {bestMovieTorrent?.seeds ? ` · ${bestMovieTorrent.seeds} сидов` : ''}
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {premiumOwner && (
-                              <button
-                                type="button"
-                                onClick={() => setPrimaryOverride('premium')}
-                                className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-zinc-200 hover:bg-white/10 transition"
-                              >
-                                VidRift
-                              </button>
-                            )}
                             <button
                               type="button"
                               onClick={() => setPlayerMode('backup')}
@@ -608,35 +547,17 @@ export default function Watch({ mediaType }: WatchProps) {
                     );
                   }
 
-                  // 3. Otherwise use VideoPlayer if online Russian audio exists, or PremiumPlayerFrame for premium users
-                  if (hasOnlineRussian || !premiumOwner) {
-                    return (
-                      <VideoPlayer
-                        mediaType="movie"
-                        tmdbId={contentId}
-                        title={details.title}
-                        originalTitle={details.original_title}
-                        year={releaseYear}
-                        posterUrl={backdropUrl || undefined}
-                        isAnimeHint={false}
-                        preloadedResolution={movieSourcesQuery.data}
-                        preloadedLoading={false}
-                        onOpenTorrents={() => setPrimaryOverride('torrents')}
-                        torrentFallbackLabel={torrentFallbackLabel}
-                        onOpenPremium={premiumOwner ? () => setPrimaryOverride('premium') : undefined}
-                      />
-                    );
-                  }
-
                   return (
-                    <PremiumPlayerFrame
-                      key={searchKey}
-                      owner={premiumOwner}
-                      kind="movie"
-                      id={contentId}
+                    <VideoPlayer
+                      mediaType="movie"
+                      tmdbId={contentId}
                       title={details.title}
-                      runtimeSeconds={(details.runtime || 105) * 60}
-                      onUnavailable={() => setPlayerMode('backup')}
+                      originalTitle={details.original_title}
+                      year={releaseYear}
+                      posterUrl={backdropUrl || undefined}
+                      preloadedResolution={movieSourcesQuery.data}
+                      onOpenTorrents={() => setPrimaryOverride('torrents')}
+                      torrentFallbackLabel={torrentFallbackLabel}
                     />
                   );
                 })()

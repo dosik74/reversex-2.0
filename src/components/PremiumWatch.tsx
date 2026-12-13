@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { History, Play } from 'lucide-react';
-import { createSourceSearch } from '@/services/sourceSearch';
+import { ChoiceMenu } from './ui/ChoiceMenu';
+import { createSourceSearch, mbps, type StreamChoices } from '@/services/sourceSearch';
 import supabase from '@/lib/supabase';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,7 @@ export function useCanWatchPremium() {
 
   useEffect(() => {
     let version = 0;
-    let uid = '';
+    let uid: string | undefined;
     const updateIfChanged = (nextOwner: string, nextChecked: boolean) => {
       setState((prev) =>
         prev.owner === nextOwner && prev.checked === nextChecked
@@ -39,12 +40,9 @@ export function useCanWatchPremium() {
     const check = async () => {
       const current = ++version;
       try {
-        const [{ data: premiumOk }, { data: adminOk }] = await Promise.all([
-          supabase.rpc('can_watch_premium'),
-          supabase.rpc('can_manage_accounts'),
-        ]);
+        const { data: premiumOk } = await supabase.rpc('can_watch_premium').abortSignal(AbortSignal.timeout(8000));
         if (version === current) {
-          updateIfChanged(premiumOk === true || adminOk === true ? uid : '', true);
+          updateIfChanged(premiumOk === true && uid ? uid : '', true);
         }
       } catch {
         if (version === current) updateIfChanged('', true);
@@ -226,6 +224,10 @@ export function PremiumPlayerFrame({
   const [match, setMatch] = useState<{ audio: string; quality: string } | null>(null);
   const generation = useRef(0);
   const pendingSave = useRef(Promise.resolve());
+  const [choices, setChoices] = useState<StreamChoices>();
+  const selectedQuality = choices?.quality.find(item => item.value === choices.currentQuality);
+  const rate = selectedQuality && mbps(selectedQuality);
+  const searchRef = useRef<ReturnType<typeof createSourceSearch> | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const didInitialResumeRef = useRef(false);
 
@@ -276,9 +278,14 @@ export function PremiumPlayerFrame({
     let confirmed = false;
     const search = createSourceSearch(
       (field, value) => frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', [field]: value }, VIDRIFT_ORIGIN),
-      result => { confirmed = Boolean(result); setMatch(result); },
+      (result, options) => {
+        confirmed = Boolean(result);
+        setMatch(result);
+        setChoices(options);
+      },
       () => onUnavailableRef.current?.(),
     );
+    searchRef.current = search;
     const poll = window.setInterval(() => {
       if (!confirmed) frame.current?.contentWindow?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
     }, 1200);
@@ -350,6 +357,7 @@ export function PremiumPlayerFrame({
 
     window.addEventListener('message', receive);
     return () => {
+      searchRef.current = null;
       search.stop();
       window.clearInterval(poll);
       window.removeEventListener('message', receive);
@@ -360,9 +368,26 @@ export function PremiumPlayerFrame({
 
   return (
     <div className="space-y-3">
-      <p role="status" className="text-sm text-muted-foreground">
-        {match ? match.audio + ' · ' + match.quality : 'Ищем русскую озвучку в 1080p или выше…'}
-      </p>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-200">
+        {match && choices ? (
+          <>
+            {(['audio','quality'] as const).map(field => {
+              const items = choices[field];
+              const selected = items.find(item => item.value === (field === 'audio' ? choices.currentAudio : choices.currentQuality));
+              return selected && items.length > 1 ? (
+                <ChoiceMenu key={field} label={field === 'audio' ? 'Русская озвучка' : 'Качество видео'}
+                  value={selected.value} choices={items.map(item => [item.value, field === 'quality' && mbps(item) && !/bps|бит/i.test(item.label)
+                    ? item.label + ' · ' + mbps(item) + ' Мбит/с' : item.label] as const)}
+                  className="h-11 w-auto max-w-full rounded-xl"
+                  onChange={value => searchRef.current?.choose(field,value)} />
+              ) : <span key={field} className="rounded-xl bg-white/10 px-3 py-2">{match[field]}</span>;
+            })}
+            <span className="text-xs text-zinc-400">
+              {rate ? 'Заявлено ' + rate.toLocaleString('ru-RU',{maximumFractionDigits:1}) + ' Мбит/с' : 'Битрейт не указан'}
+            </span>
+          </>
+        ) : <span role="status">{loading ? 'Подключаем плеер…' : 'Ищем русскую озвучку в 1080p или выше…'}</span>}
+      </div>
       {notice && (
         <div role="status" className="rounded-xl border border-red-500/40 bg-black px-4 py-3 text-sm text-red-200">
           {notice}
@@ -375,6 +400,11 @@ export function PremiumPlayerFrame({
             Загрузка плеера…
           </div>
         ) : player ? (
+          <>
+          {!match && <div className="absolute inset-0 grid place-items-center text-sm text-zinc-400">
+            <button className="rounded-full border border-white/20 px-4 py-3 hover:text-white"
+              onClick={() => searchRef.current?.failed()}>Другой источник</button>
+          </div>}
           <iframe
             key={player.url}
             ref={frame}
@@ -393,6 +423,7 @@ export function PremiumPlayerFrame({
               win?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
             }}
           />
+          </>
         ) : null}
       </div>
     </div>

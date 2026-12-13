@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
+import { ChoiceMenu } from './ui/ChoiceMenu';
+import { streamChoices } from '@/services/sourceSearch';
 import { toast } from 'sonner';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import {
@@ -24,7 +26,6 @@ interface VideoPlayerProps {
   preloadedLoading?: boolean;
   onOpenTorrents?: () => void;
   torrentFallbackLabel?: string | null;
-  onOpenPremium?: () => void;
 }
 
 export default function VideoPlayer({
@@ -43,7 +44,6 @@ export default function VideoPlayer({
   preloadedLoading,
   onOpenTorrents,
   torrentFallbackLabel,
-  onOpenPremium,
 }: VideoPlayerProps) {
   const [resolution, setResolution] = useState<PlayerResolution | null>(preloadedResolution ?? null);
   const [activeSource, setActiveSource] = useState<PlayerSource | null>(preloadedResolution?.defaultSource ?? null);
@@ -54,6 +54,9 @@ export default function VideoPlayer({
   const [hlsError, setHlsError] = useState<string | null>(null);
   const [hlsRussianMissing, setHlsRussianMissing] = useState(false);
 
+  const [audioTracks,setAudioTracks] = useState<readonly (readonly [string,string])[]>([]);
+  const [audioIndex,setAudioIndex] = useState(-1);
+  const [bitrate,setBitrate] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const notifiedKeyRef = useRef<string>('');
@@ -110,14 +113,16 @@ export default function VideoPlayer({
         if (cancelled) return;
         if (strict) {
           const sources = res.sources.flatMap(source => {
-            if (source.language !== 'ru') return [];
+            if (source.language !== 'ru' || (source.videoBitrateMbps && source.videoBitrateMbps < 5)) return [];
             if (source.kind === 'iframe') {
-              return source.verifiedByManifest || source.id.startsWith('premium-') ? [source] : [];
+              const height = Math.max(source.hlsMaxHeight || 0,source.dashMaxHeight || 0) || source.maxHeight || 0;
+              return height >= 1080 && (source.verifiedByManifest || source.id.startsWith('premium-')) ? [source] : [];
             }
-            const qualities = source.qualities?.filter(q => /^(1080|1440|2160)p$/i.test(q.label));
+            const qualities = source.qualities?.filter(q => /^(1080|1440|2160)p$/i.test(q.label)).sort((a,b) => parseInt(b.label)-parseInt(a.label));
             if (qualities?.length) return [{ ...source, qualities, url: qualities[0].url }];
             return source.kind === 'mp4' && !source.qualities?.length ? [source] : [];
           });
+          sources.sort((a,b) => (b.videoBitrateMbps || 0) - (a.videoBitrateMbps || 0));
           setResolution({ ...res, sources });
           setActiveSource(sources[0] ?? null);
           setSelectedQualityUrl(sources[0]?.url ?? '');
@@ -147,6 +152,9 @@ export default function VideoPlayer({
   }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium, strict, preloadedResolution, preloadedLoading]);
 
   useEffect(() => {
+    setAudioTracks([]);
+    setBitrate(0);
+    setAudioIndex(-1);
     if (!activeSource || activeSource.kind !== 'hls') {
       if (hlsRef.current) {
         hlsRef.current.destroy();
@@ -173,25 +181,40 @@ export default function VideoPlayer({
         lowLatencyMode: false,
       });
       hlsRef.current = hls;
-      hls.loadSource(streamUrl);
-      hls.attachMedia(video);
-
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (!strict) return;
+        const levels = hls.levels.map((level,index) => ({level,index}))
+          .filter(({level}) => (!level.height || level.height >= 1080) && (!level.bitrate || level.bitrate >= 5000000))
+          .sort((a,b) => b.level.bitrate - a.level.bitrate);
+        if (!levels.length) {
+          setHlsError('В потоке нет подходящего качества.');
+          return;
+        }
+        hls.startLevel = levels[0].index;
+        hls.currentLevel = levels[0].index;
+      });
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_,data) => {
+        setBitrate((hls.levels[data.level]?.bitrate || 0) / 1e6);
+      });
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
         const tracks = data.audioTracks || [];
-        if (tracks.length > 0) {
-          const ruIndex = tracks.findIndex((t) =>
-            /^(ru|rus|russian)$/i.test(t.lang || '') || /рус|russian/i.test(t.name || '')
-          );
-          if (ruIndex >= 0) {
-            hls.audioTrack = ruIndex;
-            setHlsRussianMissing(false);
-          } else if (strict) {
-            setHlsError('Русская дорожка отсутствует.');
-          } else if (activeSource.language !== 'ru') {
-            setHlsRussianMissing(true);
-          }
+        if (!tracks.length) { setAudioTracks([]); return; }
+        const available = streamChoices({ audios: tracks.map((track,index) => ({
+          label: track.name || track.lang || '', lang: track.lang, value: String(index),
+        })) }).audio;
+        if (available.length) {
+          const index = Number(available[0].value);
+          hls.audioTrack = index;
+          setAudioIndex(index);
+          setAudioTracks(available.map(t => [t.value,t.label] as const));
+          setHlsRussianMissing(false);
+        } else if (strict) {
+          setHlsError('Русская дорожка отсутствует.');
+        } else if (activeSource.language !== 'ru') {
+          setHlsRussianMissing(true);
         }
       });
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_,data) => setAudioIndex(data.id));
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) {
@@ -199,6 +222,8 @@ export default function VideoPlayer({
         }
       });
 
+      hls.loadSource(streamUrl);
+      hls.attachMedia(video);
       return () => {
         hls.destroy();
         hlsRef.current = null;
@@ -228,6 +253,7 @@ export default function VideoPlayer({
   }, [strict, activeSource, resolution, hlsError]);
 
   const handleSelectSource = (src: PlayerSource) => {
+    setReadyUrl('');
     setActiveSource(src);
     setSelectedQualityUrl(src.qualities?.[0]?.url || src.url);
     setHlsError(null);
@@ -292,14 +318,19 @@ export default function VideoPlayer({
 
           {!loading && activeSource?.verifiedByManifest && (
             <span className="inline-flex items-center rounded-full bg-white/[0.06] border border-white/[0.08] px-3 py-1 text-xs font-semibold text-zinc-200">
-              Манифест подтверждён: 1080p
+              До {Math.max(activeSource.hlsMaxHeight || 0,activeSource.dashMaxHeight || 0) || activeSource.maxHeight}p по манифесту
             </span>
+          )}
+          {strict && bitrate > 0 && <span className="text-xs text-zinc-300">Заявлено {bitrate.toFixed(1)} Мбит/с</span>}
+          {strict && audioTracks.length > 1 && (
+            <ChoiceMenu label="Русская озвучка" value={audioIndex} choices={audioTracks}
+              className="h-11 max-w-full w-auto"
+              onChange={value => { if (hlsRef.current) hlsRef.current.audioTrack = Number(value); }} />
           )}
         </div>
 
-        {(onOpenTorrents || onOpenPremium) && (
+        {onOpenTorrents && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {onOpenTorrents && (
               <button
                 type="button"
                 onClick={onOpenTorrents}
@@ -307,16 +338,6 @@ export default function VideoPlayer({
               >
                 {torrentFallbackLabel || 'Запасной: Торренты (1080p / 4K)'}
               </button>
-            )}
-            {onOpenPremium && (
-              <button
-                type="button"
-                onClick={onOpenPremium}
-                className="px-3 py-1 rounded-full text-xs font-semibold border border-white/[0.1] bg-[#050507] text-zinc-300 hover:bg-white/[0.08] transition-colors"
-              >
-                VidRift
-              </button>
-            )}
           </div>
         )}
 
@@ -424,7 +445,7 @@ export default function VideoPlayer({
       </div>
 
       {/* Sources / Balancers switcher */}
-      {!strict && resolution && resolution.sources.length > 0 && (
+      {resolution && resolution.sources.length > (strict ? 1 : 0) && (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <span className="text-xs font-medium text-zinc-400 mr-1">Плееры:</span>
           {resolution.sources.map((src) => {
@@ -433,7 +454,7 @@ export default function VideoPlayer({
               <button
                 key={src.id}
                 type="button"
-                onClick={() => handleSelectSource(src)}
+                onClick={() => { if (!isActive) handleSelectSource(src); }}
                 className={`inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all border ${
                   isActive
                     ? 'bg-white text-black border-white shadow-md'

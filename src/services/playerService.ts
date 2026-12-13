@@ -740,6 +740,8 @@ async function fetchPremiumSources(query: MediaQuery): Promise<PlayerSource[]> {
     kind: 'iframe',
     language: 'ru',
     languageLabel: 'Русский',
+    maxHeight: row.height,
+    videoBitrateMbps: row.bitrate_bps / 1000000,
     translation: row.audio_label,
     url: row.embed_url,
   }));
