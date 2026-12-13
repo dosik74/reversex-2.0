@@ -154,11 +154,12 @@ async function fetchTmdbPlaybackMeta(mediaType: 'movie' | 'series', tmdbId: numb
   };
 }
 
-async function fetchServerRussianPlayers(
+export async function fetchServerRussianPlayers(
   query: MediaQuery,
   imdbId: string | null,
   isAnime: boolean,
-  runtimeSeconds: number
+  runtimeSeconds: number,
+  preferredOnly = false
 ): Promise<PlayerSource[] | null> {
   const params = new URLSearchParams({
     type: query.mediaType,
@@ -166,16 +167,17 @@ async function fetchServerRussianPlayers(
     title: query.title || '',
     originalTitle: query.originalTitle || '',
     year: query.year || '',
-    season: String(query.season || 1),
+    season: String(query.season ?? 1),
     episode: String(query.episode || 1),
     runtime: String(Math.round(runtimeSeconds / 60)),
     isAnime: isAnime ? '1' : '0',
   });
   if (imdbId) params.set('imdbId', imdbId);
+  if (preferredOnly) params.set('preferred', '1');
 
   const data = await fetchJsonWithTimeout<{ sources?: PlayerSource[] }>(
     `/api/russian-players?${params.toString()}`,
-    6500
+    preferredOnly ? 11000 : 6500
   );
   if (!data || !Array.isArray(data.sources)) return null;
   return data.sources;
@@ -519,11 +521,10 @@ function extractCollapsMediaEntry(
               }>;
             }>;
             const targetSeason =
-              seasonsList.find((s) => Number(s.season) === Number(season || 1)) || seasonsList[0];
+              seasonsList.find((s) => Number(s.season) === Number(season ?? 1));
             if (targetSeason && !targetSeason.blocked && Array.isArray(targetSeason.episodes)) {
               const targetEp =
-                targetSeason.episodes.find((ep) => Number(ep.episode) === Number(episode || 1)) ||
-                targetSeason.episodes[0];
+                targetSeason.episodes.find((ep) => Number(ep.episode) === Number(episode ?? 1));
               if (targetEp) {
                 return {
                   dashUrl: targetEp.dash || targetEp.dasha || '',
@@ -532,6 +533,7 @@ function extractCollapsMediaEntry(
                 };
               }
             }
+            return null;
           } catch {
             // fall through
           }
@@ -568,7 +570,7 @@ async function fetchCollapsDirectSource(
   for (const host of COLLAPS_EMBED_HOSTS) {
     const embedUrl =
       query.mediaType === 'series'
-        ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${query.season || 1}&episode=${query.episode || 1}`
+        ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${query.season ?? 1}&episode=${query.episode || 1}`
         : `${host}/embed/imdb/${encodeURIComponent(imdbId)}`;
 
     const html = await fetchTextWithTimeout(embedUrl, 4000);

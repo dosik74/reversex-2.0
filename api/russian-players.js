@@ -357,7 +357,7 @@ async function fetchAllohaSource({ type, tmdbId, imdbId, season, episode }) {
   const rawUrl = iframe.startsWith('//') ? `https:${iframe}` : iframe;
   const urlObj = new URL(rawUrl);
   if (type === 'series') {
-    if (season) urlObj.searchParams.set('season', String(season));
+    if (season != null) urlObj.searchParams.set('season', String(season));
     if (episode) urlObj.searchParams.set('episode', String(episode));
   }
   return {
@@ -538,11 +538,10 @@ function extractCollapsMediaEntry(html, { type, season, episode }) {
           try {
             const seasonsList = JSON.parse(snippet.slice(arrStart, endIdx));
             const targetSeason =
-              seasonsList.find((s) => Number(s.season) === Number(season || 1)) || seasonsList[0];
+              seasonsList.find((s) => Number(s.season) === Number(season ?? 1));
             if (targetSeason && !targetSeason.blocked && Array.isArray(targetSeason.episodes)) {
               const targetEp =
-                targetSeason.episodes.find((ep) => Number(ep.episode) === Number(episode || 1)) ||
-                targetSeason.episodes[0];
+                targetSeason.episodes.find((ep) => Number(ep.episode) === Number(episode ?? 1));
               if (targetEp) {
                 return {
                   dashUrl: targetEp.dash || targetEp.dasha || '',
@@ -551,6 +550,7 @@ function extractCollapsMediaEntry(html, { type, season, episode }) {
                 };
               }
             }
+            return null;
           } catch {
             // fall through to regex extraction
           }
@@ -583,7 +583,7 @@ async function fetchCollapsSource({ type, imdbId, season, episode, runtimeMinute
   for (const host of COLLAPS_EMBED_HOSTS) {
     const embedUrl =
       type === 'series'
-        ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${season || 1}&episode=${episode || 1}`
+        ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${season ?? 1}&episode=${episode || 1}`
         : `${host}/embed/imdb/${encodeURIComponent(imdbId)}`;
 
     const html = await fetchText(embedUrl, { headers: { Referer: `${host}/` } }, 3800);
@@ -709,6 +709,7 @@ export default async function russianPlayers(req, res) {
   const episode = Number(u.searchParams.get('episode') || 1);
   const runtimeMinutes = Number(u.searchParams.get('runtime') || 0);
   const isAnime = u.searchParams.get('isAnime') === '1';
+  const preferredOnly = u.searchParams.get('preferred') === '1';
 
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=900');
@@ -729,26 +730,28 @@ export default async function russianPlayers(req, res) {
   }
 
   const [collaps, kodik, anilibria, animevost, alloha, kinobox] = await Promise.all([
-    !isAnime ? fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }) : Promise.resolve(null),
-    fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime }),
-    isAnime
+    !isAnime || preferredOnly
+      ? fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }).catch(() => null)
+      : null,
+    preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime }),
+    !preferredOnly && isAnime
       ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })
       : Promise.resolve([]),
-    isAnime
+    !preferredOnly && isAnime
       ? fetchAnimeVostSource({ type, title, originalTitle, season, episode })
       : Promise.resolve(null),
-    fetchAllohaSource({ type, tmdbId, imdbId, season, episode }),
-    fetchKinoboxSources({ tmdbId, imdbId, title }),
+    fetchAllohaSource({ type, tmdbId, imdbId, season, episode }).catch(() => null),
+    fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []),
   ]);
 
-  const raw = isAnime
+  const raw = preferredOnly ? [collaps, alloha, ...kinobox].filter(s => s && (s.provider === "collaps" || s.provider === "alloha")) : isAnime
     ? [
         kodik,
         ...(Array.isArray(anilibria) ? anilibria : []),
         animevost,
+        collaps,
         alloha,
         ...(Array.isArray(kinobox) ? kinobox : []),
-        collaps,
       ].filter(Boolean)
     : [
         ...(collaps?.verifiedByManifest ? [collaps] : []),

@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
 import TorrentPlayer from '@/components/TorrentPlayer';
-import { resolvePlayerSources } from '@/services/playerService';
+import { manifestHeight, playerNames, preferredPlayers, type PreferredPlayer } from '@/services/preferredPlayers';
+import { fetchServerRussianPlayers, resolvePlayerSources } from '@/services/playerService';
 import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentService';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
@@ -33,7 +34,7 @@ export default function Watch({ mediaType }: WatchProps) {
   const parsedEpisode = episodeParam ? Math.max(1, Number(episodeParam)) : undefined;
 
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
-  const [playerMode, setPlayerMode] = useState<'primary' | 'torrents' | 'backup'>('primary');
+  const [playerMode, setPlayerMode] = useState<'primary' | 'torrents' | 'backup' | 'vidrift' | PreferredPlayer>('primary');
   const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
   const { getProgress, recordProgress } = usePlaybackProgress();
@@ -174,6 +175,27 @@ export default function Watch({ mediaType }: WatchProps) {
   const isSmartMoviePrimary = premiumChecked && !premiumOwner && mediaType === 'movie' && !isAnimeHint;
   const movieRuntimeMinutes = details?.runtime || 105;
 
+  const preferredQuery = useQuery({
+    queryKey: ['preferred-players', searchKey],
+    enabled: Boolean(premiumOwner && details),
+    queryFn: () => fetchServerRussianPlayers({
+      mediaType, tmdbId: contentId, title: details!.title, originalTitle: details!.original_title,
+      season: activeSeasonNumber, episode: activeEpisode?.episode_number ?? activeEpisodeNumber,
+      year: releaseYear, premium: true,
+    }, null, isAnimeHint, (activeEpisode?.runtime || details!.runtime || (mediaType === 'movie' ? 105 : 24)) * 60, true),
+    staleTime: 300_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const { choices, automatic } = preferredPlayers(preferredQuery.data ?? []);
+  const preferredMode = playerMode === 'collaps' || playerMode === 'alloha';
+  const autoMode = playerMode === 'primary' || preferredMode;
+  const selected = premiumOwner && autoMode
+    ? (preferredMode ? choices[playerMode] : undefined) ?? automatic
+    : undefined;
+  const searching = Boolean(premiumOwner && autoMode && preferredQuery.isLoading);
+  const usePrimary = autoMode || playerMode === 'vidrift';
+
   const movieSourcesQuery = useQuery({
     queryKey: ['watch-movie-sources', contentId, details?.title, details?.original_title, releaseYear],
     queryFn: () =>
@@ -255,7 +277,7 @@ export default function Watch({ mediaType }: WatchProps) {
 
   // Record lightweight visual marker ONLY when watching via external iframe backup players (never fabricates fake resume seconds!)
   useEffect(() => {
-    if (!details || !Number.isFinite(contentId) || contentId <= 0 || playerMode !== 'backup') return;
+    if (!details || !Number.isFinite(contentId) || contentId <= 0 || (playerMode !== 'backup' && !selected)) return;
     const timer = window.setTimeout(() => {
       const current = getProgress(mediaType, contentId);
       const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : 0;
@@ -279,7 +301,7 @@ export default function Watch({ mediaType }: WatchProps) {
       }
     }, 8000);
     return () => window.clearTimeout(timer);
-  }, [details, contentId, mediaType, playerMode, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
+  }, [details, contentId, mediaType, playerMode, selected, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
 
   const commentTargetId = useMemo(() => {
     if (mediaType === 'movie') return contentId;
@@ -380,16 +402,25 @@ export default function Watch({ mediaType }: WatchProps) {
             <div className="space-y-3">
               {/* Source mode tabs (darkest black, no icons) */}
               <div className="flex flex-wrap items-center gap-2">
+                {premiumOwner && (['collaps','alloha'] as const).map(provider => (
+                  <button type="button" key={provider} disabled={!choices[provider]}
+                    aria-pressed={selected?.provider === provider}
+                    className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-zinc-200 aria-pressed:bg-white aria-pressed:text-black disabled:opacity-40"
+                    title={choices[provider] ? playerNames[provider] : preferredQuery.isLoading ? 'Проверяем доступность' : 'Нет источника для этого тайтла или серии'}
+                    onClick={() => setPlayerMode(provider)}>
+                    {playerNames[provider]}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  onClick={() => { setExhaustedVidrift(''); setPlayerMode('primary'); }}
+                  onClick={() => { setExhaustedVidrift(''); setPlayerMode(premiumOwner ? 'vidrift' : 'primary'); }}
                   className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
-                    playerMode === 'primary'
+                    usePrimary && !selected && !searching
                       ? 'bg-white text-black border-white'
                       : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
                   }`}
                 >
-                  {premiumOwner ? 'Premium · RU 1080p+' : 'Основной плеер'}
+                  {premiumOwner ? 'Автопоиск RU 1080p+' : 'Основной плеер'}
                 </button>
                 <button
                   type="button"
@@ -412,12 +443,29 @@ export default function Watch({ mediaType }: WatchProps) {
                         : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
                     }`}
                   >
-                    {isAnimeHint ? 'Русские плееры (Kodik / AniLibria)' : 'Все внешние плееры'}
+                    Другие плееры
                   </button>
                 )}
               </div>
 
-              {playerMode === 'torrents' ? (
+              {searching ? (
+                <div role="status" className="grid aspect-video place-items-center rounded-2xl bg-black text-sm text-zinc-300">
+                  Проверяем Collaps и Alloha…
+                </div>
+              ) : selected ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-zinc-400">
+                    {typeof selected.translation === 'string' ? selected.translation : selected.languageLabel} · {selected.verifiedByManifest
+                      ? 'До ' + manifestHeight(selected) + 'p по данным источника'
+                      : 'Качество и озвучку можно проверить в плеере'}
+                  </p>
+                  <iframe key={searchKey + selected.url} src={selected.url}
+                    title={playerNames[selected.provider] + ' · ' + details.title}
+                    className="aspect-video w-full rounded-2xl border-0 bg-black"
+                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                    allowFullScreen referrerPolicy="origin" />
+                </div>
+              ) : playerMode === 'torrents' ? (
                 <TorrentPlayer
                   mediaType={mediaType}
                   tmdbId={contentId}
@@ -439,7 +487,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   }
                   posterPath={details.poster_path}
                 />
-              ) : playerMode === 'primary' && isSmartMoviePrimary ? (
+              ) : usePrimary && isSmartMoviePrimary ? (
                 (() => {
                   const hasHealthyRu1080Torrent = Boolean(
                     bestMovieTorrent?.isRussian &&
@@ -561,7 +609,7 @@ export default function Watch({ mediaType }: WatchProps) {
                     />
                   );
                 })()
-              ) : playerMode === 'primary' && premiumOwner && exhaustedVidrift !== searchKey ? (
+              ) : usePrimary && premiumOwner && exhaustedVidrift !== searchKey ? (
                 <PremiumPlayerFrame
                   key={searchKey}
                   owner={premiumOwner}
@@ -580,14 +628,14 @@ export default function Watch({ mediaType }: WatchProps) {
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
                   onUnavailable={() => setExhaustedVidrift(searchKey)}
                 />
-              ) : !premiumChecked && playerMode === 'primary' ? (
+              ) : !premiumChecked && usePrimary ? (
                 <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">
                   Загрузка плеера…
                 </div>
               ) : (
                 <VideoPlayer
                   key={searchKey + playerMode}
-                  strict={playerMode === 'primary' && Boolean(premiumOwner)}
+                  strict={usePrimary && Boolean(premiumOwner)}
                   premium={Boolean(premiumOwner)}
                   mediaType={mediaType}
                   tmdbId={contentId}
