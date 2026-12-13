@@ -16,7 +16,7 @@ export function appearance(input: Partial<Appearance> | null): Appearance {
 type SeasonImage = { label: string; cells: { number: number; score: number | null }[] };
 
 export const bands = [
-  { min: 10, color: '#c4a3ff', fill: '#923bea', label: 'Masterpiece', range: '10.0' },
+  { min: 10, color: '#d6f6ff', fill: '#d6f6ff', label: 'Masterpiece', range: '10.0' },
   { min: 9.7, color: '#60d6ff', fill: '#12688d', label: 'Absolute Cinema', range: '9.7–9.9' },
   { min: 9, color: '#24976a', fill: '#075539', label: 'Отлично', range: '9.0–9.6' },
   { min: 8, color: '#50e1a1', fill: '#237d5b', label: 'Очень хорошо', range: '8.0–8.9' },
@@ -74,7 +74,7 @@ export async function renderChart(title: string, source: string, settings: Appea
     artwork(siteLogo), brandFont(),
     chartPoster(poster),
     document.fonts.load('600 26px "Chart Digits"', '0123456789.').catch(() => []),
-    document.fonts.load('800 42px "Manrope Variable"', title).catch(() => []),
+    document.fonts.load('700 48px "Soyuz Grotesk"', title + "10.0").catch(() => []),
     document.fonts.load('600 16px "Manrope Variable"', 'Сезон Спец. № ' + source).catch(() => []),
   ]);
   const active = seasons.filter(s => s.label !== 'Спецвыпуски' || s.cells.some(c => c.score != null));
@@ -92,16 +92,16 @@ export async function renderChart(title: string, source: string, settings: Appea
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  const size = Math.max(28, Math.min(44, width * .053));
+  const size = Math.max(32, Math.min(49, width * .059));
   const titleWidth = cover ? inner * .51 : inner;
-  ctx.font = '800 '+size+'px "Manrope Variable", Arial, sans-serif';
+  ctx.font = '700 '+size+'px "Soyuz Grotesk", Arial, sans-serif';
   const lines: string[] = [];
   for (const word of title.trim().split(/\s+/)) {
     const last = lines.length - 1;
     if (last >= 0 && ctx.measureText(lines[last]+' '+word).width <= titleWidth) lines[last] += ' '+word;
     else lines.push(word);
   }
-  const leading = size * 1.12;
+  const leading = size * 1.02;
   const hero = Math.ceil(Math.max(cover ? Math.min(255,width*.32) : 0, lines.length*leading + 2*margin));
   const top = hero + 42;
   const bottom = top + rows.length*(h+gap) - gap;
@@ -148,7 +148,7 @@ export async function renderChart(title: string, source: string, settings: Appea
     ctx.fillText(value,x,y,max);
   };
   const firstLine = (hero - (lines.length-1)*leading)/2;
-  lines.forEach((line,i) => text(line, margin, firstLine+i*leading, size, '#fafafa', 800, 'left', titleWidth));
+  lines.forEach((line,i) => text(line, margin, firstLine+i*leading, size, '#fafafa', 700, 'left', titleWidth, 'Soyuz Grotesk'));
   const labelColor = themes[settings.theme].accent;
   const axisX = margin + (axis-gap)/2;
   text('№',axisX,top-22,15,'#808087');
@@ -171,33 +171,23 @@ export async function renderChart(title: string, source: string, settings: Appea
       ctx.roundRect(x,y,w,h,compact ? 6 : 8);
       ctx.fillStyle = !band ? '#0e0e10' : settings.tinted ? band.fill : '#151518';
       if (perfect) {
-        const violet = ctx.createLinearGradient(x,y,x+w,y+h);
-        violet.addColorStop(0,'#6530da');
-        violet.addColorStop(.54,'#923bea');
-        violet.addColorStop(1,'#bd3acb');
-        ctx.fillStyle = violet;
+        const ice = ctx.createLinearGradient(x,y,x+w,y+h);
+        ice.addColorStop(0,'#a5d8ed');
+        ice.addColorStop(.5,'#f3fcff');
+        ice.addColorStop(1,'#b6ecec');
+        ctx.fillStyle = ice;
       }
       ctx.fill();
-      if (perfect) {
-        // A four-point glint distinguishes a perfect score even in grayscale.
-        ctx.save();
-        ctx.translate(x+w-12,y+11);
-        ctx.fillStyle='#fff';
-        ctx.beginPath();
-        ctx.moveTo(0,-6);
-        for (let i=0;i<4;i++) {
-          ctx.quadraticCurveTo(0,0,6,0);
-          ctx.rotate(Math.PI/2);
-        }
-        ctx.fill();
-        ctx.restore();
-      }
       if (band && !perfect && !settings.tinted) {
         ctx.strokeStyle = band.color+'88';
         ctx.stroke();
       }
-      text(score == null ? '–' : scoreText(score),center,y+h/2,compact?21:27,
-        score == null ? '#515159' : '#fff',600,'center',w-8,'Chart Digits');
+      if (perfect) {
+        text('10.0',center,y+h/2,compact?30:39,'#0a202c',700,'center',w-8,'Soyuz Grotesk');
+      } else {
+        text(score == null ? '–' : scoreText(score),center,y+h/2,compact?21:27,
+          score == null ? '#515159' : '#fff',600,'center',w-8,'Chart Digits');
+      }
     }
   });
   const footerY = avgY+46;

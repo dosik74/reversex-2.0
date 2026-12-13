@@ -305,7 +305,7 @@ function EpisodePanel({ seriesId, episode, season, path }: { seriesId: number; e
           className="w-full bg-transparent text-center text-6xl font-bold tabular-nums text-emerald-400" />
         <input type="range" aria-label="Выбрать оценку" min="1" max="10" step="0.1" value={valid ? numeric : 1}
           onChange={e => setDraft(Number(e.target.value).toFixed(1))} className="w-full accent-emerald-500" />
-        <p className="text-sm text-neutral-400">{valid && numeric === 10 ? <strong className="text-violet-300">◆ Masterpiece</strong> : 'От 1 до 10 с шагом 0.1'}</p>
+        <p className="text-sm text-neutral-400">{valid && numeric === 10 ? <strong className="text-cyan-100">Masterpiece</strong> : 'От 1 до 10 с шагом 0.1'}</p>
         <button disabled={!valid || save.isPending} onClick={() => save.mutate(numeric)} className="rounded-full bg-white py-3 font-bold text-black disabled:opacity-50">Сохранить</button>
         {stats?.mine != null && <button disabled={save.isPending} onClick={() => save.mutate(null)} className="text-red-300">Удалить оценку</button>}
         {save.isError && <p role="alert">Не удалось сохранить изменение. Попробуйте ещё раз.</p>}
