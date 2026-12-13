@@ -1,52 +1,34 @@
-const root = 'https://mylivewallpapers.com/';
-const asset = /^(Anime|Nature|City|Games|Lifestyle)\/[a-zA-Z0-9-]{1,140}\.(png|jpg)$/;
-const limit = 4_000_000;
-
-export function parseCards(html) {
-  const cards = new Set();
-  for (const match of html.matchAll(/\/wp-content\/uploads\/(\w+)\/thumb-([\w-]+\.(?:png|jpg))\b/g)) {
-    const key = match[1] + '/' + match[2];
-    if (asset.test(key)) cards.add(key);
-  }
-  return [...cards].slice(0, 30);
-}
+// Keep individual responses below the serverless payload limit.
+const chunk = 3_900_000;
+const max = 256 * 1024 * 1024;
 
 export default async function wallpapers(req, res) {
   if (req.method !== 'GET') return res.writeHead(405).end();
-  const params = new URL(req.url, root).searchParams;
-  const key = params.get('video');
+  const params = new URL(req.url, 'https://reversex.local').searchParams;
+  const id = params.get('id');
+  const part = Number(params.get('part'));
+  if (!/^\d{1,7}$/.test(id) || !Number.isInteger(part) || part < 0 || part * chunk >= max)
+    return res.writeHead(400).end();
+  const start = part * chunk;
   try {
-    if (key !== null) {
-      if (!asset.test(key)) return res.writeHead(400).end();
-      const path = key.replace('/', '/PREVIEW-').replace(/\.\w+$/, '.mp4');
-      const video = await fetch(root + 'wp-content/uploads/' + path, {
-        redirect: 'error', signal: AbortSignal.timeout(12000)
-      });
-      const size = Number(video.headers.get('content-length'));
-      if (!video.ok || video.headers.get('content-type')?.split(';')[0] !== 'video/mp4'
-          || !(size > 0 && size <= limit)) {
-        await video.body?.cancel();
-        return res.writeHead(422).end();
-      }
-      const data = Buffer.from(await video.arrayBuffer());
-      if (data.length !== size) return res.writeHead(502).end();
-      return res.writeHead(200, {
-        'Content-Type': 'video/mp4', 'Content-Length': size,
-        'Cache-Control': 'public, max-age=86400, s-maxage=604800'
-      }).end(data);
+    const video = await fetch('https://motionbgs.com/dl/4k/' + id + '/', {
+      redirect: 'error', signal: AbortSignal.timeout(25000),
+      headers: { Range: 'bytes=' + start + '-' + (start + chunk - 1) }
+    });
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(video.headers.get('content-range'));
+    const total = Number(range?.[3]);
+    const end = Math.min(total, start + chunk) - 1;
+    if (video.status !== 206 || !range || Number(range[1]) !== start ||
+        Number(range[2]) !== end || total > max || !video.headers.get('content-type')?.startsWith('video/mp4')) {
+      await video.body?.cancel();
+      return res.writeHead(total > max ? 413 : 502).end();
     }
-    const category = params.get('category') || '';
-    const page = Number(params.get('page') || 1);
-    if (!/^(anime|nature|city|games|lifestyle)?$/.test(category) ||
-        !Number.isInteger(page) || page < 1 || page > 500) return res.writeHead(400).end();
-    const url = root + (category ? 'category/' + category + '/' : '') + (page > 1 ? 'page/' + page + '/' : '');
-    const feed = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(4500) });
-    if (!feed.ok) return res.writeHead(503).end();
-    const cards = parseCards(await feed.text());
-    if (!cards.length) return res.writeHead(503).end();
+    const data = Buffer.from(await video.arrayBuffer());
+    if (data.length !== end - start + 1) return res.writeHead(502).end();
     return res.writeHead(200, {
-      'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=900, s-maxage=3600'
-    }).end(JSON.stringify(cards));
+      'Content-Type': 'application/octet-stream', 'Content-Length': data.length,
+      'X-Video-Size': total, 'Cache-Control': 'public, max-age=3600, s-maxage=86400'
+    }).end(data);
   } catch {
     return res.writeHead(502).end();
   }

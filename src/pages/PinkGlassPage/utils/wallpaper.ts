@@ -41,7 +41,7 @@ export async function extractWallpaper(file: File, ru: boolean) {
   return new File([data.buffer as ArrayBuffer],best.name.split('/').pop()!,{type:formats[ext(best.name)]});
 }
 
-export async function validateWallpaper(file:File, ru:boolean) {
+export async function validateWallpaper(file:File, ru:boolean, requireQhd=false) {
   const url = URL.createObjectURL(file);
   const media = document.createElement(file.type.startsWith('image/') ? 'img' : 'video');
   try {
@@ -52,6 +52,8 @@ export async function validateWallpaper(file:File, ru:boolean) {
       const ready = () => {
         clearTimeout(timer);
         if (media instanceof HTMLVideoElement && !media.videoWidth) fail();
+        else if (requireQhd && (!(media instanceof HTMLVideoElement) || media.videoWidth < 2560 || media.videoHeight < 1440))
+          reject(Error(ru ? 'Разрешение ниже 2560×1440. Фон не изменён.' : 'Below 2560×1440. Wallpaper unchanged.'));
         else resolve();
       };
       if (media instanceof HTMLVideoElement) media.onloadeddata = ready;
