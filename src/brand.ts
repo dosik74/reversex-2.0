@@ -1,1 +1,1 @@
-export const siteLogo = "/logo-gold.png";
+export const siteLogo = "/logo-mark.png";

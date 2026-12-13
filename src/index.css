@@ -348,4 +348,4 @@ All colors MUST be HSL.
   }
 }
 
-img[src="/logo-gold.png"] { border-radius: 22%; }
+img[src="/logo-mark.png"] { filter: none; }

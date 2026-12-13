@@ -105,6 +105,6 @@
   }
 }
 
-.rx-launch-logo:has(img[src="/logo-gold.png"])::before {
-  background: linear-gradient(150deg, #ffdb44, #9b3912);
+.rx-launch-logo:has(img[src="/logo-mark.png"])::before {
+  content: none;
 }
