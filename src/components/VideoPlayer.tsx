@@ -23,6 +23,7 @@ interface VideoPlayerProps {
   isAnimeHint?: boolean;
   premium?: boolean;
   strict?: boolean;
+  excludeKodik?: boolean;
   preloadedResolution?: PlayerResolution | null;
   preloadedLoading?: boolean;
   onOpenTorrents?: () => void;
@@ -41,6 +42,7 @@ export default function VideoPlayer({
   isAnimeHint,
   premium,
   strict = false,
+  excludeKodik = false,
   preloadedResolution,
   preloadedLoading,
   onOpenTorrents,
@@ -109,6 +111,7 @@ export default function VideoPlayer({
       isAnimeHint,
       premium,
       requireRussianHd: strict,
+      excludeKodik,
     })
       .then((res) => {
         if (cancelled) return;
@@ -150,7 +153,7 @@ export default function VideoPlayer({
     return () => {
       cancelled = true;
     };
-  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium, strict, preloadedResolution, preloadedLoading]);
+  }, [mediaType, tmdbId, title, originalTitle, year, season, episode, isAnimeHint, premium, strict, excludeKodik, preloadedResolution, preloadedLoading]);
 
   useEffect(() => {
     setAudioTracks([]);

@@ -42,3 +42,44 @@ test('anime checks both services, preserving episode and season zero if Collaps 
   assert.equal(output.sources[0].provider,'alloha');
   assert.equal(output.sources[0].url,'https://example.org/watch?season=0&episode=4');
 });
+
+test('anime episode opens Kodik alone, preserves season and episode', async t => {
+  const hosts = [];
+  t.mock.method(globalThis,'fetch',async url => {
+    const u = new URL(url);
+    hosts.push(u.host);
+    return Response.json({found:true,link:'//example.org/player'});
+  });
+  const result = await handler({url:'/api/russian-players?type=series&isAnime=1&provider=kodik&title=Frieren&season=2&episode=4'},
+    {setHeader(){},end:JSON.parse});
+  assert.deepEqual(hosts,['v1.kod-api.com']);
+  assert.deepEqual(result.sources.map(s=>s.provider),['kodik']);
+  const url = new URL(result.sources[0].url);
+  assert.equal(url.searchParams.get('season'),'2');
+  assert.equal(url.searchParams.get('episode'),'4');
+  assert.equal(url.searchParams.get('translations'),'true');
+});
+
+test('Kodik miss does not trigger a player fallback', async t => {
+  const hosts = new Set();
+  t.mock.method(globalThis,'fetch',async url => {
+    hosts.add(new URL(url).host);
+    return Response.json({found:false});
+  });
+  const result = await handler({url:'/api/russian-players?type=series&isAnime=1&provider=kodik&title=Missing'},
+    {setHeader(){},end:JSON.parse});
+  assert.deepEqual(result.sources,[]);
+  assert.deepEqual([...hosts].filter(host=>!['v1.kod-api.com','kodik-add.com','shikimori.one'].includes(host)),[]);
+});
+
+test('anime films keep their existing multi-provider path', async t => {
+  const hosts = new Set();
+  t.mock.method(globalThis,'fetch',async url => {
+    hosts.add(new URL(url).host);
+    return Response.json([]);
+  });
+  await handler({url:'/api/russian-players?type=movie&tmdbId=129&preferred=1&isAnime=1&provider=kodik&imdbId=tt0245429'},
+    {setHeader(){},end:JSON.parse});
+  assert.ok(hosts.has('api.kinobox.tv'));
+  assert.ok(!hosts.has('v1.kod-api.com'));
+});

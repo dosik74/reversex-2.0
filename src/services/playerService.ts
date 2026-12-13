@@ -65,6 +65,7 @@ interface MediaQuery {
   isAnimeHint?: boolean;
   premium?: boolean;
   requireRussianHd?: boolean;
+  excludeKodik?: boolean;
 }
 
 const ANILIBERTY_BASE = 'https://aniliberty.top/api/v1';
@@ -159,7 +160,7 @@ export async function fetchServerRussianPlayers(
   imdbId: string | null,
   isAnime: boolean,
   runtimeSeconds: number,
-  preferredOnly = false
+  preferredOnly: boolean | 'kodik' = false
 ): Promise<PlayerSource[] | null> {
   const params = new URLSearchParams({
     type: query.mediaType,
@@ -173,7 +174,8 @@ export async function fetchServerRussianPlayers(
     isAnime: isAnime ? '1' : '0',
   });
   if (imdbId) params.set('imdbId', imdbId);
-  if (preferredOnly) params.set('preferred', '1');
+  if (preferredOnly === 'kodik') params.set('provider', 'kodik');
+  else if (preferredOnly) params.set('preferred', '1');
 
   const data = await fetchJsonWithTimeout<{ sources?: PlayerSource[] }>(
     `/api/russian-players?${params.toString()}`,
@@ -320,6 +322,15 @@ async function fetchAniLibertySources(query: MediaQuery, runtimeSeconds: number)
   return sources;
 }
 
+export async function loadKodikEpisode(query: MediaQuery & {mediaType:'series'}) {
+  const results = await fetchServerRussianPlayers(query, null, true, 0, 'kodik');
+  // Static builds may not have the server endpoint. Stay on Kodik even there.
+  const source = results === null
+    ? await fetchKodikDirectSource(query, null)
+    : results.find(item => item.provider === 'kodik' && item.kind === 'iframe');
+  return source && /^https:\/\//i.test(source.url) ? source : null;
+}
+
 async function fetchKodikDirectSource(
   query: MediaQuery,
   imdbId: string | null
@@ -334,7 +345,7 @@ async function fetchKodikDirectSource(
   for (const base of attempts) {
     const params = new URLSearchParams({ token: KODIK_PUBLIC_TOKEN, ...base });
     if (query.mediaType === 'series') {
-      params.set('season', String(query.season || 1));
+      params.set('season', String(query.season ?? 1));
       params.set('episode', String(query.episode || 1));
     }
     const data = await fetchJsonWithTimeout<{ found?: boolean; link?: string; translation?: string }>(
@@ -346,7 +357,7 @@ async function fetchKodikDirectSource(
       const urlObj = new URL(rawUrl);
       urlObj.searchParams.set('translations', 'true');
       if (query.mediaType === 'series') {
-        if (query.season) urlObj.searchParams.set('season', String(query.season));
+        if (query.season != null) urlObj.searchParams.set('season', String(query.season));
         if (query.episode) urlObj.searchParams.set('episode', String(query.episode));
       }
       return {
@@ -793,7 +804,8 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
 
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
   const premiumUrls = new Set(premiumSources.map(source => source.url));
-  const dedupedRussian = russianSources.filter(source => !premiumUrls.has(source.url));
+  const dedupedRussian = russianSources.filter(source => !premiumUrls.has(source.url) &&
+    !(query.excludeKodik && source.provider === 'kodik'));
   const ruSources = dedupedRussian.filter((s) => s.language === 'ru');
   const origResolvedSources = dedupedRussian.filter((s) => s.language !== 'ru');
   const allSources = [...premiumSources, ...ruSources, ...intlSources, ...origResolvedSources];

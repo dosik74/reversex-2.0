@@ -113,8 +113,8 @@ async function findShikimoriId({ title, originalTitle, year, season, type }) {
   return null;
 }
 
-async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime }) {
-  const token = await getKodikPublicToken();
+async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, token = null }) {
+  token ??= await getKodikPublicToken();
   const shikimoriID = isAnime
     ? await findShikimoriId({ title, originalTitle, year, season, type })
     : null;
@@ -137,7 +137,7 @@ async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, seas
     if (baseParams.title) params.set('title', baseParams.title);
     if (baseParams.year) params.set('year', String(baseParams.year));
     if (type === 'series') {
-      params.set('season', String(season || 1));
+      params.set('season', String(season ?? 1));
       params.set('episode', String(episode || 1));
     }
 
@@ -147,7 +147,7 @@ async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, seas
       const urlObj = new URL(rawUrl);
       urlObj.searchParams.set('translations', 'true');
       if (type === 'series') {
-        urlObj.searchParams.set('season', String(season || 1));
+        urlObj.searchParams.set('season', String(season ?? 1));
         urlObj.searchParams.set('episode', String(episode || 1));
       }
       return {
@@ -717,6 +717,15 @@ export default async function russianPlayers(req, res) {
   if (!tmdbId && !title && !imdbId) {
     res.statusCode = 400;
     return res.end('{"sources":[]}');
+  }
+
+  // A dedicated first request avoids starting the multi-provider search.
+  if (type === 'series' && isAnime && u.searchParams.get('provider') === 'kodik') {
+    const query = {type, title, originalTitle, year, season, episode, imdbId};
+    const quick = await fetchKodikPlayer({...query, isAnime:false, token:cachedKodikToken}).catch(() => null);
+    const kodik = quick || await fetchKodikPlayer({...query, isAnime:true}).catch(() => null);
+    if (!kodik) res.setHeader('Cache-Control', 'no-store');
+    return res.end(JSON.stringify({sources:kodik ? [kodik] : []}));
   }
 
   // TMDB-based sources can respond while the external ID is still being fetched.
