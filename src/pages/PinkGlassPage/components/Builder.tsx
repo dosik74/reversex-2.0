@@ -14,15 +14,23 @@ const Editor=createContext<{
   layout:PageLayout; editing:boolean; selected:BlockId;
   select:(id:BlockId)=>void; change:(id:BlockId,values:Config)=>void;
 } | null>(null);
+const defaultTransparency = 10;
 const clamp=(v:number)=>Math.min(90,Math.max(-90,Math.round(v)));
 
 export function Block({id,children}:{id:BlockId;children:React.ReactNode}) {
   const {layout,editing,selected,select,change}=useContext(Editor)!;
   const drag=useRef<{x:number;y:number;dx:number;dy:number}>();
   const cfg=layout[id]??{};
+  const alpha = 1 - (cfg.transparency ?? defaultTransparency) / 100;
   if(cfg.hidden) return null;
   return <div className="br-block" data-active={editing?selected===id?'selected':'idle':undefined}
-    style={{'--br-position':cfg.x||cfg.y?(cfg.x??0)+'vw '+(cfg.y??0)+'vh':'none','--br-size':cfg.size?(cfg.size/100):'none'} as React.CSSProperties}
+    style={{
+      ...(id === 'search' && {
+        '--search-alpha': alpha,
+        '--search-ink': alpha >= 0.48 ? '#12141a' : '#fff',
+        '--search-shadow': alpha >= 0.48 ? 'none' : '0 1px 4px #000',
+      }),
+      '--br-position':cfg.x||cfg.y?(cfg.x??0)+'vw '+(cfg.y??0)+'vh':'none','--br-size':cfg.size?(cfg.size/100):'none'} as React.CSSProperties}
     onPointerDownCapture={e=>{
       if(!editing || e.button!==0) return;
       e.preventDefault(); e.stopPropagation();
@@ -73,10 +81,16 @@ export function Builder({children,editing,close}:{children:React.ReactNode;editi
         {label}<input type="range" min={min} max={max} value={cfg[key]??initial} onChange={e=>change(selected,{[key]:+e.target.value})}/>
         <output>{cfg[key]??initial}%</output>
       </label>)}
+      {selected==='search' && <label style={{gridTemplateColumns:'auto 1fr 42px'}}>
+        {ru?'Прозрачность':'Transparency'}
+        <input type="range" min={0} max={100} value={cfg.transparency ?? defaultTransparency}
+          onChange={e=>change('search',{transparency:e.target.valueAsNumber})}/>
+        <output>{cfg.transparency ?? defaultTransparency}%</output>
+      </label>}
       <div className="flex gap-1 flex-wrap">
         <button onClick={()=>change(selected,{hidden:!cfg.hidden})}>{cfg.hidden?<EyeOff/>:<Eye/>}
           {cfg.hidden?(ru?'Показать':'Show'):(ru?'Скрыть':'Hide')}</button>
-        <button onClick={()=>change(selected,{size:100,x:0,y:0,hidden:false})}><RotateCcw/>{ru?'Блок':'Block'}</button>
+        <button onClick={()=>change(selected,{size:100,x:0,y:0,hidden:false,transparency:undefined})}><RotateCcw/>{ru?'Блок':'Block'}</button>
         <button onClick={()=>setLayout({})}>{ru?'Сбросить всё':'Reset all'}</button>
       </div>
     </section>}

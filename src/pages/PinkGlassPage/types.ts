@@ -17,7 +17,7 @@ export interface AppItem {
 }
 
 export type BlockId = 'bar'|'clock'|'header'|'logo'|'search'|'grid'|'footer';
-export type PageLayout = Partial<Record<BlockId,{ x?:number; y?:number; size?:number; hidden?:boolean }>>;
+export type PageLayout = Partial<Record<BlockId,{ x?:number; y?:number; size?:number; transparency?:number; hidden?:boolean }>>;
 
 export interface AppSettings {
   media?: {key:string;bytes:number;type:string};

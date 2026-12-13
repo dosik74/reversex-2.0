@@ -71,11 +71,11 @@ const SearchBar: React.FC<SearchBarProps> = ({ engine, language }) => {
   return (
     <form ref={formRef} onSubmit={handleSearch} className="w-full max-w-2xl px-4 relative group z-10">
       <div className="relative transform transition-all duration-500 ease-out 
-                      scale-95 opacity-90
-                      group-hover:scale-[0.98] group-hover:opacity-100
-                      group-focus-within:scale-100 group-focus-within:opacity-100 group-focus-within:shadow-2xl">
+                      scale-95
+                      group-hover:scale-[0.98]
+                      group-focus-within:scale-100">
         <div className="absolute inset-y-0 left-0 pl-6 flex items-center pointer-events-none">
-          <Search className="h-6 w-6 text-white/70" />
+          <Search className="h-6 w-6 opacity-75 text-[color:var(--search-ink)]" />
         </div>
         <input
           type="text"
@@ -93,16 +93,16 @@ const SearchBar: React.FC<SearchBarProps> = ({ engine, language }) => {
             }
           }}
           className={`block w-full pl-14 pr-6 py-4 
-                     text-lg text-white placeholder-[rgba(var(--theme-rgb),0.6)]
-                     glass-input
-                     focus:outline-none focus:ring-2 theme-ring-focus focus:bg-[rgba(var(--theme-rgb),0.1)]
+                     text-lg placeholder-current placeholder:opacity-60
+                     br-search-input
+                     focus:outline-none focus:ring-2 theme-ring-focus
                      transition-all duration-300
                      ${isFocused && history.length > 0 ? 'rounded-t-3xl rounded-b-none border-b-0' : 'rounded-full'}`}
           autoFocus
         />
         
         {isFocused && history.length > 0 && (
-          <div className="absolute top-full left-0 w-full glass-input border-t-0 rounded-b-3xl overflow-hidden shadow-2xl z-20">
+          <div className="absolute top-full left-0 w-full bg-zinc-950/90 backdrop-blur-xl border-t-0 rounded-b-3xl overflow-hidden shadow-2xl z-20">
             {history.map((item, index) => (
               <div 
                 key={index}
@@ -126,6 +126,13 @@ const SearchBar: React.FC<SearchBarProps> = ({ engine, language }) => {
         )}
       </div>
       <style>{`
+          .br-block input.br-search-input {
+              background: rgba(255,255,255,var(--search-alpha));
+              color: var(--search-ink);
+              caret-color: currentColor;
+              text-shadow: var(--search-shadow);
+              backdrop-filter: blur(calc(var(--glass-blur) * var(--search-alpha)));
+          }
           .theme-ring-focus:focus {
               --tw-ring-color: rgba(var(--theme-rgb), 0.5);
               --tw-ring-opacity: 1;
