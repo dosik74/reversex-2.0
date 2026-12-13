@@ -2,7 +2,7 @@ import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { UsersRound, UserRound, Clapperboard, Palette } from "lucide-react";
 import './episodeChart.css';
 import EpisodePhotoImport from './EpisodePhotoImport';
-import { appearance, defaultAppearance, downloadChart, themes, type Appearance } from './episodeChartExport';
+import { bands, shade, scoreText, appearance, defaultAppearance, downloadChart, themes, type Appearance } from './episodeChartExport';
 import type { CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, SlidersHorizontal, Link2, Download, Play } from 'lucide-react';
 import { imdbScore } from './TitleScores';
@@ -19,15 +19,6 @@ interface Summary { average: number | null; mine: number | null; count: number; 
 
 type Source = 'average' | 'mine' | 'imdb';
 interface GridScore { id: number; average: number | null; mine: number | null }
-
-const bands = [
-  { min: 9.7, color: '#45c8fc', label: 'Шедевр' }, { min: 9, color: '#167545', label: 'Отлично' },
-  { min: 8, color: '#36ce83', label: 'Очень хорошо' }, { min: 7, color: '#ffd453', label: 'Хорошо' },
-  { min: 6, color: '#ff984a', label: 'Средне' }, { min: 4, color: '#f06a68', label: 'Слабо' }, { min: 0, color: '#ad85c9', label: 'Плохо' },
-];
-function shade(score: number) {
-  return bands.find(b => score >= b.min) ?? bands[bands.length - 1];
-}
 
 async function gridScores(ids: number[]): Promise<GridScore[]> {
   const rows: GridScore[] = [];
@@ -119,12 +110,12 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
                 queryFn:()=>imdbScore(imdbEpisodePath(seriesId,ep)),
               }) : null;
               const score = source === 'imdb' ? result?.rating : chosenScore(ep);
-              return {number:ep.episode_number,score:score ?? null,color:score == null ? '#888' : shade(score).color};
+              return {number:ep.episode_number,score:score ?? null};
             })));
           }
           image.push({label:episodes[0].season_number ? 'Сезон '+episodes[0].season_number : 'Спецвыпуски',cells});
         }
-        await downloadChart(title,sourceLabel,settings,image);
+        await downloadChart(title,sourceLabel,settings,image,poster);
         setFeedback('PNG готов');
       }
     } catch { setFeedback('Не удалось выполнить экспорт. Попробуйте ещё раз.'); }
@@ -157,7 +148,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
         {feedback && <p role="status" className="mt-2 text-sm">{feedback}</p>}
         {manualLink && <input aria-label="Ссылка на оценки" readOnly className="w-full bg-black/30 p-2" value={manualLink} onFocus={e=>e.target.select()}/>}
         <div className="rx-legend">
-          {bands.map(b => <span key={b.min}><i style={{background:b.color}}/>{b.label} <small>{b.min === 0 ? '<4' : b.min + '+'}</small></span>)}
+          {bands.map(b => <span key={b.min} data-perfect={b.min===10}><i style={{background:b.color}}/>{b.label} <small>{b.range}</small></span>)}
         </div>
         {seasons.isLoading && <p role="status">Загружаем сезоны…</p>}
         {seasons.isError && <button onClick={() => seasons.refetch()}>Повторить загрузку сезонов</button>}
@@ -213,8 +204,8 @@ function ScoreCell({ episode, seriesId, source, value, loading, onOpen }: { epis
   });
   const score = source === 'imdb' ? imdb.data?.rating : value;
   const pending = source === 'imdb' ? imdb.isLoading : loading;
-  const caption = score != null ? score.toFixed(1) : pending ? '…' : '—';
-  return <button ref={ref} title={episode.name} aria-label={`Сезон ${episode.season_number}, серия ${episode.episode_number}. ${episode.name}. ${score != null ? caption : pending ? 'Загрузка' : 'Нет оценки'}`}
+  const caption = score != null ? scoreText(score) : pending ? '…' : '—';
+  return <button ref={ref} data-perfect={score===10} title={score===10 ? episode.name+" · Masterpiece" : episode.name} aria-label={`Сезон ${episode.season_number}, серия ${episode.episode_number}. ${episode.name}. ${score != null ? caption + (score===10 ? " Masterpiece" : "") : pending ? 'Загрузка' : 'Нет оценки'}`}
     onClick={e => onOpen(e.currentTarget)} data-scored={score != null}
     style={score != null ? {'--score-color': shade(score).color, '--score-ink': shade(score).min === 9 ? '#fff' : '#101317'} as CSSProperties : undefined}
     className="rx-cell">{caption}
@@ -310,7 +301,7 @@ function EpisodePanel({ seriesId, episode, season, path }: { seriesId: number; e
           className="w-full bg-transparent text-center text-6xl font-bold tabular-nums text-emerald-400" />
         <input type="range" aria-label="Выбрать оценку" min="1" max="10" step="0.1" value={valid ? numeric : 1}
           onChange={e => setDraft(Number(e.target.value).toFixed(1))} className="w-full accent-emerald-500" />
-        <p className="text-sm text-neutral-400">От 1 до 10 с шагом 0.1</p>
+        <p className="text-sm text-neutral-400">{valid && numeric === 10 ? <strong className="text-amber-300">◆ Masterpiece</strong> : 'От 1 до 10 с шагом 0.1'}</p>
         <button disabled={!valid || save.isPending} onClick={() => save.mutate(numeric)} className="rounded-full bg-white py-3 font-bold text-black disabled:opacity-50">Сохранить</button>
         {stats?.mine != null && <button disabled={save.isPending} onClick={() => save.mutate(null)} className="text-red-300">Удалить оценку</button>}
         {save.isError && <p role="alert">Не удалось сохранить изменение. Попробуйте ещё раз.</p>}
