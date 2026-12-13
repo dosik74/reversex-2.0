@@ -73,7 +73,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
   const numbers = [...new Set(entries.map(ep => ep.episode_number))].sort((a,b) => a-b);
   const byNumber = lists.map(list => new Map(list.data?.map(ep => [ep.episode_number, ep] as const)));
   const ids = entries.map(ep => ep.id);
-  const { user } = useAppContext();
+  const { user, profile } = useAppContext();
   const scores = useQuery({
     queryKey: ['episode-grid', seriesId, user?.id ?? null, ids],
     queryFn: () => gridScores(ids), enabled: ids.length > 0 && source !== 'imdb' && !snapshot, staleTime: 60000,
@@ -82,7 +82,10 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
   const current = active && lists[columns.findIndex(s => s.season_number === active.season_number)]?.data;
   const idx = current?.findIndex(e => e.id === active?.id) ?? -1;
 
-  const sourceLabel = source === 'imdb' ? 'IMDb' : source === 'average' ? 'Зрители сайта' : snapshot ? 'Оценки автора ссылки' : 'Мои оценки';
+  const author = (snapshot ? shared.get('author') : profile && profile.id === user?.id ? profile.username : '')
+    ?.trim().replace(/^@+/, '').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 64);
+  const sourceLabel = source === 'imdb' ? 'IMDb' : source === 'average' ? 'ReverseX Community'
+    : author ? 'Custom ratings for @' + author : 'Custom ratings';
   const pageReady = ids.length > 0 && lists.every(q => q.isSuccess) && (source === 'imdb' || snapshot || scores.isSuccess);
   const chosenScore = (ep:Entry) => snapshot ? sharedVotes.get(ep.id) : source !== 'imdb' ? values.get(ep.id)?.[source] : null;
   async function share(action:'link'|'png') {
@@ -92,6 +95,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
         const url = new URL(`/series/${seriesId}`,window.location.origin);
         const params = new URLSearchParams({src:source,theme:settings.theme,dense:settings.compact?'1':'0',tint:settings.tinted?'1':'0'});
         if (grouped) params.set('layout','seasons');
+        if (source === 'mine' && author) params.set('author',author);
         if (source === 'mine') params.set('votes',entries.filter(ep => chosenScore(ep)!=null)
           .map(ep => ep.id+'.'+Math.round(chosenScore(ep)*10)).join(','));
         url.hash = 'episode-ratings?'+params.toString();
@@ -301,7 +305,7 @@ function EpisodePanel({ seriesId, episode, season, path }: { seriesId: number; e
           className="w-full bg-transparent text-center text-6xl font-bold tabular-nums text-emerald-400" />
         <input type="range" aria-label="Выбрать оценку" min="1" max="10" step="0.1" value={valid ? numeric : 1}
           onChange={e => setDraft(Number(e.target.value).toFixed(1))} className="w-full accent-emerald-500" />
-        <p className="text-sm text-neutral-400">{valid && numeric === 10 ? <strong className="text-amber-300">◆ Masterpiece</strong> : 'От 1 до 10 с шагом 0.1'}</p>
+        <p className="text-sm text-neutral-400">{valid && numeric === 10 ? <strong className="text-violet-300">◆ Masterpiece</strong> : 'От 1 до 10 с шагом 0.1'}</p>
         <button disabled={!valid || save.isPending} onClick={() => save.mutate(numeric)} className="rounded-full bg-white py-3 font-bold text-black disabled:opacity-50">Сохранить</button>
         {stats?.mine != null && <button disabled={save.isPending} onClick={() => save.mutate(null)} className="text-red-300">Удалить оценку</button>}
         {save.isError && <p role="alert">Не удалось сохранить изменение. Попробуйте ещё раз.</p>}

@@ -16,7 +16,7 @@ export function appearance(input: Partial<Appearance> | null): Appearance {
 type SeasonImage = { label: string; cells: { number: number; score: number | null }[] };
 
 export const bands = [
-  { min: 10, color: '#f6d79c', fill: '#fff3cf', label: 'Masterpiece', range: '10.0' },
+  { min: 10, color: '#c4a3ff', fill: '#923bea', label: 'Masterpiece', range: '10.0' },
   { min: 9.7, color: '#60d6ff', fill: '#12688d', label: 'Absolute Cinema', range: '9.7–9.9' },
   { min: 9, color: '#24976a', fill: '#075539', label: 'Отлично', range: '9.0–9.6' },
   { min: 8, color: '#50e1a1', fill: '#237d5b', label: 'Очень хорошо', range: '8.0–8.9' },
@@ -25,6 +25,14 @@ export const bands = [
   { min: 4, color: '#ff7e86', fill: '#913a42', label: 'Слабо', range: '4.0–5.9' },
   { min: 0, color: '#bb98ec', fill: '#654178', label: 'Плохо', range: '< 4.0' },
 ];
+
+export function seasonAverage(cells: SeasonImage['cells']) {
+  const scores = cells.flatMap(c => c.score == null ? [] : [c.score]);
+  if (!scores.length) return '–';
+  const sum = scores.reduce((total, n) => total + Math.round(n * 10), 0);
+  const hundredths = Math.round(sum * 10 / scores.length);
+  return scores.every(n => n === 10) ? '10.00' : (Math.min(hundredths, 999) / 100).toFixed(2);
+}
 
 export function scoreText(score: number) {
   return score === 10 ? '10.0' : Math.min(score, 9.9).toFixed(1);
@@ -97,7 +105,8 @@ export async function renderChart(title: string, source: string, settings: Appea
   const hero = Math.ceil(Math.max(cover ? Math.min(255,width*.32) : 0, lines.length*leading + 2*margin));
   const top = hero + 42;
   const bottom = top + rows.length*(h+gap) - gap;
-  const height = bottom + 78;
+  const avgY = bottom + (compact ? 31 : 39);
+  const height = avgY + 80;
   const scale = Math.min(2, 8192 / Math.max(width,height), Math.sqrt(12e6 / (width*height)));
   canvas.width = Math.floor(width * scale);
   canvas.height = Math.floor(height * scale);
@@ -145,10 +154,15 @@ export async function renderChart(title: string, source: string, settings: Appea
   text('№',axisX,top-22,15,'#808087');
   rows.forEach((n,i) => text(String(n),axisX,top+i*(h+gap)+h/2+1,15,'#99999f',600,'center',axis-gap,'Chart Digits'));
 
+  ctx.fillStyle = '#29292f';
+  ctx.fillRect(margin,bottom+(compact ? 9 : 13),inner,1);
+  text('AVG',axisX,avgY,14,labelColor,800,'center',axis-gap);
   columns.forEach((season,i) => {
     const x = margin+axis+i*pitch;
     const center = x+w/2;
     text(season.label === 'Спецвыпуски' ? 'Спец.' : season.label,center,top-22,16,labelColor,600,'center',w);
+    const average = seasonAverage(season.cells);
+    text(average,center,avgY,compact?19:23,average === '–' ? '#515159' : '#eeeef4',600,'center',w,'Chart Digits');
     for (const {number,score} of season.cells) {
       const y = top+rowIndex.get(number)!*(h+gap);
       const perfect = score === 10;
@@ -157,22 +171,36 @@ export async function renderChart(title: string, source: string, settings: Appea
       ctx.roundRect(x,y,w,h,compact ? 6 : 8);
       ctx.fillStyle = !band ? '#0e0e10' : settings.tinted ? band.fill : '#151518';
       if (perfect) {
-        const satin = ctx.createLinearGradient(x,y,x+w,y+h);
-        satin.addColorStop(0,'#eac47e');
-        satin.addColorStop(.46,'#fff3cf');
-        satin.addColorStop(1,'#efd190');
-        ctx.fillStyle = satin;
+        const violet = ctx.createLinearGradient(x,y,x+w,y+h);
+        violet.addColorStop(0,'#6530da');
+        violet.addColorStop(.54,'#923bea');
+        violet.addColorStop(1,'#bd3acb');
+        ctx.fillStyle = violet;
       }
       ctx.fill();
+      if (perfect) {
+        // A four-point glint distinguishes a perfect score even in grayscale.
+        ctx.save();
+        ctx.translate(x+w-12,y+11);
+        ctx.fillStyle='#fff';
+        ctx.beginPath();
+        ctx.moveTo(0,-6);
+        for (let i=0;i<4;i++) {
+          ctx.quadraticCurveTo(0,0,6,0);
+          ctx.rotate(Math.PI/2);
+        }
+        ctx.fill();
+        ctx.restore();
+      }
       if (band && !perfect && !settings.tinted) {
         ctx.strokeStyle = band.color+'88';
         ctx.stroke();
       }
       text(score == null ? '–' : scoreText(score),center,y+h/2,compact?21:27,
-        score == null ? '#515159' : perfect ? '#302310' : '#fff',600,'center',w-8,'Chart Digits');
+        score == null ? '#515159' : '#fff',600,'center',w-8,'Chart Digits');
     }
   });
-  const footerY = bottom+39;
+  const footerY = avgY+46;
   text(source,margin,footerY,15,'#99999f',600,'left',inner-180);
   const brandWidth = 132;
   const brandX = width-margin-brandWidth;
