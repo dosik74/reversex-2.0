@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Heart, LoaderCircle, Play, Search, X } from 'lucide-react';
 import { useGlobal } from '../context/GlobalContext';
 import { saveVideo } from '../utils/db';
-import { validateWallpaper } from '../utils/wallpaper';
+import { validateWallpaper, streamType } from '../utils/wallpaper';
 
 interface Card { id:string; title:string; slug:string; poster:string; tags:string[] }
 const base = 'https://motionbgs.com/';
@@ -75,7 +75,10 @@ export default function WallpaperGallery({back, close}:{back:()=>void; close:()=
     setProgress(0);
     setError('');
     try {
-      const file = await original(selected,controller.signal,setProgress);
+      const file = await original(selected,controller.signal,setProgress).catch(err=>{
+        if (controller.signal.aborted) throw err;
+        return new File([selected.id], selected.slug, {type:streamType});
+      });
       await validateWallpaper(file,ru,true);
       if (controller.signal.aborted) return;
       await saveVideo(file);
@@ -121,7 +124,7 @@ export default function WallpaperGallery({back, close}:{back:()=>void; close:()=
         </div>
         {error && <p role="alert" className="mt-3 text-sm text-rose-200">{error}</p>}
         <div className="mt-4 flex flex-wrap gap-3 items-center justify-between">
-          <span className="text-xs text-white/65">{ru?'Превью · на фон скачается оригинал от 2560×1440':'Preview · saves original at 2560×1440 or higher'}</span>
+          <span className="text-xs text-white/65">{ru?'Фон от 2560×1440 · если загрузка недоступна, нужен интернет':'QHD+ · requires internet if offline save fails'}</span>
           {busy && progress!==100 && <button onClick={()=>download.current?.abort()}>{ru?'Отмена':'Cancel'}</button>}
           <button disabled={busy} onClick={apply} className="theme-bg text-black rounded-full py-3 px-6 font-semibold disabled:opacity-70">{busy?(progress===100?(ru?'Проверка…':'Checking…'):progress+'%'):ru?'Установить фон':'Set wallpaper'}</button>
         </div>

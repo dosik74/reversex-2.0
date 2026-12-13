@@ -41,8 +41,15 @@ export async function extractWallpaper(file: File, ru: boolean) {
   return new File([data.buffer as ArrayBuffer],best.name.split('/').pop()!,{type:formats[ext(best.name)]});
 }
 
+export const streamType = "application/x-motionbg";
+export function streamUrl(id:string) {
+  if (!/^\d{1,7}$/.test(id)) throw Error("Invalid wallpaper ID");
+  return "https://motionbgs.com/dl/4k/"+id+"/";
+}
+
 export async function validateWallpaper(file:File, ru:boolean, requireQhd=false) {
-  const url = URL.createObjectURL(file);
+  const remote = file.type === streamType;
+  const url = remote ? streamUrl(await file.text()) : URL.createObjectURL(file);
   const media = document.createElement(file.type.startsWith('image/') ? 'img' : 'video');
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -62,6 +69,6 @@ export async function validateWallpaper(file:File, ru:boolean, requireQhd=false)
     });
   } finally {
     media.removeAttribute('src');
-    URL.revokeObjectURL(url);
+    if (!remote) URL.revokeObjectURL(url);
   }
 }

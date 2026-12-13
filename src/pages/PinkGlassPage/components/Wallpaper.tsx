@@ -1,3 +1,4 @@
+import { streamType, streamUrl } from '../utils/wallpaper';
 import { useEffect, useState } from 'react';
 import { useGlobal } from '../context/GlobalContext';
 import { getVideo } from '../utils/db';
@@ -11,8 +12,13 @@ export function Wallpaper() {
     let url: string | undefined;
     setFailed(false);
     setMedia(undefined);
-    if (settings.customVideo) getVideo().then(blob=>{
+    if (settings.customVideo) getVideo().then(async blob=>{
       if (!live || !blob) return;
+      if (blob.type === streamType) {
+        const src = streamUrl(await blob.text());
+        if (live) setMedia({url:src,image:false});
+        return;
+      }
       url = URL.createObjectURL(blob);
       setMedia({url,image:blob.type.startsWith('image/')});
     }).catch(()=>{ if (live) setFailed(true); });
