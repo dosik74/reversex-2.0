@@ -124,7 +124,7 @@ function Deck(){
     if(choice==='hide')changeHidden([...hidden,card.key]);
     if(choice==='planned'||choice==='watched'){
       const item:QuickBookmark={content_type:card.kind,content_id:card.id,title:card.title,poster_url:card.poster,
-        release_year:card.year||null,external_rating:card.rating,synopsis:card.overview,status:choice};
+        ...(card.anime ? {genre:"Аниме"} : {}), release_year:card.year||null,external_rating:card.rating,synopsis:card.overview,status:choice};
       if(!userId)changeDraft([...draft,item]);
       else {
         const saved=addNewBookmarks([item]).then(rows=>rows[0]).catch(()=>{

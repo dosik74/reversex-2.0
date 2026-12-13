@@ -1,5 +1,6 @@
 import { LayoutGrid, List, Ellipsis } from 'lucide-react';
 import './bookmark-views.css';
+import { bookmarkCategory } from '@/utils/bookmarkCategory';
 import { Score } from "@/components/ui/Score";
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Clock3 as SortDate, Gauge as SortRating, CalendarDays as SortYear, ArrowDownAZ as SortName } from "lucide-react";
@@ -336,7 +337,7 @@ function KinopoiskBookmarkRow({
             aria-haspopup="dialog" onClick={()=>setStatusMenuOpen(true)}><Ellipsis size={19}/></button>}
           <button className="bm-name" title={bookmark.title} onClick={openDetail}>{bookmark.title}</button>
           <div className="bm-caption">
-            <span>{[TYPE_LABEL[bookmark.contentType],bookmark.releaseYear].filter(Boolean).join(' · ')}</span>
+            <span>{[TYPE_LABEL[bookmarkCategory(bookmark)],bookmark.releaseYear].filter(Boolean).join(' · ')}</span>
             {readOnly ? !!bookmark.userRating && <strong>{bookmark.userRating}/10</strong> :
               <button aria-label={'Оценить · '+bookmark.title} onClick={()=>setRatingOpen(true)}>
                 <SortRating size={15}/>{bookmark.userRating || '—'}
@@ -391,7 +392,7 @@ function KinopoiskBookmarkRow({
           {/* Мета-информация: Тип контента · Жанр */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-2 text-xs sm:text-sm text-zinc-300">
             <span className="bk-benzin px-2 py-0.5 rounded bg-white/10 text-[11px] text-zinc-200">
-              {TYPE_LABEL[bookmark.contentType]}
+              {TYPE_LABEL[bookmarkCategory(bookmark)]}
             </span>
             {bookmark.genre && (
               <span className="truncate max-w-[220px] sm:max-w-md text-zinc-400">
@@ -717,7 +718,7 @@ export default function BookmarksNew() {
     const inTab = bookmarks.filter((b) => b.status === activeTab);
     const counts: Record<string, number> = { all: inTab.length, movie: 0, series: 0, anime: 0, game: 0 };
     inTab.forEach((b) => {
-      if (b.contentType in counts) counts[b.contentType]++;
+      counts[bookmarkCategory(b)]++;
     });
     return counts;
   }, [bookmarks, activeTab]);
@@ -726,7 +727,7 @@ export default function BookmarksNew() {
   const filtered = useMemo(() => {
     let list = bookmarks.filter((b) => b.status === activeTab);
     if (typeFilter !== 'all') {
-      list = list.filter((b) => b.contentType === typeFilter);
+      list = list.filter((b) => bookmarkCategory(b) === typeFilter);
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();

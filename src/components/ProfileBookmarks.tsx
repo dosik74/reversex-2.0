@@ -1,3 +1,4 @@
+import { bookmarkCategory } from '@/utils/bookmarkCategory';
 import { Score } from "@/components/ui/Score";
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Clock3 as SortDate, Gauge as SortRating, CalendarDays as SortYear, ArrowDownAZ as SortName } from "lucide-react";
@@ -226,7 +227,7 @@ export default function ProfileBookmarks({ userId, isOwnProfile, username }: Pro
     const inTab = bookmarksToUse.filter((b) => b.status === activeTab);
     const counts: Record<string, number> = { all: inTab.length, movie: 0, series: 0, anime: 0, game: 0 };
     inTab.forEach((b) => {
-      if (b.contentType in counts) counts[b.contentType]++;
+      counts[bookmarkCategory(b)]++;
     });
     return counts;
   }, [bookmarksToUse, activeTab]);
@@ -235,7 +236,7 @@ export default function ProfileBookmarks({ userId, isOwnProfile, username }: Pro
   const filtered = useMemo(() => {
     let list = bookmarksToUse.filter((b) => b.status === activeTab);
     if (typeFilter !== 'all') {
-      list = list.filter((b) => b.contentType === typeFilter);
+      list = list.filter((b) => bookmarkCategory(b) === typeFilter);
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -473,7 +474,7 @@ export default function ProfileBookmarks({ userId, isOwnProfile, username }: Pro
 
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1 text-xs text-zinc-400">
                     <span className="px-1.5 py-0.5 rounded bg-white/5 text-[11px] font-semibold text-zinc-300">
-                      {TYPE_LABEL[bookmark.contentType]}
+                      {TYPE_LABEL[bookmarkCategory(bookmark)]}
                     </span>
                     {bookmark.genre && (
                       <span className="truncate max-w-[220px] sm:max-w-md text-zinc-400">

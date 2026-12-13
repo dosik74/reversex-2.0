@@ -1,9 +1,11 @@
+import { isAnime } from './animeGenre';
 // TMDB API configuration
 export const TMDB_API_KEY = 'a981b3ba0b345f578fb917ee74a90bf3';
 const TMDB_ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhOTgxYjNiYTBiMzQ1ZjU3OGZiOTE3ZWU3NGE5MGJmMyIsIm5iZiI6MTc1MjUyMjUxMy40MjcsInN1YiI6IjY4NzU1ZjExNzUzYjVjNTYwM2Y5MWJkMyIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.Trm6p4NqL6VPKlvUkGkRMKVjeH2KAklTAllVbnolV8w';
 export const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 
 export interface TMDBMovie {
+  original_language?: string;
   id: number;
   title: string;
   original_title: string;
@@ -33,6 +35,7 @@ export interface TMDBMovieResponse {
     overview: string;
     vote_average: number;
     vote_count: number;
+    original_language?: string;
     genre_ids: number[];
     popularity?: number;
   }>;
@@ -440,6 +443,7 @@ export const getSeriesDetails = async (seriesId: number, language: string = 'ru-
     return {
       id: data.id,
       title: data.name || data.original_name,
+      original_language: data.original_language,
       original_title: data.original_name,
       release_date: data.first_air_date,
       poster_path: data.poster_path,
@@ -550,6 +554,7 @@ export const normalizeTvItem = (s: any): TMDBMovieResponse['results'][number] =>
   overview: s.overview || '',
   vote_average: s.vote_average || 0,
   vote_count: s.vote_count || 0,
+  original_language: s.original_language,
   genre_ids: s.genre_ids || [],
   popularity: s.popularity || 0,
 });
@@ -855,7 +860,7 @@ export async function discoverQuickPick(type: 'movie'|'tv', page:number, decade:
     const title=row.title || tv.name;
     if (!title || !row.poster_path) return [];
     const kind=type==='movie'?'movie' as const:'series' as const;
-    return [{key:kind+':'+row.id, kind, id:String(row.id),title,original:row.original_title||tv.original_name, animation:row.genre_ids.includes(16),
+    return [{key:kind+':'+row.id, kind, id:String(row.id),title,original:row.original_title||tv.original_name, animation:row.genre_ids.includes(16), anime:isAnime(row.original_language,row.genre_ids),
       year:(row.release_date||tv.first_air_date||'').slice(0,4),
       poster:getMoviePosterUrl(row.poster_path), backdrop:row.backdrop_path?'https://image.tmdb.org/t/p/w1280'+row.backdrop_path:'',
       overview:row.overview, rating:row.vote_average, genres:row.genre_ids}];

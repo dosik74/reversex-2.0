@@ -1,3 +1,4 @@
+import { isAnime } from '../utils/animeGenre';
 // Сопоставление импортируемых тайтлов с каталогом сайта (TMDB).
 //
 // Проблема: импорт создавал «пустышки» — строки без постера/описания и без привязки
@@ -93,6 +94,7 @@ async function tmdbFetch(url: string, retries = 5): Promise<Response> {
 }
 
 interface TmdbCandidate {
+  original_language?: string;
   id: number;
   title: string;
   original_title: string;
@@ -328,6 +330,7 @@ function toEnrichment(hit: TmdbCandidate, genres: Map<number, string>): Enrichme
   if (hit.title) e.title = hit.title;
   if (hit.poster_path) e.posterUrl = `https://image.tmdb.org/t/p/w500${hit.poster_path}`;
   if (hit.overview) e.synopsis = hit.overview;
+  if (isAnime(hit.original_language, hit.genre_ids ?? [])) names.unshift('Аниме');
   if (names.length > 0) e.genre = names.join(', ');
   const y = (hit.release_date || '').slice(0, 4);
   if (y) e.releaseYear = y;

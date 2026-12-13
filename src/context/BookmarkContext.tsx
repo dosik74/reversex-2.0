@@ -12,7 +12,7 @@ interface Top50Item {
 
 export type QuickBookmark = {
   content_type:'movie'|'series'; content_id:string; title:string; status:'watched'|'planned';
-  poster_url:string; external_rating:number; synopsis:string; release_year:string|null;
+  poster_url:string; external_rating:number; synopsis:string; release_year:string|null; genre?:string;
 };
 
 interface BookmarkContextValue {

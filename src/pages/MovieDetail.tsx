@@ -1,3 +1,4 @@
+import { bookmarkGenres } from '@/utils/animeGenre';
 import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
@@ -12,6 +13,7 @@ import BackButton from "@/components/BackButton";
 import CommentsList from "@/components/CommentsList";
 
 interface MovieDetails {
+  original_language?: string;
   id: number;
   title: string;
   original_title: string;
@@ -198,7 +200,7 @@ const MovieDetail = () => {
                   posterUrl={getMoviePosterUrl(movie.poster_path, 'w500')}
                   externalRating={movie.vote_average}
                   releaseYear={String(releaseYear || '')}
-                  genre={movie.genres?.map(g => g.name).join(', ')}
+                  genre={bookmarkGenres(movie)}
                   synopsis={movie.overview}
                   variant="detail"
                 />
