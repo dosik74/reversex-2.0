@@ -1,3 +1,4 @@
+import { signInWithGoogle } from "@/lib/googleLogin";
 import React, { useState } from 'react';
 import { X, Mail, Lock, LogIn, UserPlus, CheckCircle } from 'lucide-react';
 import { supabase } from '../utils/supabaseClient';
@@ -23,19 +24,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ language, onClose }) => {
       setLoading(true);
       setError(null);
       
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-            // Ensures user comes back to the correct page
-            redirectTo: getAuthRedirectUrl(), 
-            queryParams: {
-                access_type: 'offline',
-                prompt: 'consent',
-            },
-        }
-      });
-      
-      if (error) throw error;
+      await signInWithGoogle();
       
     } catch (err: any) {
       console.error("Google Login Error:", err);

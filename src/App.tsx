@@ -103,6 +103,7 @@ const App = () => {
                 <Suspense fallback={<RouteLoader />}>
                 <Routes>
                   <Route path="/auth" element={<Auth />} />
+                  <Route path="/auth/google" element={<Auth />} />
                   <Route path="/auth/recovery" element={<PasswordRecovery />} />
                   <Route path="/qr-auth" element={<QRAuthPage />} />
                   <Route path="/br" element={<PinkGlassPage />} />
