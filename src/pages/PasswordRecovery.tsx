@@ -23,7 +23,7 @@ export default function PasswordRecovery() {
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const [seconds,setSeconds] = useState(0);
-  const invalid = tr('Код или ссылка недействительны. Запросите новое письмо.','Invalid or expired code or link. Request another email.','Код немесе сілтеме жарамсыз. Жаңа хат сұраңыз.');
+  const invalid = tr('Проверьте код из последнего письма. Если срок истёк, запросите новый.','Check the latest code. If it expired, request a new one.','Соңғы кодты тексеріңіз. Мерзімі өтсе, жаңасын сұраңыз.');
   const network = tr('Не удалось выполнить запрос. Попробуйте ещё раз.','Request failed. Try again.','Қайта көріңіз.');
 
   async function verified() {
@@ -135,7 +135,10 @@ export default function PasswordRecovery() {
         <CardTitle>{title[step]}</CardTitle>
         <CardDescription>
           {step==='email' && tr('Введите почту аккаунта. Для логина без привязанной почты восстановление по email недоступно.','Use the email linked to your account. Username-only accounts cannot receive email.','Аккаунтқа тіркелген поштаңызды енгізіңіз. Поштасыз аккаунтқа код жіберілмейді.')}
-          {step==='code' && <>{tr('Если адрес привязан к аккаунту, проверьте входящие и спам. Введите код или откройте ссылку из письма в этом браузере.','If the address is linked, check your inbox and spam. Enter the code or open the link in this browser.','Поштаңызды және спамды тексеріңіз. Кодты енгізіңіз немесе сілтемені осы браузерде ашыңыз.')} <strong className="break-all">{email}</strong></>}
+          {step==='code' && <>
+            {tr('Введите 8 цифр из последнего письма на','Enter the 8 digits from the latest email to','Соңғы хаттағы 8 санды енгізіңіз:')} <strong className="break-all">{email}</strong>.
+            <span className="mt-2 block">{tr('Тема письма','Subject','Хат тақырыбы')} — «ReverseX — код восстановления пароля».</span>
+          </>}
           {step==='password' && tr('Минимум 8 символов.','At least 8 characters.','Кемінде 8 таңба.')}
           {step==='done' && tr('Теперь войдите с новым паролем.','Sign in with your new password.','Жаңа құпиясөзбен кіріңіз.')}
         </CardDescription>
@@ -159,8 +162,18 @@ export default function PasswordRecovery() {
           </>}
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           <Button className="w-full" disabled={busy || (step==='email' && seconds>0) || ((step==='mfa'||step==='code')&&code.length!==digits)}>
-            {busy?'…':step==='email'?tr('Отправить письмо','Send email','Хат жіберу')+(seconds?' · '+seconds+' с':''):step==='password'?tr('Сохранить пароль','Save password','Сақтау'):tr('Подтвердить','Verify','Растау')}
+            {busy?'…':step==='email'?tr('Получить код','Send code','Код алу')+(seconds?' · '+seconds+' с':''):step==='password'?tr('Сохранить пароль','Save password','Сақтау'):tr('Подтвердить','Verify','Растау')}
           </Button>
+          {step==='email' && <button type="button" disabled={busy} className="w-full text-sm text-primary hover:underline"
+            onClick={event=>{
+              if (!event.currentTarget.form?.reportValidity()) return;
+              setEmail(email.trim().toLowerCase());
+              setCode('');
+              setError('');
+              setStep('code');
+            }}>
+            {tr('У меня уже есть код','I already have a code','Менде код бар')}
+          </button>}
           {step==='code' && <div className="flex justify-between gap-2 text-sm">
             <button type="button" disabled={busy} onClick={()=>{setStep('email');setError('');}}>{tr('Изменить почту','Change email','Поштаны өзгерту')}</button>
             <button type="button" disabled={busy||seconds>0} className="text-primary disabled:text-muted-foreground" onClick={send}>{tr('Отправить ещё раз','Resend','Қайта жіберу')} {seconds||''}</button>
