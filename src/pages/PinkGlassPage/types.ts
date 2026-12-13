@@ -30,6 +30,10 @@ export interface AppSettings {
   blurAmount: number; // px
   isAnimationEnabled: boolean;
   timeFormat: '12h' | '24h';
+  showLauncherActions?: boolean;
+  showSearchHint?: boolean;
+  autoOpenUrls?: boolean;
+  topLinkSearch?: boolean;
   searchEngine: 'google' | 'bing' | 'duckduckgo' | 'yahoo';
   lockBackground: boolean;
   customBackground: string | null; // Base64 string of uploaded image

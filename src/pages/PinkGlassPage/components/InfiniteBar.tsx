@@ -1,7 +1,8 @@
+import { pastedAddress, webAddress } from '../utils/search';
 import React, { useState, useRef } from 'react';
-import { Plus, Bookmark as BookmarkIcon, X } from 'lucide-react';
+import { Search, Plus, Bookmark as BookmarkIcon, X } from 'lucide-react';
 import { Bookmark } from '../types';
-import { TRANSLATIONS } from '../constants';
+import { SEARCH_ENGINES, TRANSLATIONS } from '../constants';
 import { useGlobal } from '../context/GlobalContext';
 import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import SortableBookmark from './SortableBookmark';
@@ -13,12 +14,26 @@ interface InfiniteBarProps {
 }
 
 const InfiniteBar: React.FC<InfiniteBarProps> = ({ language }) => {
-  const { topLinks: bookmarks, setTopLinks: setBookmarks, updateBookmark } = useGlobal();
+  const { settings, topLinks: bookmarks, setTopLinks: setBookmarks, updateBookmark } = useGlobal();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBookmark, setEditingBookmark] = useState<Bookmark | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const t = TRANSLATIONS[language];
+  const [searching,setSearching] = useState(false);
+  const [term,setTerm] = useState('');
+  const searchLabel = language==='ru' ? 'Поиск по верхним закладкам' : 'Search top bookmarks';
+  const filtering = searching && settings.topLinkSearch !== false;
+  const query = filtering ? term.trim().toLowerCase() : '';
+  const visible = query ? bookmarks.filter(b => (b.title+' '+b.url).toLowerCase().includes(query)) : bookmarks;
+  const closeSearch = () => {setSearching(false); setTerm('');};
+  const submitSearch = (event:React.FormEvent) => {
+    event.preventDefault();
+    if (!query) return;
+    const url = settings.autoOpenUrls !== false && webAddress(term);
+    const match = visible.length === 1 && webAddress(visible[0].url);
+    window.location.assign(url || match || SEARCH_ENGINES[settings.searchEngine] + encodeURIComponent(term.trim()));
+  };
 
   // We need to keep the scroll ref for visual scrolling, but we need to ensure it doesn't break drag.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -57,20 +72,37 @@ const InfiniteBar: React.FC<InfiniteBarProps> = ({ language }) => {
     <>
       {/* Droppable ID 'top-bar' is used in App.tsx to identify this zone */}
       <div 
-        className="fixed top-0 left-0 w-full h-12 z-[100] border-b border-white/5 shadow-sm select-none"
+        className="fixed top-0 left-0 w-full h-12 flex items-center z-[100] border-b border-white/5 shadow-sm select-none"
         style={{
             background: 'rgba(var(--theme-rgb), 0.08)',
             backdropFilter: 'blur(20px)',
             WebkitBackdropFilter: 'blur(20px)',
         }}
       >
-          <div 
+          {settings.topLinkSearch !== false && (
+            <form role="search" onSubmit={submitSearch} className="ml-2 shrink-0 flex items-center rounded-full bg-black/20 text-white/90 focus-within:ring-1 focus-within:ring-white/30">
+              <button type="button" aria-label={searchLabel} title={searchLabel} aria-expanded={filtering}
+                className="p-2.5 hover:bg-white/10 rounded-full" onClick={()=>filtering ? closeSearch() : setSearching(true)}>
+                {filtering ? <X size={16}/> : <Search size={16}/>}
+              </button>
+              {filtering && <input autoFocus type="text" aria-label={searchLabel} value={term} enterKeyHint="search"
+                onKeyDown={e=>{if(e.key==='Escape')closeSearch();}}
+                onChange={e=>{setTerm(e.target.value); if(scrollRef.current) scrollRef.current.scrollLeft=0;}}
+                onPaste={e=>{
+                  if (settings.autoOpenUrls === false) return;
+                  const address = pastedAddress(e.currentTarget,e.clipboardData.getData('text/plain'));
+                  if (address) { e.preventDefault(); window.location.assign(address); }
+                }}
+                className="bg-transparent w-[32vw] max-w-[210px] pr-3 text-sm outline-none select-text"/>}
+            </form>
+          )}
+          <div
               ref={scrollRef}
               onWheel={handleWheel}
               className="w-full h-full flex items-center gap-2 px-4 overflow-x-auto custom-scrollbar pb-1"
           >
-              <SortableContext items={bookmarks.map(b => b.id)} strategy={horizontalListSortingStrategy}>
-                  {bookmarks.map((b) => (
+              <SortableContext items={visible.map(b => b.id)} strategy={horizontalListSortingStrategy}>
+                  {visible.map((b) => (
                       <SortableBookmark 
                         key={b.id} 
                         bookmark={b} 
@@ -80,6 +112,9 @@ const InfiniteBar: React.FC<InfiniteBarProps> = ({ language }) => {
                       />
                   ))}
               </SortableContext>
+              {query && !visible.length && <button onClick={submitSearch} className="shrink-0 text-sm text-white/80 hover:text-white">
+                {language==='ru'?'Искать в интернете ↵':'Search the web ↵'}
+              </button>}
 
               <button
                   onClick={() => setIsModalOpen(true)}

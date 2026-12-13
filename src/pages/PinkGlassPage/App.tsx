@@ -308,7 +308,7 @@ const App: React.FC = () => {
             </header></Block>
 
             <main className="flex-1 flex flex-col items-center justify-center -mt-8 px-4 w-full">
-            <Block id="logo"><Launcher language={settings.language} openUrl={() => setIsUrlModalOpen(true)} /></Block>
+            <Block id="logo"><Launcher showActions={settings.showLauncherActions} language={settings.language} openUrl={() => setIsUrlModalOpen(true)} /></Block>
 
             <Block id="search"><SearchBar engine={settings.searchEngine} language={settings.language} /></Block>
             

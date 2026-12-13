@@ -1,3 +1,5 @@
+import { pastedAddress, webAddress } from '../utils/search';
+import { useGlobal } from '../context/GlobalContext';
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, History, X } from 'lucide-react';
 import { SEARCH_ENGINES, TRANSLATIONS } from '../constants';
@@ -8,6 +10,7 @@ interface SearchBarProps {
 }
 
 const SearchBar: React.FC<SearchBarProps> = ({ engine, language }) => {
+  const { settings } = useGlobal();
   const [query, setQuery] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [isFocused, setIsFocused] = useState(false);
@@ -54,6 +57,11 @@ const SearchBar: React.FC<SearchBarProps> = ({ engine, language }) => {
     if (e) e.preventDefault();
     const finalQuery = searchTerm || query;
     if (finalQuery.trim()) {
+      const address = settings.autoOpenUrls !== false && webAddress(finalQuery);
+      if (address) {
+        window.location.assign(address);
+        return;
+      }
       addToHistory(finalQuery.trim());
       const baseUrl = SEARCH_ENGINES[engine] || SEARCH_ENGINES.google;
       window.location.href = `${baseUrl}${encodeURIComponent(finalQuery)}`;
@@ -74,7 +82,16 @@ const SearchBar: React.FC<SearchBarProps> = ({ engine, language }) => {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsFocused(true)}
-          placeholder={t.searchPlaceholder}
+          aria-label={t.searchPlaceholder}
+          placeholder={settings.showSearchHint ? t.searchPlaceholder : undefined}
+          onPaste={e=>{
+            if (settings.autoOpenUrls === false) return;
+            const address = pastedAddress(e.currentTarget, e.clipboardData.getData('text/plain'));
+            if (address) {
+              e.preventDefault();
+              window.location.assign(address);
+            }
+          }}
           className={`block w-full pl-14 pr-6 py-4 
                      text-lg text-white placeholder-[rgba(var(--theme-rgb),0.6)]
                      glass-input

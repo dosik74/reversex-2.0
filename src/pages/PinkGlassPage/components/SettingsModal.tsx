@@ -160,6 +160,26 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
                         </div>
                     </div>
 
+                    <div className="rounded-xl bg-black/20 p-3 space-y-3">
+                      <h4 className="text-sm font-medium text-white">{ru?'Поиск и быстрые действия':'Search and shortcuts'}</h4>
+                      {([
+                        ['showLauncherActions',ru?'Кнопки над логотипом':'Shortcuts above logo',false],
+                        ['showSearchHint',ru?'Подсказка в строке поиска':'Show search hint',false],
+                        ['autoOpenUrls',ru?'Сразу открывать ссылки HTTP и HTTPS':'Open HTTP and HTTPS links on paste',true],
+                        ['topLinkSearch',ru?'Поиск по верхним закладкам':'Search top bookmarks',true]
+                      ] as const).map(([key,label,fallback])=>{
+                        const checked = settings[key] ?? fallback;
+                        return <button type="button" role="switch" aria-checked={checked} key={key}
+                          onClick={()=>updateSettings({[key]:!checked})}
+                          className="flex w-full items-center justify-between gap-3 text-left text-sm text-white/85">
+                          {label}
+                          <span className={checked ? "theme-bg w-10 h-6 shrink-0 rounded-full p-1" : "bg-white/20 w-10 h-6 shrink-0 rounded-full p-1"}>
+                            <span className={'block w-4 h-4 rounded-full bg-white transition-transform '+(checked?'translate-x-4':'')}/>
+                          </span>
+                        </button>
+                      })}
+                    </div>
+
                     {/* Custom Image Wallpaper */}
                     <div className="p-3 rounded-xl bg-black/20">
                         <span className="text-white text-sm block mb-2">{t.customWallpaper}</span>
