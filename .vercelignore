@@ -20,3 +20,4 @@ api/*
 !api/episode-rating.js
 !api/russian-players.js
 !api/torrents.js
+!api/wallpapers.js
