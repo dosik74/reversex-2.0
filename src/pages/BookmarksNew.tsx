@@ -825,6 +825,7 @@ export default function BookmarksNew() {
                   <span>Мой профиль</span>
                 </Link>
               )}
+              <Link to="/quick-pick" className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-amber-300 text-black text-xs font-bold hover:bg-amber-200"><Film size={16}/>Быстрый разбор</Link>
               <ImportBookmarksDialog
                 defaultSource="letterboxd"
                 buttonLabel="Letterboxd"

@@ -10,7 +10,14 @@ interface Top50Item {
   title: string;
 }
 
+export type QuickBookmark = {
+  content_type:'movie'|'series'; content_id:string; title:string; status:'watched'|'planned';
+  poster_url:string; external_rating:number; synopsis:string; release_year:string|null;
+};
+
 interface BookmarkContextValue {
+  addNewBookmarks: (items: QuickBookmark[]) => Promise<ContentBookmark[]>;
+  undoNewBookmark: (row: ContentBookmark) => Promise<void>;
   userId: string | null;
   bookmarks: ContentBookmark[];
   loading: boolean;
@@ -475,6 +482,28 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
     [userId, top50, loadAll]
   );
 
+  // Never overwrite a rating or progress if a different tab already saved the title.
+  const addNewBookmarks = useCallback(async (items: QuickBookmark[]) => {
+    if (!userId) throw Error('Login required');
+    const {data,error} = await supabase.from('content_bookmarks')
+      .upsert(items.map(item=>({...item,user_id:userId,progress:0,total_items:0,is_favorite:false,user_rating:0})),
+        {onConflict:'user_id,content_id,content_type',ignoreDuplicates:true}).select();
+    if (error) throw error;
+    const added = (data??[]).map(toCamel);
+    const ids = new Set(added.map(b=>b.id));
+    setBookmarks(prev=>[...added,...prev.filter(b=>!ids.has(b.id))]);
+    return added;
+  },[userId]);
+
+  const undoNewBookmark = useCallback(async (row:ContentBookmark) => {
+    if (!userId || userId!==row.userId) throw Error('Account changed');
+    const {error} = await supabase.from('content_bookmarks').delete()
+      .eq('user_id',userId).eq('id',row.id).eq('status',row.status)
+      .eq('updated_at',row.updatedAt).select('id').single();
+    if (error) throw error;
+    setBookmarks(prev=>prev.filter(b=>b.id!==row.id));
+  },[userId]);
+
   const refresh = useCallback(async () => {
     if (userId) await loadAll(userId);
   }, [userId, loadAll]);
@@ -491,9 +520,9 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
       removeBookmark,
       updateRating,
       toggleTop50,
-      refresh,
+      addNewBookmarks, undoNewBookmark, refresh,
     }),
-    [userId, bookmarks, loading, getBookmark, isBookmarked, isInTop50, setStatus, removeBookmark, updateRating, toggleTop50, refresh]
+    [userId, bookmarks, loading, getBookmark, isBookmarked, isInTop50, setStatus, removeBookmark, updateRating, toggleTop50, addNewBookmarks, undoNewBookmark, refresh]
   );
 
   return <BookmarkContext.Provider value={value}>{children}</BookmarkContext.Provider>;

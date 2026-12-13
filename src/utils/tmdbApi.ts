@@ -834,3 +834,30 @@ export const searchCompanies = async (
     return { results: [], totalPages: 0 };
   }
 };
+
+export async function discoverQuickPick(type: 'movie'|'tv', page:number, decade:number, anime:boolean, signal:AbortSignal) {
+  const date = type === 'movie' ? 'primary_release_date' : 'first_air_date';
+  const today = new Date().toISOString().slice(0,10);
+  const params = new URLSearchParams({
+    language:'ru-RU', page:String(page), sort_by:'vote_count.desc', include_adult:'false',
+    [date+'.lte']: decade && decade+10 <= Number(today.slice(0,4)) ? (decade+9)+'-12-31' : today
+  });
+  if (decade) params.set(date+'.gte',decade+'-01-01');
+  if (anime) {
+    params.set('with_original_language','ja');
+    params.set('with_genres','16');
+  }
+  const response = await fetch(TMDB_BASE_URL+'/discover/'+type+'?'+params,{headers,signal});
+  if (!response.ok) throw Error('TMDB '+response.status);
+  const data:TMDBMovieResponse = await response.json();
+  return {pages:Math.min(data.total_pages,500), cards:data.results.flatMap(row=>{
+    const tv=row as typeof row & { name?:string; first_air_date?:string };
+    const title=row.title || tv.name;
+    if (!title || !row.poster_path) return [];
+    const kind=type==='movie'?'movie' as const:'series' as const;
+    return [{key:kind+':'+row.id, kind, id:String(row.id),title,
+      year:(row.release_date||tv.first_air_date||'').slice(0,4),
+      poster:getMoviePosterUrl(row.poster_path), backdrop:row.backdrop_path?'https://image.tmdb.org/t/p/w1280'+row.backdrop_path:'',
+      overview:row.overview, rating:row.vote_average, genres:row.genre_ids}];
+  })};
+}

@@ -27,6 +27,7 @@ import "./App.css";
 const Auth = lazy(() => import("./pages/Auth"));
 const QRAuthPage = lazy(() => import("./pages/QRAuthPage"));
 const QrScanPage = lazy(() => import("./pages/QrScanPage"));
+const QuickPick = lazy(() => import("./pages/QuickPick"));
 const Movies = lazy(() => import("./pages/Movies"));
 const ExploreMovies = lazy(() => import("./pages/ExploreMovies"));
 const MovieDetail = lazy(() => import("./pages/MovieDetail"));
@@ -132,6 +133,7 @@ const App = () => {
                     <Route path={historyPath} element={<VisitHistory />} />
                     <Route path="/" element={<Index />} />
                     <Route path="/admin" element={<AdminDashboard />} />
+                    <Route path="/quick-pick" element={<QuickPick />} />
                     <Route path="/movies" element={<Movies />} />
                     <Route path="/explore-movies" element={<ExploreMovies />} />
                     <Route path="/movie/:id" element={<MovieDetail />} />

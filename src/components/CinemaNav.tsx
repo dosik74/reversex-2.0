@@ -1,3 +1,4 @@
+import { Layers } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 type CinemaSection = 'movies' | 'series' | 'games';
@@ -14,10 +15,10 @@ const TABS: { key: CinemaSection; label: string; path: string }[] = [
  */
 export default function CinemaNav({ active }: { active: CinemaSection }) {
   return (
-    <div className="flex items-center justify-between gap-3 mb-6">
-      <p className="hidden sm:block text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-        Кинотеатр
-      </p>
+    <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
+      <Link to="/quick-pick" className="inline-flex items-center gap-2 shrink-0 px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-bold bg-amber-300 text-black hover:bg-amber-200 transition-colors">
+        <Layers size={17}/> Быстрый разбор
+      </Link>
 
       <nav
         aria-label="Разделы кинотеатра"
@@ -30,7 +31,7 @@ export default function CinemaNav({ active }: { active: CinemaSection }) {
               key={key}
               to={path}
               aria-current={isActive ? 'page' : undefined}
-              className={`inline-flex items-center px-4 sm:px-5 py-2 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-all duration-200 ${
+              className={`inline-flex items-center px-2 sm:px-5 py-2 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-all duration-200 ${
                 isActive
                   ? 'bg-gradient-to-b from-amber-200 to-amber-400 text-black shadow-[0_4px_20px_-4px_rgba(251,191,36,0.5)]'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.07]'

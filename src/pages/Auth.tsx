@@ -69,7 +69,7 @@ const Auth = () => {
       sessionStorage.removeItem('qr_pending_session');
       navigate(`/qr-auth?session=${pending}`);
     } else {
-      navigate('/');
+      navigate(new URLSearchParams(window.location.search).get('from') === 'quick-pick' ? '/quick-pick' : '/');
     }
   };
 
