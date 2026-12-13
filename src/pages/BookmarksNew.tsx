@@ -1,3 +1,5 @@
+import { LayoutGrid, List, Ellipsis } from 'lucide-react';
+import './bookmark-views.css';
 import { Score } from "@/components/ui/Score";
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Clock3 as SortDate, Gauge as SortRating, CalendarDays as SortYear, ArrowDownAZ as SortName } from "lucide-react";
@@ -263,7 +265,9 @@ function KinopoiskBookmarkRow({
   bookmark,
   index,
   readOnly = false,
+  grid,
 }: {
+  grid: boolean;
   bookmark: ContentBookmark;
   index: number;
   readOnly?: boolean;
@@ -320,6 +324,26 @@ function KinopoiskBookmarkRow({
 
   return (
     <>
+      {grid ? (
+        <article className="bm-tile">
+          <button className="bm-cover" onClick={openDetail} title={bookmark.title} aria-label={bookmark.title}>
+            <PosterImage src={bookmark.posterUrl} alt={bookmark.title}
+              mediaType={bookmark.contentType==='game'?undefined:bookmark.contentType==='movie'?'movie':'series'}
+              mediaId={bookmark.contentId} />
+            {extRating>0 && <span className="bm-score"><Score value={extRating} source="TMDB"/></span>}
+          </button>
+          {!readOnly && <button className="bm-more" aria-label={'Действия · '+bookmark.title}
+            aria-haspopup="dialog" onClick={()=>setStatusMenuOpen(true)}><Ellipsis size={19}/></button>}
+          <button className="bm-name" title={bookmark.title} onClick={openDetail}>{bookmark.title}</button>
+          <div className="bm-caption">
+            <span>{[TYPE_LABEL[bookmark.contentType],bookmark.releaseYear].filter(Boolean).join(' · ')}</span>
+            {readOnly ? !!bookmark.userRating && <strong>{bookmark.userRating}/10</strong> :
+              <button aria-label={'Оценить · '+bookmark.title} onClick={()=>setRatingOpen(true)}>
+                <SortRating size={15}/>{bookmark.userRating || '—'}
+              </button>}
+          </div>
+        </article>
+      ) : (
       <div
         onClick={openDetail}
         className="bk-row group relative flex items-center gap-4 sm:gap-6 p-4 sm:p-6 rounded-2xl overflow-hidden min-h-[150px] sm:min-h-[200px] md:min-h-[250px] transition-all duration-300 cursor-pointer"
@@ -459,13 +483,22 @@ function KinopoiskBookmarkRow({
                 <MoreVertical className="w-4 h-4" />
               </button>
 
-            {statusMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-30"
-                  onClick={() => setStatusMenuOpen(false)}
-                />
-                <div className="absolute right-0 top-12 z-40 w-56 rounded-2xl border border-white/15 bg-zinc-900/95 backdrop-blur-xl shadow-2xl shadow-black/80 py-2 animate-in zoom-in-95 duration-150">
+          </div>
+        )}
+      </div>
+    </div>
+
+      )}
+      {statusMenuOpen && !readOnly && (
+        <dialog className="bm-menu" aria-label={'Действия · '+bookmark.title}
+          ref={node=>{if(node && !node.open) node.showModal();}}
+          onClose={()=>setStatusMenuOpen(false)}
+          onClick={e=>{if(e.target===e.currentTarget)setStatusMenuOpen(false);}}>
+          <div className="p-2">
+            <header className="flex items-center gap-2 px-3 py-2">
+              <strong className="flex-1 line-clamp-2 text-sm">{bookmark.title}</strong>
+              <button className="p-2" aria-label="Закрыть" onClick={()=>setStatusMenuOpen(false)}><X size={18}/></button>
+            </header>
                   <button
                     onClick={() => {
                       setStatusMenuOpen(false);
@@ -526,14 +559,10 @@ function KinopoiskBookmarkRow({
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Удалить из списка
                   </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
 
+          </div>
+        </dialog>
+      )}
       {ratingOpen && (
         <RatingModal
           title={bookmark.title}
@@ -643,6 +672,14 @@ export default function BookmarksNew() {
   const bookmarks = isOtherUser ? externalBookmarks : myBookmarks;
   const loading = isOtherUser ? extLoading : contextLoading;
 
+  const [grid,setGrid]=useState(()=>{
+    try { return localStorage.getItem('rx-bookmarks-view') !== 'list'; }
+    catch { return true; }
+  });
+  function chooseView(next:boolean){
+    setGrid(next);
+    try {localStorage.setItem('rx-bookmarks-view',next?'grid':'list');} catch {}
+  }
   const [activeTab, setActiveTab] = useState<ContentStatus>('watched');
   const [typeFilter, setTypeFilter] = useState<ContentType | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -804,7 +841,7 @@ export default function BookmarksNew() {
               <h1 className="bk-title">Мои списки</h1>
               <div className="bk-script text-2xl sm:text-3xl text-purple-200/70 leading-none mt-1">my collection</div>
               <p className="text-xs sm:text-sm font-bold text-zinc-300 mt-3">
-                {total} фильмов и сериалов · {stats[activeTab]} в категории «{activeTheme.name}»
+                {total} в коллекции · {stats[activeTab]} в категории «{activeTheme.name}»
               </p>
             </div>
 
@@ -837,41 +874,21 @@ export default function BookmarksNew() {
         )}
 
         {/* ── Вкладки статусов (как в Anixart: Смотрю, В планах, Просмотрено...) ── */}
-        <div className="flex gap-2 overflow-x-auto kp-scroll pb-2 mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
-          {STATUS_ORDER.map((s) => {
-            const t = STATUS_THEME[s];
-            const active = activeTab === s;
-            const Icon = t.icon;
-            const count = stats[s];
-
-            return (
-              <button
-                key={s}
-                onClick={() => setActiveTab(s)}
-                className={`bk-tab group flex items-center gap-2 px-5 py-3 rounded-full text-sm sm:text-base whitespace-nowrap shrink-0 transition-all duration-200 border ${
-                  active ? `${t.activeTab}` : `${t.idleTab}`
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    active ? 'scale-110 fill-current' : 'group-hover:scale-110'
-                  }`}
-                />
-                <span>{t.name}</span>
-                <span
-                  className={`bk-epic text-xs font-black px-2 py-0.5 rounded-full tabular-nums ${
-                    active ? 'bg-black/25 text-inherit' : 'bg-black/30 text-inherit border border-current/25'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            );
+        <div className="bm-statuses" role="group" aria-label="Статусы закладок">
+          {STATUS_ORDER.map(s=>{
+            const {icon:Icon,hex,name}=STATUS_THEME[s];
+            const active=activeTab===s;
+            return <button key={s} aria-pressed={active} onClick={()=>setActiveTab(s)}
+              style={{'--tone':hex} as React.CSSProperties}>
+              <span><Icon size={17}/>{name}</span>
+              <strong>{stats[s].toLocaleString('ru-RU')}</strong>
+              {active && <Check className="bm-check" size={19} strokeWidth={3}/>}
+            </button>;
           })}
         </div>
 
         {/* ── Панель фильтров: Тип контента + Поиск + Сортировка ── */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-6 p-2 rounded-2xl bg-zinc-900/60 border border-white/[0.08]">
+        <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 mb-6 p-2 rounded-2xl bg-zinc-900/60 border border-white/[0.08]">
           {/* Фильтры типов (Все, Фильмы, Сериалы...) */}
           <div className="flex items-center gap-1 overflow-x-auto kp-scroll p-0.5">
             {TYPE_FILTERS.map((f) => {
@@ -882,7 +899,7 @@ export default function BookmarksNew() {
                 <button
                   key={f.key}
                   onClick={() => setTypeFilter(f.key)}
-                  className={`bk-benzin flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm whitespace-nowrap transition-all ${
+                  aria-pressed={active} className={`font-semibold flex items-center gap-1.5 px-3 py-2 rounded-full text-xs sm:text-sm whitespace-nowrap transition-all ${
                     active
                       ? 'bg-white text-black shadow-sm'
                       : 'text-zinc-400 hover:text-white hover:bg-white/5'
@@ -890,8 +907,8 @@ export default function BookmarksNew() {
                 >
                   <span>{f.label}</span>
                   <span
-                    className={`bk-epic text-[11px] tabular-nums font-black px-1.5 py-0.5 rounded-full ${
-                      active ? 'bg-black/20 text-black' : 'bg-white/10 text-zinc-400'
+                    className={`text-sm tabular-nums font-bold px-2 py-0.5 rounded-lg ${
+                      active ? 'bg-black/10 text-black' : 'bg-white/10 text-white'
                     }`}
                   >
                     {count}
@@ -926,16 +943,19 @@ export default function BookmarksNew() {
         </div>
 
         {/* ── Кинопоиск-style Список тайтлов ── */}
-        <div className="flex items-end justify-between gap-4 mb-3 px-1">
-          <h2 className="bk-benzin text-lg sm:text-2xl text-white">Коллекция</h2>
-          <span className="bk-script text-xl sm:text-3xl text-zinc-500 leading-none">collection</span>
+        <div className="bm-heading">
+          <h2>Коллекция <span>{filtered.length.toLocaleString('ru-RU')}</span></h2>
+          <div role="group" aria-label="Вид коллекции">
+            <button aria-pressed={grid} aria-label="Сетка" title="Сетка" onClick={()=>chooseView(true)}><LayoutGrid size={18}/><span>Сетка</span></button>
+            <button aria-pressed={!grid} aria-label="Список" title="Список" onClick={()=>chooseView(false)}><List size={19}/><span>Список</span></button>
+          </div>
         </div>
         {loading ? (
-          <div className="flex flex-col gap-2.5">
-            {Array.from({ length: 4 }).map((_, i) => (
+          <div className={grid?"bm-grid":"flex flex-col gap-2.5"}>
+            {Array.from({ length: grid?8:4 }).map((_, i) => (
               <div
                 key={i}
-                className="h-40 sm:h-56 rounded-2xl bg-zinc-900/40 border border-white/5 animate-pulse"
+                className={grid?"aspect-[2/3] rounded-2xl bg-white/5 animate-pulse":"h-40 sm:h-56 rounded-2xl bg-zinc-900/40 border border-white/5 animate-pulse"}
               />
             ))}
           </div>
@@ -993,11 +1013,12 @@ export default function BookmarksNew() {
           </div>
         ) : (
           /* Список тайтлов */
-          <div className="flex flex-col gap-4 sm:gap-5">
+          <div className={grid?"bm-grid":"flex flex-col gap-4 sm:gap-5"}>
             {filtered.map((bookmark, index) => (
               <KinopoiskBookmarkRow
                 key={bookmark.id}
                 bookmark={bookmark}
+                grid={grid}
                 index={index}
                 readOnly={isOtherUser}
               />
