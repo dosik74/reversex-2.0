@@ -851,11 +851,11 @@ export async function discoverQuickPick(type: 'movie'|'tv', page:number, decade:
   if (!response.ok) throw Error('TMDB '+response.status);
   const data:TMDBMovieResponse = await response.json();
   return {pages:Math.min(data.total_pages,500), cards:data.results.flatMap(row=>{
-    const tv=row as typeof row & { name?:string; first_air_date?:string };
+    const tv=row as typeof row & { original_name?:string; name?:string; first_air_date?:string };
     const title=row.title || tv.name;
     if (!title || !row.poster_path) return [];
     const kind=type==='movie'?'movie' as const:'series' as const;
-    return [{key:kind+':'+row.id, kind, id:String(row.id),title,
+    return [{key:kind+':'+row.id, kind, id:String(row.id),title,original:row.original_title||tv.original_name, animation:row.genre_ids.includes(16),
       year:(row.release_date||tv.first_air_date||'').slice(0,4),
       poster:getMoviePosterUrl(row.poster_path), backdrop:row.backdrop_path?'https://image.tmdb.org/t/p/w1280'+row.backdrop_path:'',
       overview:row.overview, rating:row.vote_average, genres:row.genre_ids}];

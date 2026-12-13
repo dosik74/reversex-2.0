@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import supabase from '@/lib/supabase';
+import { collectLibrary, savedTitles } from '@/utils/quickPickIndex';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, Check, Eye, Layers, Loader2, RotateCcw, SkipForward, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -34,8 +36,39 @@ export default function QuickPick(){
   return <div className="qp">{!userId && loading ? <Loader2 className="mx-auto animate-spin"/> : <Deck key={userId||'guest'} />}</div>;
 }
 
+type LibraryRow = {id:string;content_id:string;content_type:string;title:string;release_year:string|null};
+
+async function loadLibrary(uid:string,signal:AbortSignal){
+  const size=500;
+  return collectLibrary<LibraryRow>(async after=>{
+    let query=supabase.from('content_bookmarks')
+      .select('id,content_type,content_id,title,release_year')
+      .eq('user_id',uid).neq('content_type','game').order('id').limit(size);
+    if(after) query=query.gt('id',after);
+    const {data,error}=await query.abortSignal(signal);
+    if(error)throw error;
+    return data??[];
+  },size);
+}
+
+function backdrop(card:Card){
+  const url=card.backdrop||card.poster;
+  return window.matchMedia('(max-width: 767px)').matches ? url.replace('/w1280/','/w780/') : url;
+}
+
 function Deck(){
-  const {userId,isBookmarked,addNewBookmarks,undoNewBookmark}=useBookmarks();
+  const {userId,bookmarks,addNewBookmarks,undoNewBookmark}=useBookmarks();
+  const client=useQueryClient();
+  const libraryKey=['quick-pick-library',userId];
+  const library=useQuery({
+    queryKey:libraryKey,enabled:!!userId,retry:1,gcTime:0,
+    queryFn:({signal})=>loadLibrary(userId!,signal)
+  });
+  const checking=!!userId && !library.data;
+  const known=useMemo(()=>savedTitles([
+    ...bookmarks.filter(b=>b.userId===userId),
+    ...(library.data??[]).map(b=>({contentType:b.content_type,contentId:b.content_id,title:b.title,releaseYear:b.release_year}))
+  ]),[bookmarks,userId,library.data]);
   const hiddenKey='rx-pick-hidden-'+(userId||'guest');
   const [hidden,setHidden]=useState(()=>read<string>(hiddenKey));
   const [draft,setDraft]=useState(()=>read<QuickBookmark>(draftKey));
@@ -62,20 +95,24 @@ function Deck(){
     },
     getNextPageParam:p=>p.next
   });
+  const available=useMemo(()=>feed.data?.pages.flatMap(p=>p.cards).filter(c=>!known(c))??[],[feed.data,known]);
   const deck=useMemo(()=>{
+    if(checking)return [];
     const seen=new Set([...hidden,...history.map(h=>h.card.key)]);
-    if(!userId) draft.forEach(d=>seen.add(d.content_type+':'+d.content_id));
-    return (feed.data?.pages.flatMap(p=>p.cards)??[]).filter(c=>{
-      if(seen.has(c.key)||isBookmarked(c.kind,c.id)) return false;
+    draft.forEach(d=>seen.add(d.content_type+':'+d.content_id));
+    return available.filter(c=>{
+      if(seen.has(c.key)) return false;
       seen.add(c.key);return true;
     });
-  },[hidden,history,draft,userId,feed.data,isBookmarked]);
+  },[hidden,history,draft,available,checking]);
   const card=deck[0], next=deck[1];
   useEffect(()=>{
-    if(deck.length<7 && feed.hasNextPage && !feed.isFetching && !feed.isError) void feed.fetchNextPage();
-  },[deck.length,feed.hasNextPage,feed.isFetching,feed.isError,feed.fetchNextPage]);
+    if(!checking && deck.length<7 && feed.hasNextPage && !feed.isFetching && !feed.isError) void feed.fetchNextPage();
+  },[checking,deck.length,feed.hasNextPage,feed.isFetching,feed.isError,feed.fetchNextPage]);
   useEffect(()=>{
-    if(next) for(const url of [next.poster,next.backdrop]) if(url) new Image().src=url;
+    if(!next)return;
+    const lowData=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData;
+    for(const url of new Set(lowData?[next.poster]:[next.poster,backdrop(next)]))new Image().src=url;
   },[next]);
   useEffect(()=>{setExpanded(false);setHint(undefined);},[card?.key]);
   function changeDraft(items:QuickBookmark[]){setDraft(items);store(draftKey,items);}
@@ -95,7 +132,11 @@ function Deck(){
           toast.error('Не удалось сохранить «'+card.title+'». Карточка возвращена.');
           return undefined;
         });
-        step.undo=async()=>{const row=await saved;if(row)await undoNewBookmark(row);};
+        step.undo=async()=>{const row=await saved;if(row){
+          await undoNewBookmark(row);
+          await client.cancelQueries({queryKey:libraryKey});
+          client.setQueryData<LibraryRow[]>(libraryKey,prev=>prev?.filter(b=>b.id!==row.id));
+        }};
       }
     }
     setHistory(prev=>[...prev,step]);
@@ -117,7 +158,8 @@ function Deck(){
   async function transfer(){
     setBusy(true);
     try {
-      const added=await addNewBookmarks(draft);
+      const missing=draft.filter(d=>!known({kind:d.content_type,id:d.content_id,title:d.title,year:d.release_year??''}));
+      const added=missing.length?await addNewBookmarks(missing):[];
       changeDraft([]);toast.success('Добавлено в закладки: '+added.length);
     } catch {toast.error('Не удалось перенести черновик. Он сохранён в браузере.');}
     finally {setBusy(false);}
@@ -153,11 +195,17 @@ function Deck(){
         initial={{opacity:0,scale:reduced?1:.975}} animate={{opacity:1,scale:1}}
         variants={{out:(dir:Choice)=>({opacity:0,x:reduced?0:dir==='hide'?-280:dir==='watched'?280:0,y:!reduced&&dir==='planned'?-200:0})}}
         exit="out" transition={{duration:reduced?0:.19}}
-        drag={busy?false:true} dragConstraints={{left:0,right:0,top:0,bottom:0}} dragElastic={.55} dragMomentum={false}
+        drag={busy?false:true} dragConstraints={{left:0,right:0,top:0,bottom:0}} dragElastic={.65} dragMomentum={false}
         onDrag={(_,info)=>{const {x,y}=info.offset;setHint(Math.max(Math.abs(x),Math.abs(y))<36?undefined:gesture(x,y));}}
-        onDragEnd={(_,info)=>{setHint(undefined);const {x,y}=info.offset;if(Math.max(Math.abs(x),Math.abs(y))>70)decide(gesture(x,y));}}>
-        <img className="qp-scene" src={card.backdrop||card.poster} draggable={false} alt=""/>
-        <img className="qp-poster" src={card.poster} draggable={false} alt=""/>
+        onDragEnd={(event,info)=>{
+          setHint(undefined);
+          if(event.type.includes('cancel')) return;
+          const {x,y}=info.offset;
+          const distance=Math.max(Math.abs(x),Math.abs(y));
+          if(distance>=Math.min(70,window.innerWidth*.15))decide(gesture(x,y));
+        }}>
+        <img className="qp-scene" src={backdrop(card)} decoding="async" draggable={false} alt=""/>
+        <img className="qp-poster" src={card.poster} decoding="async" draggable={false} alt=""/>
         <div className="qp-info" aria-live="polite">
           <div className="qp-meta">{card.kind==='movie'?'Фильм':'Сериал'} · {card.year} <Score value={card.rating} source="TMDB"/></div>
           <h2>{card.title}</h2>
@@ -166,13 +214,13 @@ function Deck(){
         </div>
         {hint && <strong className={'qp-hint '+hint}>{actions.find(a=>a.id===hint)?.label||'Пропустить'}</strong>}
       </motion.article>:<div className="qp-empty" key="empty">
-        {feed.isError?<><p>Не удалось загрузить подборку</p><button onClick={()=>feed.hasNextPage?feed.fetchNextPage():feed.refetch()}>Повторить</button></>:
+        {checking ? (library.isError ? <><p>Не удалось проверить закладки</p><button onClick={()=>library.refetch()}>Повторить</button></> : <><Loader2 className="animate-spin"/>Проверяем закладки…</>) : feed.isError?<><p>Не удалось загрузить подборку</p><button onClick={()=>feed.hasNextPage?feed.fetchNextPage():feed.refetch()}>Повторить</button></>:
         feed.isPending||feed.hasNextPage?<Loader2 aria-label="Загрузка" className="animate-spin"/>:<p>В этой подборке всё разобрано. Попробуйте другие годы.</p>}
       </div>}
       </AnimatePresence>
     </div>
-    <div className="qp-actions">
-      {actions.map(({id,label,icon:Icon,arrow:Arrow})=><button disabled={!card||busy} className={id} key={id} onClick={()=>decide(id)}>
+    <div className="qp-actions" aria-label="Свайп влево, вверх или вправо">
+      {actions.map(({id,label,icon:Icon,arrow:Arrow})=><button disabled={!card||busy} className={id} data-hint={hint===id} key={id} onClick={()=>decide(id)}>
         <Icon/>{label}<kbd><Arrow size={15}/></kbd></button>)}
     </div>
     <div className="qp-tools">
@@ -196,7 +244,7 @@ function Deck(){
         })}
       </details>}
       {!userId && <p>{draft.length?'':'Выбор сохранится в этом браузере. '} <Link to="/auth?from=quick-pick">Войти и перенести в закладки</Link></p>}
-      {userId && draft.length>0 && <button disabled={busy} onClick={transfer}>Перенести из черновика в закладки ({draft.length})</button>}
+      {userId && draft.length>0 && <button disabled={busy||checking} onClick={transfer}>Перенести из черновика в закладки ({draft.length})</button>}
       {hidden.length>0 && <button disabled={busy} onClick={()=>{changeHidden([]);setHistory(prev=>prev.filter(h=>h.choice!=='hide'));}}>Вернуть скрытые в подборку ({hidden.length})</button>}
     </div>
     {expanded && card && <dialog ref={el=>{if(el&&!el.open)el.showModal();}} onClose={()=>setExpanded(false)} className="qp-dialog">
