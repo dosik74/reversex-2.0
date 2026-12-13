@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useGlobal } from '../context/GlobalContext';
+import React, { useState, useRef } from 'react';
 import { X, Folder, Plus, Globe, ChevronRight, LayoutGrid, List, Settings2, Trash2, Edit2, Check, Download, Upload } from 'lucide-react';
 import { 
   DndContext, 
@@ -140,12 +141,8 @@ const SortableLink = ({
 };
 
 const OSCurtain: React.FC<OSCurtainProps> = ({ isOpen, onClose }) => {
-  const [folders, setFolders] = useState<FolderItem[]>(() => {
-    const saved = localStorage.getItem('reversex_os_folders');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
-    }
-    return [
+  const {settings,updateSettings}=useGlobal();
+  const folders:FolderItem[]=settings.folders ?? [
       {
         id: '1',
         name: 'Мои',
@@ -162,11 +159,11 @@ const OSCurtain: React.FC<OSCurtainProps> = ({ isOpen, onClose }) => {
         ],
       },
     ];
-  });
-
-  const [activeFolderId, setActiveFolderId] = useState<string>(folders[0]?.id || '1');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-
+  const setFolders=(next:React.SetStateAction<FolderItem[]>)=>updateSettings({folders:typeof next==='function'?next(folders):next});
+  const activeFolderId=folders.find(f=>f.id===settings.activeFolderId)?.id ?? folders[0]?.id ?? '';
+  const setActiveFolderId=(id:string)=>updateSettings({activeFolderId:id});
+  const viewMode=settings.curtainView ?? 'grid';
+  const setViewMode=(mode:'list'|'grid')=>updateSettings({curtainView:mode});
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
@@ -184,25 +181,8 @@ const OSCurtain: React.FC<OSCurtainProps> = ({ isOpen, onClose }) => {
   const [editingLinkTitle, setEditingLinkTitle] = useState('');
   const [editingLinkUrl, setEditingLinkUrl] = useState('');
 
-  const [curtainTheme, setCurtainTheme] = useState(() => {
-    const saved = localStorage.getItem('reversex_os_theme');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
-    }
-    return {
-      gradient: 'bg-black/80',
-      font: 'font-sans',
-      animation: 'duration-700',
-    };
-  });
-
-  useEffect(() => {
-    localStorage.setItem('reversex_os_folders', JSON.stringify(folders));
-  }, [folders]);
-
-  useEffect(() => {
-    localStorage.setItem('reversex_os_theme', JSON.stringify(curtainTheme));
-  }, [curtainTheme]);
+  const curtainTheme = settings.curtainTheme ?? {gradient:'bg-black/80',font:'font-sans',animation:'duration-700'};
+  const setCurtainTheme=(value:typeof curtainTheme)=>updateSettings({curtainTheme:value});
 
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const fileInputRef = useRef<HTMLInputElement>(null);

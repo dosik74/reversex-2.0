@@ -1,18 +1,10 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { AppSettings, Bookmark, AppItem } from '../types';
-import { DEFAULT_SETTINGS, DEFAULT_BOOKMARKS, INITIAL_FAVORITES, INITIAL_OTHERS, DEFAULT_TOP_LINKS, ALL_APPS } from '../constants';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import { useAppContext } from '@/context/AppContext';
+import type { AppSettings, Bookmark, AppItem } from '../types';
+import { normalize, commit, loadProfile, persist, cleanMedia, type Snapshot } from '../utils/profile';
 import { supabase } from '../utils/supabaseClient';
-import { User } from '@supabase/supabase-js';
 
-interface GlobalState {
-  settings: AppSettings;
-  bookmarks: Bookmark[];
-  topLinks: Bookmark[];
-  favorites: AppItem[];
-  others: AppItem[];
-}
-
-interface GlobalContextType extends GlobalState {
+interface GlobalContextType extends Snapshot {
   setSettings: (settings: AppSettings) => void;
   setBookmarks: (bookmarks: Bookmark[]) => void;
   setTopLinks: (links: Bookmark[]) => void;
@@ -20,252 +12,165 @@ interface GlobalContextType extends GlobalState {
   setOthers: (others: AppItem[]) => void;
   importData: (jsonData: string) => boolean;
   exportData: () => void;
-  user: User | null;
+  user: ReturnType<typeof useAppContext>['user'];
   bgIndex: number;
   setBgIndex: (index: number) => void;
   updateSettings: (newSettings: Partial<AppSettings>) => void;
   updateBookmark: (id: string, updates: Partial<Bookmark>) => void;
   isSyncing: boolean;
+  syncError: boolean;
+  retry: () => void;
   lastSynced: Date | null;
   logout: () => Promise<void>;
 }
-
 const GlobalContext = createContext<GlobalContextType | undefined>(undefined);
+type Props = {children:ReactNode};
+type Loaded = Awaited<ReturnType<typeof loadProfile>>;
 
-// Helper to hydrate Apps from JSON (restore React Components for icons)
-const hydrateApps = (items: any[]): AppItem[] => {
-    return items.map(savedItem => {
-        const original = ALL_APPS.find(a => a.id === savedItem.id);
-        return original || null;
-    }).filter((item): item is AppItem => item !== null);
-};
+export function GlobalProvider({children}:Props) {
+  const {user,loading} = useAppContext();
+  if (loading && !user) return null;
+  const id = user?.id ?? 'guest';
+  return <Loader id={id} key={id}>{children}</Loader>;
+}
 
-export const GlobalProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // --- Local State Initialization ---
-  const [settings, setSettingsState] = useState<AppSettings>(() => {
-    try {
-        const saved = localStorage.getItem('pink_glass_settings');
-        return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
-    } catch { return DEFAULT_SETTINGS; }
-  });
+function Loader({id,children}:Props & {id:string}) {
+  const [initial,setInitial] = useState<Loaded>();
+  const [failed,setFailed] = useState(false);
+  const [attempt,retry] = useState(0);
+  useEffect(()=>{
+    let active=true;
+    setFailed(false);
+    loadProfile(id).then(value=>{if(active)setInitial(value);}).catch(()=>{if(active)setFailed(true);});
+    return ()=>{active=false;};
+  },[id,attempt]);
+  if (!initial) return <div className="min-h-screen bg-black text-white/80 flex items-center justify-center">
+    {failed?<button onClick={()=>retry(n=>n+1)}>Не удалось загрузить настройки · Повторить</button>:
+      <div role="status" aria-label="Загрузка" className="rounded-full h-7 w-7 animate-spin border-2 border-white/20 border-t-white"/>}
+  </div>;
+  return <Profile initial={initial} id={id}>{children}</Profile>;
+}
 
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => {
-    try {
-        const saved = localStorage.getItem('pink_glass_bookmarks');
-        return saved ? JSON.parse(saved) : DEFAULT_BOOKMARKS;
-    } catch { return DEFAULT_BOOKMARKS; }
-  });
+function Profile({initial,id,children}:Props & {initial:Loaded;id:string}) {
+  const {user}=useAppContext();
+  const [state,setState]=useState(initial.state);
+  const [isSyncing,setSyncing]=useState(initial.dirty);
+  const [syncError,setError]=useState(!!initial.offline);
+  const [lastSynced,setSynced]=useState<Date|null>(initial.revision && !initial.offline ? new Date() : null);
+  const saved=useRef(initial);
+  const pending=useRef<Snapshot|null>(initial.dirty ? initial.state : null);
+  const running=useRef<Promise<void>|null>(null);
+  const timer=useRef<number>();
+  const active=useRef(true);
+  const conflict=useRef(false);
 
-  const [topLinks, setTopLinks] = useState<Bookmark[]>(() => {
-      try {
-          const saved = localStorage.getItem('pink_glass_top_bar');
-          return saved ? JSON.parse(saved) : DEFAULT_TOP_LINKS;
-      } catch { return DEFAULT_TOP_LINKS; }
-  });
-
-  const [favorites, setFavorites] = useState<AppItem[]>(() => {
-    try {
-        const saved = localStorage.getItem('pink_glass_favorites');
-        return saved ? hydrateApps(JSON.parse(saved)) : INITIAL_FAVORITES;
-    } catch { return INITIAL_FAVORITES; }
-  });
-
-  const [others, setOthers] = useState<AppItem[]>(() => {
-    try {
-        const saved = localStorage.getItem('pink_glass_others');
-        return saved ? hydrateApps(JSON.parse(saved)) : INITIAL_OTHERS;
-    } catch { return INITIAL_OTHERS; }
-  });
-
-  const [bgIndex, setBgIndex] = useState(() => {
-    const saved = localStorage.getItem('pink_glass_bg_index');
-    return saved ? parseInt(saved) : 0;
-  });
-
-  const [user, setUser] = useState<User | null>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSynced, setLastSynced] = useState<Date | null>(null);
-
-  // --- Helpers for cleaner updates ---
-  const setSettings = (s: AppSettings) => setSettingsState(s);
-  const updateSettings = (partial: Partial<AppSettings>) => setSettingsState(prev => ({ ...prev, ...partial }));
-  
-  const updateBookmark = (id: string, updates: Partial<Bookmark>) => {
-      // Check Top Links
-      if (topLinks.some(b => b.id === id)) {
-          setTopLinks(topLinks.map(b => b.id === id ? { ...b, ...updates } : b));
-          return;
+  function flush():Promise<void> {
+    window.clearTimeout(timer.current);
+    if (running.current) return running.current;
+    if (conflict.current) { setError(true); setSyncing(false); return Promise.resolve(); }
+    if (!pending.current) return Promise.resolve();
+    setSyncing(true);
+    setError(false);
+    running.current=(async()=>{
+      while (pending.current) {
+        const before=saved.current;
+        const snapshot=pending.current;
+        // Keep the uploaded file reference across subsequent layout edits.
+        const next = snapshot.settings.customVideo && snapshot.settings.wallpaperRevision===before.state.settings.wallpaperRevision
+          ? {...snapshot,settings:{...snapshot.settings,media:before.state.settings.media}} : snapshot;
+        const result=id==='guest'?{state:next,revision:null,dirty:false}:await commit(id,next,before.revision);
+        saved.current=result;
+        if (pending.current===snapshot) pending.current=null;
+        await persist(id,pending.current ? {...result,state:pending.current,dirty:true}:result).catch(()=>{if(id==='guest')throw Error();});
+        void cleanMedia(id,before.state.settings,result.state.settings).catch(()=>{});
+        if (id!=='guest') setSynced(new Date());
       }
-      // Check Center Bookmarks
-      if (bookmarks.some(b => b.id === id)) {
-          setBookmarks(bookmarks.map(b => b.id === id ? { ...b, ...updates } : b));
-          return;
+    })().catch((e)=>{
+      conflict.current=e?.code==='PGRST116'||e?.code==='23505';
+      setError(true);
+    }).finally(()=>{running.current=null;setSyncing(false);});
+    return running.current;
+  }
+
+  useEffect(()=>{
+    active.current=true;
+    const send=()=>{void flush();};
+    const hide=async()=>{
+      if(document.hidden || pending.current) { send(); return; }
+      if(id==='guest'||running.current) return;
+      const before=saved.current;
+      const fresh=await loadProfile(id).catch(()=>null);
+      if(!active.current || pending.current || before!==saved.current || !fresh || fresh.offline || fresh.dirty) return;
+      if(fresh.revision!==before.revision) {
+        saved.current=fresh;
+        setState(fresh.state);
       }
+      setSynced(new Date());
+      setError(false);
+    };
+    window.addEventListener('online',send);
+    window.addEventListener('pagehide',send);
+    document.addEventListener('visibilitychange',hide);
+    return ()=>{
+      active.current=false;
+      window.removeEventListener('online',send);
+      window.removeEventListener('pagehide',send);
+      document.removeEventListener('visibilitychange',hide);
+      queueMicrotask(()=>{if(!active.current)send();});
+    };
+  },[]);
+
+  useEffect(()=>{
+    if (state===saved.current.state && !saved.current.dirty) return;
+    pending.current=state;
+    setSyncing(true);
+    if(id==='guest') localStorage.setItem('rx.br.guestChanged','1');
+    void persist(id,{state,revision:saved.current.revision,dirty:true}).catch(()=>{if(id==='guest')setError(true);});
+    window.clearTimeout(timer.current);
+    timer.current=window.setTimeout(flush,id==='guest'?0:350);
+  },[state]);
+
+  const patch=(values:Partial<Snapshot>)=>setState(prev=>({...prev,...values}));
+  const updateSettings=(values:Partial<AppSettings>)=>setState(prev=>({...prev,settings:{...prev.settings,...values}}));
+  const updateBookmark=(key:string,updates:Partial<Bookmark>)=>{
+    const field=state.topLinks.some(b=>b.id===key)?'topLinks':'bookmarks';
+    patch({[field]:state[field].map(b=>b.id===key?{...b,...updates}:b)});
   };
-
-  // --- Persistence to LocalStorage ---
-  useEffect(() => {
-    localStorage.setItem('pink_glass_settings', JSON.stringify(settings));
-    localStorage.setItem('pink_glass_bookmarks', JSON.stringify(bookmarks));
-    localStorage.setItem('pink_glass_top_bar', JSON.stringify(topLinks));
-    localStorage.setItem('pink_glass_bg_index', bgIndex.toString());
-    
-    const replacer = (key: string, value: any) => (key === 'icon' ? undefined : value);
-    localStorage.setItem('pink_glass_favorites', JSON.stringify(favorites, replacer));
-    localStorage.setItem('pink_glass_others', JSON.stringify(others, replacer));
-  }, [settings, bookmarks, topLinks, favorites, others, bgIndex]);
-
-
-  // --- Auth Listener ---
-  useEffect(() => {
-      const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-          if (session?.user) {
-              setUser(session.user);
-              // Trigger sync immediately upon login
-              await fetchCloudData(session.user.id);
-          } else {
-              setUser(null);
-          }
-      });
-      return () => subscription.unsubscribe();
-  }, []);
-
-  const logout = async () => {
-      await supabase.auth.signOut();
-      setUser(null);
-      setLastSynced(null);
-  };
-
-  // --- Cloud Sync Logic ---
-  const fetchCloudData = async (userId: string, retries = 3) => {
-      setIsSyncing(true);
-      try {
-          // Attempt to fetch user profile data
-          const { data, error } = await supabase
-              .from('user_profiles')
-              .select('data')
-              .eq('id', userId)
-              .single();
-
-          // Retry Logic: If profile is missing (common with new Google Auth users), wait and retry.
-          // This allows the Database Trigger time to create the row.
-          if ((!data || error) && retries > 0) {
-              console.log(`Profile not found yet. Retrying sync... (${retries} attempts left)`);
-              await new Promise(resolve => setTimeout(resolve, 1500)); // Wait 1.5 seconds
-              return fetchCloudData(userId, retries - 1);
-          }
-
-          if (data && data.data) {
-              const cloudData = data.data as GlobalState;
-              // Only overwrite if cloud data exists, otherwise keep local defaults
-              if (cloudData.settings) setSettingsState(prev => ({ ...prev, ...cloudData.settings }));
-              if (cloudData.bookmarks) setBookmarks(cloudData.bookmarks);
-              if (cloudData.topLinks) setTopLinks(cloudData.topLinks);
-              if (cloudData.favorites) setFavorites(hydrateApps(cloudData.favorites));
-              if (cloudData.others) setOthers(hydrateApps(cloudData.others));
-              setLastSynced(new Date());
-          }
-      } catch (err) {
-          console.error("Error fetching cloud data:", err);
-      } finally {
-          setIsSyncing(false);
-      }
-  };
-
-  // Debounced Save to Cloud
-  useEffect(() => {
-      if (!user) return;
-      
-      setIsSyncing(true);
-
-      const timeoutId = setTimeout(async () => {
-          const payload = {
-              settings,
-              bookmarks,
-              topLinks,
-              favorites: favorites.map(f => ({ id: f.id, name: f.name, url: f.url })), 
-              others: others.map(o => ({ id: o.id, name: o.name, url: o.url }))
-          };
-
-          await supabase.from('user_profiles').upsert({
-              id: user.id,
-              data: payload,
-              updated_at: new Date().toISOString()
-          });
-          
-          setIsSyncing(false);
-          setLastSynced(new Date());
-      }, 2000); 
-
-      return () => clearTimeout(timeoutId);
-  }, [settings, bookmarks, topLinks, favorites, others, user]);
-
-
-  // --- Export / Import ---
-  const exportData = () => {
-      const dataToExport = {
-          settings,
-          bookmarks,
-          topLinks,
-          favorites: favorites.map(f => ({ id: f.id, name: f.name, url: f.url })),
-          others: others.map(o => ({ id: o.id, name: o.name, url: o.url })),
-          bgIndex
-      };
-      const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "pink-glass-backup.json";
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-  };
-
-  const importData = (jsonString: string): boolean => {
-      try {
-          const parsed = JSON.parse(jsonString);
-          if (!parsed.settings || !parsed.bookmarks) return false;
-
-          localStorage.setItem('pink_glass_settings', JSON.stringify(parsed.settings));
-          localStorage.setItem('pink_glass_bookmarks', JSON.stringify(parsed.bookmarks));
-          if(parsed.topLinks) localStorage.setItem('pink_glass_top_bar', JSON.stringify(parsed.topLinks));
-          if(parsed.bgIndex !== undefined) localStorage.setItem('pink_glass_bg_index', parsed.bgIndex.toString());
-          
-          if(parsed.favorites) localStorage.setItem('pink_glass_favorites', JSON.stringify(parsed.favorites));
-          if(parsed.others) localStorage.setItem('pink_glass_others', JSON.stringify(parsed.others));
-
-          window.location.reload();
-          return true;
-      } catch (e) {
-          console.error("Import failed", e);
-          return false;
-      }
-  };
-
-  return (
-    <GlobalContext.Provider value={{
-      settings, setSettings, updateSettings,
-      bookmarks, setBookmarks,
-      topLinks, setTopLinks,
-      favorites, setFavorites,
-      others, setOthers,
-      user,
-      bgIndex, setBgIndex,
-      importData, exportData,
-      isSyncing,
-      lastSynced,
-      logout,
-      updateBookmark
-    }}>
-      {children}
-    </GlobalContext.Provider>
-  );
-};
+  function exportData(){
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));
+    link.download='pink-glass-backup.json';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+  function importData(json:string){
+    try {
+      const raw=JSON.parse(json);
+      if(!raw.settings || !Array.isArray(raw.bookmarks))return false;
+      const next=normalize({...state,...raw});
+      next.settings.media=undefined;
+      if(next.settings.customVideo&&!next.settings.motionId)next.settings.customVideo=false;
+      setState(next);
+      return true;
+    } catch {return false;}
+  }
+  return <GlobalContext.Provider value={{
+    ...state,user,updateBookmark,updateSettings,exportData,importData,
+    setSettings:settings=>patch({settings}),setBookmarks:bookmarks=>patch({bookmarks}),
+    setTopLinks:topLinks=>patch({topLinks}),setFavorites:favorites=>patch({favorites}),
+    setOthers:others=>patch({others}),setBgIndex:bgIndex=>patch({bgIndex}),
+    isSyncing,lastSynced,syncError,retry:()=>{
+      if(conflict.current) {
+        if(window.confirm(state.settings.language==='ru'?'Настройки изменились на другом устройстве. Загрузить их вместо несохранённых изменений?':'Load changes from the other device and discard unsaved edits?')) window.location.reload();
+      } else if(!pending.current) window.location.reload();
+      else void flush();
+    },
+    logout:async()=>{await flush();if(!pending.current || window.confirm(state.settings.language==='ru'?'Изменения ещё не синхронизированы. Выйти?':'Changes are not synced yet. Sign out?'))await supabase.auth.signOut();}
+  }}>{children}</GlobalContext.Provider>;
+}
 
 export const useGlobal = () => {
   const context = useContext(GlobalContext);
-  if (context === undefined) {
-    throw new Error('useGlobal must be used within a GlobalProvider');
-  }
+  if (!context) throw new Error('useGlobal must be used within a GlobalProvider');
   return context;
 };

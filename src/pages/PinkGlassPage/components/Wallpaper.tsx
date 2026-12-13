@@ -1,10 +1,10 @@
 import { streamType, streamUrl } from '../utils/wallpaper';
 import { useEffect, useState } from 'react';
 import { useGlobal } from '../context/GlobalContext';
-import { getVideo } from '../utils/db';
+import { restoreMedia } from '../utils/profile';
 
 export function Wallpaper() {
-  const { settings } = useGlobal();
+  const { settings,user } = useGlobal();
   const [media,setMedia] = useState<{url:string; image:boolean}>();
   const [failed,setFailed] = useState(false);
   useEffect(()=>{
@@ -12,7 +12,7 @@ export function Wallpaper() {
     let url: string | undefined;
     setFailed(false);
     setMedia(undefined);
-    if (settings.customVideo) getVideo().then(async blob=>{
+    if (settings.customVideo) restoreMedia(user?.id ?? "guest",settings).then(async blob=>{
       if (!live || !blob) return;
       if (blob.type === streamType) {
         const src = streamUrl(await blob.text());
@@ -23,8 +23,9 @@ export function Wallpaper() {
       setMedia({url,image:blob.type.startsWith('image/')});
     }).catch(()=>{ if (live) setFailed(true); });
     return ()=>{ live=false; if(url) URL.revokeObjectURL(url); };
-  },[settings.customVideo,settings.wallpaperRevision]);
-  if (!settings.customVideo || !media || failed) return null;
+  },[settings.customVideo,settings.wallpaperRevision,user?.id]);
+  if (settings.customVideo && failed) return <div role="alert" className="absolute bottom-4 left-4 z-50 bg-black/70 text-white rounded-xl p-3">{settings.language==='ru'?'Не удалось загрузить обои':'Wallpaper unavailable'}</div>;
+  if (!settings.customVideo || !media) return null;
   const props = {
     src:media.url,
     className:'absolute inset-0 w-full h-full',

@@ -20,6 +20,13 @@ export type BlockId = 'bar'|'clock'|'header'|'logo'|'search'|'grid'|'footer';
 export type PageLayout = Partial<Record<BlockId,{ x?:number; y?:number; size?:number; hidden?:boolean }>>;
 
 export interface AppSettings {
+  media?: {key:string;bytes:number;type:string};
+  motionId?: string;
+  wallpaperFavorites?: string[];
+  folders?: {id:string;name:string;links:{id:string;title:string;url:string;icon?:string}[]}[];
+  curtainTheme?: {gradient:string;font:string;animation:string};
+  activeFolderId?: string;
+  curtainView?: 'grid'|'list';
   pageLayout?: PageLayout;
   wallpaperRevision?: number;
   wallpaperScale?: number;

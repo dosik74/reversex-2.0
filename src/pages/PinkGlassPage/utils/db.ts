@@ -17,37 +17,37 @@ export const initDB = (): Promise<IDBDatabase> => {
   });
 };
 
-export const saveVideo = async (file: File): Promise<void> => {
+export const saveVideo = async (file: Blob, key=KEY): Promise<void> => {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     db.close();
     const store = tx.objectStore(STORE_NAME);
-    const request = store.put(file, KEY);
+    const request = store.put(file, key);
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
     request.onerror = () => reject(request.error);
   });
 };
 
-export const getVideo = async (): Promise<Blob | null> => {
+export const getVideo = async (key=KEY): Promise<Blob | null> => {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
     db.close();
     const store = tx.objectStore(STORE_NAME);
-    const request = store.get(KEY);
+    const request = store.get(key);
     request.onsuccess = () => resolve(request.result as Blob || null);
     request.onerror = () => reject(request.error);
   });
 };
 
-export const deleteVideo = async (): Promise<void> => {
+export const deleteVideo = async (key=KEY): Promise<void> => {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     db.close();
-    tx.objectStore(STORE_NAME).delete(KEY);
+    tx.objectStore(STORE_NAME).delete(key);
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
   });

@@ -1,3 +1,4 @@
+import { videoKey } from '../utils/profile';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Heart, LoaderCircle, Play, Search, X } from 'lucide-react';
 import { useGlobal } from '../context/GlobalContext';
@@ -14,14 +15,6 @@ const labels:Record<string,string> = {
 };
 const thumb = (card:Card) => base+'i/c/364x205/media/'+card.id+'/'+card.poster;
 const clip = (card:Card) => base+'media/'+card.id+'/'+card.poster.split('.')[0]+'.960x540.mp4';
-const storageKey = 'rx.br.wallpapers.motion.favorites';
-function readFavorites(): string[] {
-  try {
-    const data = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    return Array.isArray(data) ? data.filter(k=>typeof k==='string') : [];
-  } catch { return []; }
-}
-
 async function original(card:Card, signal:AbortSignal, progress:(n:number)=>void) {
   const parts:Blob[] = [];
   let size = 0, total = 0;
@@ -40,9 +33,9 @@ async function original(card:Card, signal:AbortSignal, progress:(n:number)=>void
 }
 
 export default function WallpaperGallery({back, close}:{back:()=>void; close:()=>void}) {
-  const { settings, updateSettings } = useGlobal();
+  const { settings, updateSettings, user } = useGlobal();
   const ru = settings.language === 'ru';
-  const [favorites, setFavorites] = useState(readFavorites);
+  const favorites = settings.wallpaperFavorites ?? [];
   const [category,setCategory] = useState('');
   const [query,setQuery] = useState('');
   const [cards,setCards] = useState<Card[]>([]);
@@ -81,8 +74,9 @@ export default function WallpaperGallery({back, close}:{back:()=>void; close:()=
       });
       await validateWallpaper(file,ru,true);
       if (controller.signal.aborted) return;
-      await saveVideo(file);
-      updateSettings({customVideo:true,customBackground:null,wallpaperRevision:Date.now(),wallpaperScale:100,wallpaperX:0,wallpaperY:0});
+      const revision=Date.now();
+      await saveVideo(file, videoKey(user?.id ?? "guest",revision));
+      updateSettings({customVideo:true,customBackground:null,wallpaperRevision:revision,media:undefined,motionId:selected.id,wallpaperScale:100,wallpaperX:0,wallpaperY:0});
       close();
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error && e.name==='Error' && e.message ? e.message :
@@ -92,8 +86,7 @@ export default function WallpaperGallery({back, close}:{back:()=>void; close:()=
 
   function favorite(key:string) {
     const next = favorites.includes(key) ? favorites.filter(k=>k!==key) : [key,...favorites];
-    setFavorites(next);
-    try { localStorage.setItem(storageKey,JSON.stringify(next)); } catch { /* Session only */ }
+    updateSettings({wallpaperFavorites:next});
   }
 
   const categories = [...new Set([...Object.keys(labels),...cards.flatMap(c=>c.tags)])].filter(t=>cards.some(c=>c.tags.includes(t)));

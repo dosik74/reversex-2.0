@@ -5,7 +5,8 @@ import React, { useRef, useState } from 'react';
 import { X, Upload, Zap, Eye, Clock, Monitor, Image, Globe, Palette, Film, Download, Database, User, LogOut, Sliders } from 'lucide-react';
 import { useGlobal } from '../context/GlobalContext';
 import { TRANSLATIONS } from '../constants';
-import { saveVideo, deleteVideo } from '../utils/db';
+import { saveVideo } from '../utils/db';
+import { videoKey } from '../utils/profile';
 import { extractWallpaper, validateWallpaper } from '../utils/wallpaper';
 import { WallpaperControls } from './Wallpaper';
 import AuthModal from './AuthModal';
@@ -19,7 +20,7 @@ interface SettingsModalProps {
 type Tab = 'general' | 'profile';
 
 const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggleEditor }) => {
-  const { settings, updateSettings, importData, exportData, user, logout, lastSynced } = useGlobal();
+  const { settings, updateSettings, importData, exportData, user, logout, lastSynced, isSyncing, syncError, retry } = useGlobal();
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const [showLogin, setShowLogin] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -36,7 +37,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
       }
       const reader = new FileReader();
       reader.onloadend = () => {
-        updateSettings({ customBackground: reader.result as string, customVideo: false });
+        updateSettings({ customBackground: reader.result as string, customVideo: false, media:undefined, motionId:undefined });
       };
       reader.readAsDataURL(file);
     }
@@ -54,8 +55,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
     try {
       const media = await extractWallpaper(file, ru);
       await validateWallpaper(media,ru);
-      await saveVideo(media);
-      updateSettings({ customVideo:true, customBackground:null, wallpaperRevision:Date.now() });
+      const revision=Date.now();
+      await saveVideo(media,videoKey(user?.id ?? "guest",revision));
+      updateSettings({ customVideo:true, customBackground:null, wallpaperRevision:revision,media:undefined,motionId:undefined });
       setNotice((ru?'Фон установлен · ':'Applied · ')+media.name);
     } catch (err) {
       setNotice(err instanceof Error && err.name === 'Error' ? err.message :
@@ -79,9 +81,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
 
   const clearVideo = async () => {
       try {
-          await deleteVideo();
           setNotice("");
-          updateSettings({ customVideo: false });
+          updateSettings({ customVideo: false, media:undefined, motionId:undefined });
       } catch (err) {
           console.error("Failed to delete video", err);
       }
@@ -237,7 +238,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
                                 onChange={handleVideoUpload}
                             />
                         </div>
-                        <p className="mt-2 text-xs text-white/60">{ru?'ZIP до 256 МБ. Для scene.pkg используется превью GIF или видео. Фон хранится на этом устройстве.':'ZIP up to 256 MB. Scene packages use the GIF preview or video. Stored on this device.'}</p>
+                        <p className="mt-2 text-xs text-white/60">{ru?'ZIP до 256 МБ. Для scene.pkg используется превью GIF или видео. После входа фон сохраняется в аккаунте.':'ZIP up to 256 MB. Scene packages use the GIF preview or video. Sign in to sync across devices.'}</p>
                         <p role="status" className="mt-1 text-xs break-all">{notice}</p>
                         {settings.customVideo && <WallpaperControls/>}
                     </div>
@@ -339,7 +340,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
                             <>
                                 <h3 className="text-lg font-semibold text-white">{user.email}</h3>
                                 <p className="text-xs text-white/50 mt-1 flex items-center gap-1">
-                                    {t.lastSynced}: <span className="text-white/80">{lastSynced ? lastSynced.toLocaleTimeString() : t.never}</span>
+                                    {syncError?<button className="text-amber-300" onClick={retry}>{ru?'Ошибка синхронизации · Повторить':'Sync failed · Retry'}</button>:isSyncing?(ru?'Сохранение…':'Saving…'):t.lastSynced} · <span className="text-white/80">{lastSynced ? lastSynced.toLocaleTimeString() : t.never}</span>
                                 </p>
                                 <button 
                                     onClick={logout}

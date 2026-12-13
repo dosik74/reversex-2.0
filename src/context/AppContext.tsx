@@ -87,6 +87,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
   }, [user?.id]);
 
+  // A registration or OAuth redirect may finish outside /br.
+  useEffect(() => {
+    if (!user || location.pathname === '/br') return;
+    if (!localStorage.getItem('rx.br.guestChanged') && !localStorage.getItem('pink_glass_settings')) return;
+    void import('../pages/PinkGlassPage/utils/profile')
+      .then(({claimGuest}) => claimGuest(user.id))
+      .catch(() => { /* The next visit to /br retries from the local snapshot. */ });
+  }, [user?.id]);
+
   const fetchProfile = async (userId: string) => {
     try {
       const { data } = await supabase

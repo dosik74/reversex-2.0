@@ -16,7 +16,7 @@ import TopNav from './components/TopNav';
 import Clock from './components/Clock';
 import { Wallpaper } from './components/Wallpaper';
 import { Builder, Block } from './components/Builder';
-import { supabase } from './utils/supabaseClient';
+
 import { WhiteWaveSvg, DarkWaveSvg, DotWavesSvg, CarbonSvg, CircuitSvg } from './components/SvgBackgrounds';
 import { 
   DndContext, 
@@ -50,7 +50,7 @@ const hexToRgb = (hex: string) => {
 
 const App: React.FC = () => {
   const { 
-    settings, bgIndex, setBgIndex, user, isSyncing,
+    settings, bgIndex, setBgIndex, user, isSyncing, logout, syncError, retry,
     topLinks, setTopLinks,
     bookmarks, setBookmarks
   } = useGlobal();
@@ -187,9 +187,7 @@ const App: React.FC = () => {
 
   // --- End DND Logic ---
 
-  const handleLogout = async () => {
-      await supabase.auth.signOut();
-  };
+
 
   const currentBgValue = settings.customBackground || BACKGROUNDS[bgIndex].value;
   const currentSvgId = !settings.customBackground && !settings.customVideo ? BACKGROUNDS[bgIndex].svgId : null;
@@ -273,8 +271,8 @@ const App: React.FC = () => {
                 
                 {user ? (
                     <div className="flex items-center gap-3">
-                        <div className="text-white/50" title={isSyncing ? "Syncing..." : "Synced"}>
-                            {isSyncing ? (
+                        <div className="text-white/50" title={syncError ? "Sync failed" : isSyncing ? "Syncing..." : "Synced"}>
+                            {syncError ? <button onClick={retry} className="text-amber-300 text-xs" title="Не удалось сохранить настройки">{settings.language==='ru'?'Повторить синхронизацию':'Retry sync'}</button> : isSyncing ? (
                                 <CloudUpload size={18} className="animate-pulse text-[var(--theme-color)]" />
                             ) : (
                                 <Cloud size={18} />
@@ -286,7 +284,7 @@ const App: React.FC = () => {
                                 {user.email?.charAt(0).toUpperCase()}
                             </div>
                             <button 
-                                onClick={handleLogout}
+                                onClick={logout}
                                 title="Logout"
                                 className="text-white/70 hover:text-white transition-colors"
                             >
