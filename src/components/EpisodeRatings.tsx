@@ -115,7 +115,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
           }
           image.push({label:episodes[0].season_number ? 'Сезон '+episodes[0].season_number : 'Спецвыпуски',cells});
         }
-        await downloadChart(title,sourceLabel,settings,image);
+        await downloadChart(title,sourceLabel,settings,image,poster);
         setFeedback('PNG готов');
       }
     } catch { setFeedback('Не удалось выполнить экспорт. Попробуйте ещё раз.'); }

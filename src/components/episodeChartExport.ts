@@ -16,7 +16,7 @@ export function appearance(input: Partial<Appearance> | null): Appearance {
 type SeasonImage = { label: string; cells: { number: number; score: number | null }[] };
 
 export const bands = [
-  { min: 10, color: '#ffda76', fill: '#382b0c', label: 'Masterpiece', range: '10.0' },
+  { min: 10, color: '#f6d79c', fill: '#fff3cf', label: 'Masterpiece', range: '10.0' },
   { min: 9.7, color: '#60d6ff', fill: '#12688d', label: 'Absolute Cinema', range: '9.7–9.9' },
   { min: 9, color: '#24976a', fill: '#075539', label: 'Отлично', range: '9.0–9.6' },
   { min: 8, color: '#50e1a1', fill: '#237d5b', label: 'Очень хорошо', range: '8.0–8.9' },
@@ -45,6 +45,14 @@ async function artwork(src?: string) {
   } catch { return null; }
 }
 
+async function chartPoster(src?: string) {
+  if (!src) return null;
+  const large = src.replace('/t/p/w342/', '/t/p/w780/');
+  const image = await artwork(large);
+  if (image || large === src) return image;
+  return artwork(src);
+}
+
 async function brandFont() {
   try {
     const face = new FontFace('ChartBrand', 'url(/fonts/benzin-bold.woff2)');
@@ -53,8 +61,14 @@ async function brandFont() {
   } catch { return 'Arial'; }
 }
 
-export async function renderChart(title: string, source: string, settings: Appearance, seasons: SeasonImage[]) {
-  const [logo, brand] = await Promise.all([artwork(siteLogo), brandFont()]);
+export async function renderChart(title: string, source: string, settings: Appearance, seasons: SeasonImage[], poster?: string) {
+  const [logo, brand, cover] = await Promise.all([
+    artwork(siteLogo), brandFont(),
+    chartPoster(poster),
+    document.fonts.load('600 26px "Chart Digits"', '0123456789.').catch(() => []),
+    document.fonts.load('800 42px "Manrope Variable"', title).catch(() => []),
+    document.fonts.load('600 16px "Manrope Variable"', 'Сезон Спец. № ' + source).catch(() => []),
+  ]);
   const active = seasons.filter(s => s.label !== 'Спецвыпуски' || s.cells.some(c => c.score != null));
   const columns = active.length ? active : seasons;
   const rows = [...new Set(columns.flatMap(s => s.cells.map(c => c.number)))].sort((a,b) => a-b);
@@ -70,16 +84,18 @@ export async function renderChart(title: string, source: string, settings: Appea
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  // Wrap long titles before sizing the canvas. Keep the chart flush with the header.
-  const size = width < 500 ? 28 : 34;
-  ctx.font = '700 '+size+'px Arial';
+  const size = Math.max(28, Math.min(44, width * .053));
+  const titleWidth = cover ? inner * .51 : inner;
+  ctx.font = '800 '+size+'px "Manrope Variable", Arial, sans-serif';
   const lines: string[] = [];
   for (const word of title.trim().split(/\s+/)) {
     const last = lines.length - 1;
-    if (last >= 0 && ctx.measureText(lines[last]+' '+word).width <= inner) lines[last] += ' '+word;
+    if (last >= 0 && ctx.measureText(lines[last]+' '+word).width <= titleWidth) lines[last] += ' '+word;
     else lines.push(word);
   }
-  const top = margin + lines.length*(size+5) + 52;
+  const leading = size * 1.12;
+  const hero = Math.ceil(Math.max(cover ? Math.min(255,width*.32) : 0, lines.length*leading + 2*margin));
+  const top = hero + 42;
   const bottom = top + rows.length*(h+gap) - gap;
   const height = bottom + 78;
   const scale = Math.min(2, 8192 / Math.max(width,height), Math.sqrt(12e6 / (width*height)));
@@ -90,18 +106,44 @@ export async function renderChart(title: string, source: string, settings: Appea
   ctx.fillRect(0,0,width,height);
   ctx.textBaseline = 'middle';
 
+  if (cover) {
+    // Crop the middle of the poster and feather both edges into the black canvas.
+    const span = Math.min(width*.57, hero*2);
+    const x = width-span;
+    const end = hero+38;
+    const zoom = Math.max(span/cover.width, end/cover.height);
+    const cropH = end/zoom;
+    const cropW = span/zoom;
+    ctx.drawImage(cover,(cover.width-cropW)/2,(cover.height-cropH)*.5,cropW,cropH,x,0,span,end);
+    const shadeX = ctx.createLinearGradient(x,0,width,0);
+    shadeX.addColorStop(0,'#000');
+    shadeX.addColorStop(.08,'rgba(0,0,0,.88)');
+    shadeX.addColorStop(.28,'rgba(0,0,0,.12)');
+    shadeX.addColorStop(1,'rgba(0,0,0,.26)');
+    ctx.fillStyle=shadeX;
+    ctx.fillRect(x,0,span,end);
+    const shadeY=ctx.createLinearGradient(0,0,0,end);
+    shadeY.addColorStop(0,'rgba(0,0,0,.25)');
+    shadeY.addColorStop(.5,'rgba(0,0,0,0)');
+    shadeY.addColorStop(.92,'rgba(0,0,0,.98)');
+    shadeY.addColorStop(1,'#000');
+    ctx.fillStyle=shadeY;
+    ctx.fillRect(x,0,span,end);
+  }
+
   const text = (value:string, x:number, y:number, px:number, color:string, weight=600,
-                align:CanvasTextAlign='center', max=inner, font='Arial') => {
+                align:CanvasTextAlign='center', max=inner, font='Manrope Variable') => {
     ctx.textAlign = align;
     ctx.font = weight+' '+px+'px "'+font+'", Arial, sans-serif';
     ctx.fillStyle = color;
     ctx.fillText(value,x,y,max);
   };
-  lines.forEach((line,i) => text(line, margin, margin+size/2+i*(size+5), size, '#fafafa', 700, 'left'));
+  const firstLine = (hero - (lines.length-1)*leading)/2;
+  lines.forEach((line,i) => text(line, margin, firstLine+i*leading, size, '#fafafa', 800, 'left', titleWidth));
   const labelColor = themes[settings.theme].accent;
   const axisX = margin + (axis-gap)/2;
   text('№',axisX,top-22,15,'#808087');
-  rows.forEach((n,i) => text(String(n),axisX,top+i*(h+gap)+h/2+1,16,'#99999f',500,'center',axis-gap));
+  rows.forEach((n,i) => text(String(n),axisX,top+i*(h+gap)+h/2+1,15,'#99999f',600,'center',axis-gap,'Chart Digits'));
 
   columns.forEach((season,i) => {
     const x = margin+axis+i*pitch;
@@ -114,18 +156,24 @@ export async function renderChart(title: string, source: string, settings: Appea
       ctx.beginPath();
       ctx.roundRect(x,y,w,h,compact ? 6 : 8);
       ctx.fillStyle = !band ? '#0e0e10' : settings.tinted ? band.fill : '#151518';
+      if (perfect) {
+        const satin = ctx.createLinearGradient(x,y,x+w,y+h);
+        satin.addColorStop(0,'#eac47e');
+        satin.addColorStop(.46,'#fff3cf');
+        satin.addColorStop(1,'#efd190');
+        ctx.fillStyle = satin;
+      }
       ctx.fill();
-      if (band && (perfect || !settings.tinted)) {
-        ctx.strokeStyle = perfect ? bands[0].color : band.color+'88';
-        ctx.lineWidth = perfect ? 1.6 : 1;
+      if (band && !perfect && !settings.tinted) {
+        ctx.strokeStyle = band.color+'88';
         ctx.stroke();
       }
-      text(score == null ? '–' : scoreText(score),center,y+h/2+1,compact?20:25,
-        score == null ? '#515159' : perfect ? bands[0].color : '#fff',700);
+      text(score == null ? '–' : scoreText(score),center,y+h/2,compact?21:27,
+        score == null ? '#515159' : perfect ? '#302310' : '#fff',600,'center',w-8,'Chart Digits');
     }
   });
   const footerY = bottom+39;
-  text(source,margin,footerY,15,'#99999f',500,'left',inner-180);
+  text(source,margin,footerY,15,'#99999f',600,'left',inner-180);
   const brandWidth = 132;
   const brandX = width-margin-brandWidth;
   if (logo) ctx.drawImage(logo,brandX-26,footerY-12,22,24);
