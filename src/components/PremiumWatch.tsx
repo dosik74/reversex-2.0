@@ -203,6 +203,7 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   episode?: number;
   runtimeSeconds?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
+  onReady?: () => void;
   onUnavailable?: () => void;
 }
 
@@ -215,6 +216,7 @@ export function PremiumPlayerFrame({
   episode,
   runtimeSeconds,
   onEpisodeChange,
+  onReady,
   onUnavailable,
 }: PremiumPlayerFrameProps) {
   const { recordProgress } = usePlaybackProgress();
@@ -233,6 +235,8 @@ export function PremiumPlayerFrame({
 
   const onEpisodeChangeRef = useRef(onEpisodeChange);
   onEpisodeChangeRef.current = onEpisodeChange;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   const onUnavailableRef = useRef(onUnavailable);
   onUnavailableRef.current = onUnavailable;
   const recordProgressRef = useRef(recordProgress);
@@ -279,6 +283,7 @@ export function PremiumPlayerFrame({
     const search = createSourceSearch(
       (field, value) => frame.current?.contentWindow?.postMessage({ type: 'vidrift:set', [field]: value }, VIDRIFT_ORIGIN),
       (result, options) => {
+        if (result && !confirmed) onReadyRef.current?.();
         confirmed = Boolean(result);
         setMatch(result);
         setChoices(options);
@@ -288,7 +293,7 @@ export function PremiumPlayerFrame({
     searchRef.current = search;
     const poll = window.setInterval(() => {
       if (!confirmed) frame.current?.contentWindow?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
-    }, 1200);
+    }, 450);
     const receive = (event: MessageEvent) => {
       const msg = event.data;
       if (event.origin !== VIDRIFT_ORIGIN || event.source !== frame.current?.contentWindow || !msg) return;

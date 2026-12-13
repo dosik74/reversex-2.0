@@ -85,3 +85,31 @@ test('picks higher bitrate at the same resolution and waits for acknowledgment',
   assert.equal(matches.length,1);
   search.stop();
 });
+
+test('prefers a stereo dub over surround or a cinema recording', () => {
+  const audio = [
+    {value:'hall',label:'Дубляж · звук из зала'},
+    {value:'surround',label:'Дубляж 5.1'},
+    {value:'stereo',label:'Дубляж',channels:'2'},
+  ];
+  assert.deepEqual(streamChoices({audios:audio}).audio.map(a=>a.value),['stereo','surround','hall']);
+});
+
+test('skips confirmed SD within 750 ms, accepts delayed HD metadata', t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const commands=[], results=[];
+  const search=createSourceSearch((...args)=>commands.push(args),m=>results.push(m),()=>assert.fail());
+  const state={servers,server:'a',audios:[ru],audio:'r',qualities:[sd],quality:'l'};
+  search.update(state);
+  t.mock.timers.tick(500);
+  search.update(state);
+  t.mock.timers.tick(250);
+  assert.deepEqual(commands,[['server','b']]);
+  search.update({...state,server:'b'});
+  t.mock.timers.tick(400);
+  search.update({...state,server:'b',qualities:[hd],quality:'h'});
+  t.mock.timers.tick(6000);
+  assert.equal(commands.length,1);
+  assert.equal(results[0].quality,'1080p');
+  search.stop();
+});

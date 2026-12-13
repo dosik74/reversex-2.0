@@ -115,7 +115,9 @@ export default function Watch({ mediaType }: WatchProps) {
     );
   }, [currentSeasonEpisodes, activeEpisodeNumber]);
   const searchKey = [premiumOwner, mediaType, contentId, activeSeasonNumber, activeEpisode?.episode_number ?? activeEpisodeNumber].join('/');
+  const [readyPlayer, setReadyPlayer] = useState('');
   const [exhaustedVidrift, setExhaustedVidrift] = useState('');
+  useEffect(() => { setReadyPlayer(''); setExhaustedVidrift(''); }, [searchKey]);
 
 
   const flatEpisodes = useMemo(() => {
@@ -190,10 +192,10 @@ export default function Watch({ mediaType }: WatchProps) {
   const { choices, automatic } = preferredPlayers(preferredQuery.data ?? []);
   const preferredMode = playerMode === 'collaps' || playerMode === 'alloha';
   const autoMode = playerMode === 'primary' || preferredMode;
+  // Start both searches together. Never replace an already confirmed player with a late result.
   const selected = premiumOwner && autoMode
-    ? (preferredMode ? choices[playerMode] : undefined) ?? automatic
+    ? (preferredMode ? choices[playerMode] : undefined) ?? (readyPlayer === searchKey ? undefined : automatic)
     : undefined;
-  const searching = Boolean(premiumOwner && autoMode && preferredQuery.isLoading);
   const usePrimary = autoMode || playerMode === 'vidrift';
 
   const movieSourcesQuery = useQuery({
@@ -415,7 +417,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   type="button"
                   onClick={() => { setExhaustedVidrift(''); setPlayerMode(premiumOwner ? 'vidrift' : 'primary'); }}
                   className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
-                    usePrimary && !selected && !searching
+                    usePrimary && !selected
                       ? 'bg-white text-black border-white'
                       : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
                   }`}
@@ -448,11 +450,7 @@ export default function Watch({ mediaType }: WatchProps) {
                 )}
               </div>
 
-              {searching ? (
-                <div role="status" className="grid aspect-video place-items-center rounded-2xl bg-black text-sm text-zinc-300">
-                  Проверяем Collaps и Alloha…
-                </div>
-              ) : selected ? (
+              {selected ? (
                 <div className="space-y-2">
                   <p className="text-xs text-zinc-400">
                     {typeof selected.translation === 'string' ? selected.translation : selected.languageLabel} · {selected.verifiedByManifest
@@ -626,7 +624,8 @@ export default function Watch({ mediaType }: WatchProps) {
                     (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60
                   }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
-                  onUnavailable={() => setExhaustedVidrift(searchKey)}
+                  onReady={() => setReadyPlayer(searchKey)}
+                  onUnavailable={() => { setReadyPlayer(''); setExhaustedVidrift(searchKey); }}
                 />
               ) : !premiumChecked && usePrimary ? (
                 <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">

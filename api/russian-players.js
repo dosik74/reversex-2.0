@@ -719,6 +719,10 @@ export default async function russianPlayers(req, res) {
     return res.end('{"sources":[]}');
   }
 
+  // TMDB-based sources can respond while the external ID is still being fetched.
+  const allohaTask = fetchAllohaSource({ type, tmdbId, imdbId, season, episode }).catch(() => null);
+  const kinoboxTask = preferredOnly && tmdbId
+    ? fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []) : null;
   if (!imdbId && tmdbId > 0) {
     const endpoint = type === 'movie' ? 'movie' : 'tv';
     const ext = await fetchJson(
@@ -740,8 +744,8 @@ export default async function russianPlayers(req, res) {
     !preferredOnly && isAnime
       ? fetchAnimeVostSource({ type, title, originalTitle, season, episode })
       : Promise.resolve(null),
-    fetchAllohaSource({ type, tmdbId, imdbId, season, episode }).catch(() => null),
-    fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []),
+    allohaTask,
+    kinoboxTask ?? fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []),
   ]);
 
   const raw = preferredOnly ? [collaps, alloha, ...kinobox].filter(s => s && (s.provider === "collaps" || s.provider === "alloha")) : isAnime

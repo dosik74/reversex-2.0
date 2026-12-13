@@ -1,6 +1,6 @@
 type Option = {
   value: string; label: string; state?: string; lang?: string; language?: string;
-  height?: number; bitrateBps?: number; bitrateMbps?: number;
+  channels?: string | number; height?: number; bitrateBps?: number; bitrateMbps?: number;
 };
 type Field = 'server' | 'source' | 'audio' | 'quality';
 type State = Partial<Record<Field, string>> & {
@@ -22,7 +22,11 @@ function audioPriority(item: Option) {
   const label = item.label;
   const rank = /дубляж|дублирован|\bdub\b/i.test(label) ? 30 :
     /многоголос|\bmvo\b/i.test(label) ? 20 : /одноголос|любительск/i.test(label) ? 0 : 10;
-  return rank + Number(/5\.1|7\.1|atmos/i.test(label));
+  // A dedicated stereo mix avoids relying on a device's surround downmix.
+  const stereo = /^2(?:\.0)?$/.test(String(item.channels)) || /стерео|stereo|\b2\.0\b/i.test(label);
+  const surround = /5\.1|7\.1|atmos/i.test(label) || Number(item.channels) > 2;
+  const poor = /звук с экран|звук из зал|экранк|camrip|telesync|\bcam\b|\bts\b/i.test(label);
+  return rank + (stereo ? 5 : surround ? -1 : 0) - (poor ? 50 : 0);
 }
 
 function height(item: Option) {
@@ -56,7 +60,7 @@ export function createSourceSearch(
   select: (field: Field, value: string) => void,
   report: (match: { audio: string; quality: string } | null, choices?: StreamChoices) => void,
   exhausted: () => void,
-  timeoutMs = 6000,
+  timeoutMs = 3500,
 ) {
   let state: State = {};
   let servers: Option[] = [];
@@ -69,6 +73,7 @@ export function createSourceSearch(
   let initialized = false;
   let timer: ReturnType<typeof setTimeout>;
   let attempts = 0;
+  let incompatible = false;
   const arm = () => { clearTimeout(timer); timer = setTimeout(advance, timeoutMs); };
   function request(field: Field, value: string) {
     if (field === 'quality' || field === 'audio') {
@@ -76,6 +81,7 @@ export function createSourceSearch(
       if (requestedSettings.has(key)) return;
       requestedSettings.add(key);
     }
+    incompatible = false;
     pending = { field, value };
     arm();
     select(field, value);
@@ -84,6 +90,7 @@ export function createSourceSearch(
     if (stopped) return;
     pending = undefined;
     initialized = false;
+    incompatible = false;
     if (matched) { matched = false; report(null); }
     if (++attempts > 5) { stopped = true; clearTimeout(timer); exhausted(); return; }
     const source = options(state.sources).find(item => russian(item) && item.value !== state.source &&
@@ -129,6 +136,18 @@ export function createSourceSearch(
       const qualities = choices.quality;
       const quality = qualities.find(item => item.value === next.quality);
       if (matched && (!audio || !quality)) { matched = false; report(null); arm(); }
+      // Allow one short grace period for partial metadata, not a full server timeout.
+      const unsuitable = (audios.length > 0 && !choices.audio.length) ||
+        (options(next.qualities).length > 0 && !qualities.length && Boolean(audio));
+      if (unsuitable) {
+        if (!incompatible) {
+          incompatible = true;
+          clearTimeout(timer);
+          timer = setTimeout(advance, Math.min(750,timeoutMs));
+        }
+        return;
+      }
+      if (incompatible) { incompatible = false; arm(); }
       // Prefer a dub on initial selection, then respect the viewer's changes.
       const bestAudio = choices.audio[0];
       if ((!initialized || !activeAudio) && bestAudio && next.audio !== bestAudio.value) {

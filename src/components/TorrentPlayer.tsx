@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
+import { streamChoices } from '@/services/sourceSearch';
 import {
   Activity,
   Download,
@@ -249,6 +250,7 @@ export default function TorrentPlayer({
   const [gstStage, setGstStage] = useState<'idle' | 'preparing' | 'ready' | 'fallback_raw'>('idle');
   const [gstResolvedFileId, setGstResolvedFileId] = useState<number>(1);
   const [gstAudioTracks, setGstAudioTracks] = useState<GstAudioTrack[]>([]);
+  const manualAudio = useRef(false);
   const [gstAudioIdx, setGstAudioIdx] = useState<number>(0);
   const gstActive = gstCapable && gstStage === 'ready';
   const [streamBuffering, setStreamBuffering] = useState(false);
@@ -592,6 +594,7 @@ export default function TorrentPlayer({
     setAudioUnsupported(false);
     setActiveMenu('none');
     setGstAudioTracks([]);
+    manualAudio.current = false;
     setGstAudioIdx(0);
     gstEscalatedRef.current = false;
     if (torrServerStatus === 'online' && selected) {
@@ -671,12 +674,11 @@ export default function TorrentPlayer({
                 codec: tr.Codec || '',
               }));
               setGstAudioTracks(audioList);
-              const ruTrack = audioList.find((tr) =>
-                /\b(ru|rus|russian)\b|рус|дубл|dub|mvo|avo|многоголос/i.test(
-                  `${tr.language} ${tr.title}`
-                )
-              );
-              if (ruTrack && ruTrack.index !== audioList[0]?.index && ruTrack.index !== 0) {
+              const preferred = streamChoices({audios: audioList.map(tr => ({
+                value: String(tr.index), label: tr.title, lang: tr.language,
+              }))}).audio[0];
+              const ruTrack = audioList.find(tr => String(tr.index) === preferred?.value);
+              if (!manualAudio.current && ruTrack && ruTrack.index !== 0) {
                 const v = torrVideoRef.current;
                 if (v && Number.isFinite(v.currentTime) && v.currentTime > 1) {
                   pendingSeekRef.current = v.currentTime;
@@ -1856,6 +1858,7 @@ export default function TorrentPlayer({
                                   if (v && Number.isFinite(v.currentTime) && v.currentTime > 1) {
                                     pendingSeekRef.current = v.currentTime;
                                   }
+                                  manualAudio.current = true;
                                   setGstAudioIdx(tr.index);
                                   setActiveMenu('none');
                                 }}

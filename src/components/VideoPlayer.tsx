@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
+import { SpeechButton } from './SpeechButton';
 import { ChoiceMenu } from './ui/ChoiceMenu';
 import { streamChoices } from '@/services/sourceSearch';
 import { toast } from 'sonner';
@@ -200,7 +201,7 @@ export default function VideoPlayer({
         const tracks = data.audioTracks || [];
         if (!tracks.length) { setAudioTracks([]); return; }
         const available = streamChoices({ audios: tracks.map((track,index) => ({
-          label: track.name || track.lang || '', lang: track.lang, value: String(index),
+          label: track.name || track.lang || '', lang: track.lang, channels: track.channels, value: String(index),
         })) }).audio;
         if (available.length) {
           const index = Number(available[0].value);
@@ -321,8 +322,11 @@ export default function VideoPlayer({
               До {Math.max(activeSource.hlsMaxHeight || 0,activeSource.dashMaxHeight || 0) || activeSource.maxHeight}p по манифесту
             </span>
           )}
+          {!loading && premium && activeSource?.kind === 'hls' && Hls.isSupported() && (
+            <SpeechButton key={activeSource.id} video={videoRef} />
+          )}
           {strict && bitrate > 0 && <span className="text-xs text-zinc-300">Заявлено {bitrate.toFixed(1)} Мбит/с</span>}
-          {strict && audioTracks.length > 1 && (
+          {premium && audioTracks.length > 1 && (
             <ChoiceMenu label="Русская озвучка" value={audioIndex} choices={audioTracks}
               className="h-11 max-w-full w-auto"
               onChange={value => { if (hlsRef.current) hlsRef.current.audioTrack = Number(value); }} />
