@@ -25,7 +25,7 @@
 .rx-matrix td { padding:0 }
 .rx-chart .rx-cell { display:block; width:4.6rem; height:2.8rem; border-radius:.38rem; background:#ffffff09; color:#92939b; font-size:1rem; line-height:1; font-weight:500; text-align:center }
 .rx-chart .rx-cell[data-scored=true] { background:#ffffff10; color:var(--score-color); font-size:1.6rem; font-weight:700 }
-.rx-chart[data-tinted=true] .rx-cell[data-scored=true] { background:var(--score-color); color:var(--score-ink) }
+.rx-chart[data-tinted=true] .rx-cell[data-scored=true] { background:var(--score-fill); color:#fff }
 .rx-chart .rx-cell:is(:hover,:focus-visible) { outline:2px solid white; outline-offset:1px }
 .rx-chart[data-compact=true] .rx-cell { width:3.4rem; height:2.15rem; font-size:1.1rem }
 @media (max-width:680px) {
@@ -43,6 +43,5 @@
 
 .rx-legend [data-perfect=true] { color:#ffda76; font-weight:700 }
 .rx-legend [data-perfect=true] i { transform:rotate(45deg); border-radius:2px; box-shadow:0 0 10px #ffc95566 }
-.rx-chart .rx-cell[data-perfect=true] { box-shadow:inset 0 0 0 1px #ffe8a1,0 0 12px #ffbc4244; border-radius:.55rem; font-weight:800; letter-spacing:-.035em }
-.rx-chart[data-tinted=true] .rx-cell[data-perfect=true] { background:linear-gradient(125deg,#eda644,#fff3ad 36%,#ffd565 67%,#f3ae38); color:#462604 }
-.rx-chart[data-tinted=false] .rx-cell[data-scored=true] { color:color-mix(in srgb,var(--score-color),white 20%) }
+.rx-chart[data-tinted] .rx-cell[data-perfect=true] { background:#382b0c; color:#ffda76; box-shadow:inset 0 0 0 1px currentColor; font-weight:700; letter-spacing:-.035em }
+.rx-chart[data-tinted=false] .rx-cell[data-scored=true]:not([data-perfect=true]) { color:white; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--score-color),transparent 45%) }

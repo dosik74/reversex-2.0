@@ -115,7 +115,7 @@ export default function EpisodeRatings({ seriesId, title, poster }: { seriesId: 
           }
           image.push({label:episodes[0].season_number ? 'Сезон '+episodes[0].season_number : 'Спецвыпуски',cells});
         }
-        await downloadChart(title,sourceLabel,settings,image,poster);
+        await downloadChart(title,sourceLabel,settings,image);
         setFeedback('PNG готов');
       }
     } catch { setFeedback('Не удалось выполнить экспорт. Попробуйте ещё раз.'); }
@@ -207,7 +207,7 @@ function ScoreCell({ episode, seriesId, source, value, loading, onOpen }: { epis
   const caption = score != null ? scoreText(score) : pending ? '…' : '—';
   return <button ref={ref} data-perfect={score===10} title={score===10 ? episode.name+" · Masterpiece" : episode.name} aria-label={`Сезон ${episode.season_number}, серия ${episode.episode_number}. ${episode.name}. ${score != null ? caption + (score===10 ? " Masterpiece" : "") : pending ? 'Загрузка' : 'Нет оценки'}`}
     onClick={e => onOpen(e.currentTarget)} data-scored={score != null}
-    style={score != null ? {'--score-color': shade(score).color, '--score-ink': shade(score).min === 9 ? '#fff' : '#101317'} as CSSProperties : undefined}
+    style={score != null ? {'--score-color': shade(score).color, '--score-fill': shade(score).fill} as CSSProperties : undefined}
     className="rx-cell">{caption}
   </button>;
 }
