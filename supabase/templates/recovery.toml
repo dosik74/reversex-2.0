@@ -1,0 +1,4 @@
+# ReverseX production (dxbbresrxkyeprrxlwye). Apply after setting up custom SMTP.
+[auth.email.template.recovery]
+subject = "ReverseX — код восстановления пароля"
+content_path = "./supabase/templates/recovery.html"

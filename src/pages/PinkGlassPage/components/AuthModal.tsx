@@ -164,6 +164,9 @@ const AuthModal: React.FC<AuthModalProps> = ({ language, onClose }) => {
                             {loading ? '...' : (isSignUp ? (language === 'ru' ? 'Регистрация' : 'Sign Up') : t.login)} 
                             {!loading && (isSignUp ? <UserPlus size={18}/> : <LogIn size={18}/>)}
                         </button>
+                        {!isSignUp && <a className="block text-center text-sm text-white/80 hover:text-white" href="/auth/recovery">
+                          {language==='ru'?'Забыли пароль?':'Forgot password?'}
+                        </a>}
                     </form>
                 </div>
 

@@ -1,6 +1,6 @@
 import { siteLogo } from "@/brand";
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import supabase from "@/utils/supabase";
 import { Button } from "@/components/ui/button";
@@ -259,6 +259,7 @@ const Auth = () => {
               </span>
               <CardTitle>{t('auth.loggedIn')}</CardTitle>
               <CardDescription>{currentUserLabel}</CardDescription>
+              <Link to="/auth/recovery" className="text-sm text-primary hover:underline">{t('auth.forgotLink')}</Link>
             </CardHeader>
             <CardContent className="space-y-3">
               <Button className="w-full" onClick={() => redirectAfterLogin()}>
@@ -354,7 +355,10 @@ const Auth = () => {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="signin-password">{t('auth.password')}</Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="signin-password">{t('auth.password')}</Label>
+                      <Link to="/auth/recovery" className="text-sm text-primary hover:underline">{t('auth.forgotLink')}</Link>
+                    </div>
                     <Input
                       id="signin-password"
                       name="password"

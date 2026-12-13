@@ -111,6 +111,26 @@ declare global {
   var __reversex_supabase: SupabaseClient | undefined;
 }
 
+// Never replace a signed-in user's session while resetting another account.
+// Only the PKCE verifier must survive opening the email in a new tab.
+export function createRecoveryClient() {
+  const memory = new Map<string,string>();
+  return createClient(supabaseUrl,supabaseAnonKey,{
+    auth:{
+      storageKey:'rx-recovery',
+      flowType:'pkce',
+      detectSessionInUrl:false,
+      autoRefreshToken:false,
+      persistSession:true,
+      storage:{
+        getItem:key=>key.endsWith('-code-verifier')?localStorage.getItem(key):memory.get(key)??null,
+        setItem:(key,value)=>{if(key.endsWith('-code-verifier')) localStorage.setItem(key,value); else memory.set(key,value);},
+        removeItem:key=>{if(key.endsWith('-code-verifier')) localStorage.removeItem(key); else memory.delete(key);}
+      }
+    }
+  });
+}
+
 let supabase: any;
 
 if (supabaseUrl && supabaseAnonKey) {
@@ -119,7 +139,7 @@ if (supabaseUrl && supabaseAnonKey) {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        detectSessionInUrl: typeof window === "undefined" || window.location.pathname !== "/auth/recovery",
         flowType: "pkce",
         storageKey: "sb-reversex-auth-token",
         // Много вкладок с одним storageKey не должны ронять auth локом

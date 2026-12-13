@@ -72,6 +72,7 @@ const WorkspaceAuth = lazy(() => import("./pages/WorkspaceAuth"));
 const WorkspaceProject = lazy(() => import("./pages/WorkspaceProject"));
 const WorkspaceSettings = lazy(() => import("./pages/WorkspaceSettings"));
 const WorkspaceInvite = lazy(() => import("./pages/WorkspaceInvite"));
+const PasswordRecovery = lazy(() => import("./pages/PasswordRecovery"));
 const PinkGlassPage = lazy(() => import("./pages/PinkGlassPage"));
 const BatrPage = lazy(() => import("./pages/BatrPage"));
 
@@ -102,6 +103,7 @@ const App = () => {
                 <Suspense fallback={<RouteLoader />}>
                 <Routes>
                   <Route path="/auth" element={<Auth />} />
+                  <Route path="/auth/recovery" element={<PasswordRecovery />} />
                   <Route path="/qr-auth" element={<QRAuthPage />} />
                   <Route path="/br" element={<PinkGlassPage />} />
                   <Route path="/br-batyrhan" element={<BatrPage />} />
