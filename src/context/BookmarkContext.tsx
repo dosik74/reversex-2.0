@@ -69,6 +69,25 @@ function toCamel(row: any): ContentBookmark {
   };
 }
 
+// Supabase can cap each response even when no limit is passed.
+async function loadCollection(uid: string) {
+  const page = (start: number) => supabase.from('content_bookmarks')
+    .select('*', start === 0 ? { count: 'exact' } : {})
+    .eq('user_id', uid)
+    .order('updated_at', { ascending: false }).order('id')
+    .range(start, start + 999);
+  const first = await page(0);
+  if (first.error) throw first.error;
+  const rows = first.data;
+  while (rows.length < (first.count ?? 0)) {
+    const next = await page(rows.length);
+    if (next.error) throw next.error;
+    if (!next.data.length) break;
+    rows.push(...next.data);
+  }
+  return rows.map(toCamel);
+}
+
 export function BookmarkProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [userId, setUserId] = useState<string | null>(null);
@@ -79,12 +98,10 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
   const loadAll = useCallback(async (uid: string) => {
     setLoading(true);
     try {
-      const [bmRes, listsRes] = await Promise.all([
-        supabase.from('content_bookmarks').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
+      const [loaded, listsRes] = await Promise.all([
+        loadCollection(uid),
         supabase.from('top_lists').select('id, media_type').eq('user_id', uid),
       ]);
-      if (bmRes.error) throw bmRes.error;
-      const loaded = (bmRes.data || []).map(toCamel);
       setBookmarks(loaded);
       try {
         localStorage.setItem(`rx_public_bookmarks_${uid}`, JSON.stringify(loaded));

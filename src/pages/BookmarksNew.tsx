@@ -1,3 +1,4 @@
+import BookmarkActions from '@/components/BookmarkActions';
 import { LayoutGrid, List, Ellipsis } from 'lucide-react';
 import './bookmark-views.css';
 import { bookmarkCategory } from '@/utils/bookmarkCategory';
@@ -11,7 +12,7 @@ import {
   Film, Tv, Gamepad2, Clapperboard, Sparkles,
   MoreVertical, ExternalLink, Check, ChevronDown, Play, CalendarClock,
   CheckCheck, Pause, ArrowRight, type LucideIcon, SlidersHorizontal,
-  Plus, Eye, ArrowLeft, User, Share2
+  Plus, Eye, ArrowLeft, Share2
 } from 'lucide-react';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { getUserBookmarks } from '@/services/bookmarkService';
@@ -588,6 +589,7 @@ function KinopoiskBookmarkRow({
    Main Bookmarks Page (Кинопоиск & Anixart Layout)
 ───────────────────────────────────────────────────────────── */
 export default function BookmarksNew() {
+  const [importSource, setImportSource] = useState<'auto' | 'letterboxd' | null>(null);
   const { targetUserId } = useParams<{ targetUserId?: string }>();
   const [searchParams] = useSearchParams();
   const queryUserId = searchParams.get('user') || targetUserId || null;
@@ -771,6 +773,9 @@ export default function BookmarksNew() {
 
   return (
     <div className="min-h-screen font-sans bg-zinc-950 text-foreground relative pb-28">
+      {!isOtherUser && importSource && (
+        <ImportBookmarksDialog defaultSource={importSource} onDismiss={() => setImportSource(null)} />
+      )}
       {/* Деликатная фоновая подсветка текущего статуса */}
       <div
         style={{ backgroundColor: activeTheme.hex }}
@@ -833,7 +838,7 @@ export default function BookmarksNew() {
             </div>
           </div>
         ) : (
-          <div className="bk-hero p-5 sm:p-7 mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+          <div className="bk-hero p-5 sm:p-7 mb-8 flex items-start sm:items-end justify-between gap-3">
             <div className="relative min-w-0">
               <div className="bk-eyebrow flex items-center gap-2 text-zinc-300 mb-2">
                 <Film className="w-4 h-4 text-primary" />
@@ -846,31 +851,7 @@ export default function BookmarksNew() {
               </p>
             </div>
 
-            <div className="relative flex flex-wrap items-center gap-2.5 shrink-0">
-              <Link
-                to="/rated"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-black transition-all border border-amber-500/30"
-              >
-                <SortRating className="w-4 h-4" />
-                <span>Оценённые</span>
-              </Link>
-              {currentUserId && (
-                <Link
-                  to={`/profile/${currentUserId}`}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-black transition-all border border-white/15"
-                >
-                  <User className="w-4 h-4" />
-                  <span>Мой профиль</span>
-                </Link>
-              )}
-              <Link to="/quick-pick" className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-amber-300 text-black text-xs font-bold hover:bg-amber-200"><Film size={16}/>Быстрый разбор</Link>
-              <ImportBookmarksDialog
-                defaultSource="letterboxd"
-                buttonLabel="Letterboxd"
-                buttonClassName="h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black transition-all border border-white/15 flex items-center gap-2 whitespace-nowrap"
-              />
-              <ImportBookmarksDialog />
-            </div>
+            <BookmarkActions items={myBookmarks} userId={currentUserId} loading={loading} onImport={setImportSource} />
           </div>
         )}
 

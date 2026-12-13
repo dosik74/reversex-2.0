@@ -30,6 +30,7 @@ interface ImportBookmarksDialogProps {
   buttonLabel?: string;
   buttonClassName?: string;
   ratedOnlyDefault?: boolean;
+  onDismiss?: () => void;
   onDone?: () => void;
 }
 
@@ -38,10 +39,12 @@ export default function ImportBookmarksDialog({
   buttonLabel = 'Импорт',
   buttonClassName,
   ratedOnlyDefault = false,
+  onDismiss,
   onDone,
 }: ImportBookmarksDialogProps) {
   const { userId, refresh } = useBookmarks();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(onDismiss));
+  const closeModal = () => { setOpen(false); onDismiss?.(); };
   const [source, setSource] = useState<ImportSource>(defaultSource);
   const [statusOverride, setStatusOverride] = useState<'' | ContentStatus>('');
   const [updateExistingRatings, setUpdateExistingRatings] = useState(true);
@@ -186,7 +189,7 @@ export default function ImportBookmarksDialog({
         );
       }
       onDone?.();
-      setOpen(false);
+      closeModal();
       reset();
     } catch (e) {
       console.error(e);
@@ -198,7 +201,7 @@ export default function ImportBookmarksDialog({
 
   return (
     <>
-      <button
+      {!onDismiss && <button
         type="button"
         onClick={openModal}
         className={
@@ -208,10 +211,10 @@ export default function ImportBookmarksDialog({
       >
         <Download className="w-4 h-4" />
         {buttonLabel}
-      </button>
+      </button>}
 
       {open && (
-        <div className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onClick={closeModal}>
           <div
             className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto text-left"
             onClick={(e) => e.stopPropagation()}
@@ -223,7 +226,7 @@ export default function ImportBookmarksDialog({
                 </h3>
                 <p className="text-xs text-zinc-500 mt-0.5">ZIP-архив Letterboxd или CSV / JSON / XML (IMDb, Кинопоиск, Anixart, MAL, Steam)</p>
               </div>
-              <button onClick={() => { setOpen(false); reset(); }} className="p-1.5 rounded-lg hover:bg-zinc-800 transition-colors">
+              <button onClick={() => { closeModal(); reset(); }} className="p-1.5 rounded-lg hover:bg-zinc-800 transition-colors">
                 <X className="w-4 h-4 text-zinc-400" />
               </button>
             </div>
