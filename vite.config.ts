@@ -1,3 +1,4 @@
+import wallpapers from "./api/wallpapers.js";
 import { siteLogo } from "./src/brand";
 import { defineConfig, type Plugin } from "vite";
 import episodeRating from "./api/episode-rating.js";
@@ -25,11 +26,13 @@ export default defineConfig(({ mode }) => ({
   }, {
     name: "episode-rating-api",
     configureServer(server) {
+      server.middlewares.use("/api/wallpapers", wallpapers);
       server.middlewares.use("/api/episode-rating", episodeRating);
       server.middlewares.use("/api/russian-players", russianPlayers);
       server.middlewares.use("/api/torrents", torrentsHandler);
     },
     configurePreviewServer(server) {
+      server.middlewares.use("/api/wallpapers", wallpapers);
       server.middlewares.use("/api/episode-rating", episodeRating);
       server.middlewares.use("/api/russian-players", russianPlayers);
       server.middlewares.use("/api/torrents", torrentsHandler);

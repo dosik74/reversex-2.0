@@ -1,3 +1,4 @@
+import WallpaperGallery from './WallpaperGallery';
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Globe2 as EngineIcon } from "lucide-react";
 import React, { useRef, useState } from 'react';
@@ -85,6 +86,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
           console.error("Failed to delete video", err);
       }
   };
+
+  const [gallery,setGallery] = useState(false);
+  if (gallery) return <WallpaperGallery back={()=>setGallery(false)} close={onClose}/>;
 
   if (showLogin) {
       return <AuthModal language={settings.language} onClose={() => setShowLogin(false)} />;
@@ -187,6 +191,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, editing, onToggl
                     {/* Custom Video Wallpaper */}
                     <div className="p-3 rounded-xl bg-black/20">
                         <span className="text-white text-sm block mb-2">{t.customVideo}</span>
+                        <button disabled={busy} onClick={()=>setGallery(true)} className="w-full flex items-center gap-2 justify-center theme-bg text-black font-semibold text-sm mb-2 rounded-xl py-3 hover:brightness-110 transition">
+                          <Monitor size={17}/>{ru?'Каталог живых обоев':'Live wallpaper gallery'}
+                        </button>
                         <div className="flex gap-2">
                             <button 
                                 disabled={busy} onClick={() => videoInputRef.current?.click()}
