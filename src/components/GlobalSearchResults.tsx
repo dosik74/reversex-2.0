@@ -1,3 +1,4 @@
+import {useMusicAccess} from "@/components/MusicAccess";
 import { Score } from "@/components/ui/Score";
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
@@ -57,11 +58,13 @@ const PREVIEW_ENTITY_COUNT = 6;
 export default function GlobalSearchResults({
   query,
   loading,
-  results,
+  results: rawResults,
   onClear,
 }: GlobalSearchResultsProps) {
   const [activeCategory, setActiveCategory] = useState<CategoryKey>('all');
 
+  const {allowed} = useMusicAccess();
+  const results = useMemo(() => allowed ? rawResults : {...rawResults, extras: rawResults.extras.filter(x => x.to !== '/music')}, [rawResults,allowed]);
   const counts = useMemo(
     () => ({
       movies: results.movies.length,

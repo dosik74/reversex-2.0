@@ -1,3 +1,4 @@
+import MusicAccessAdmin from "@/components/MusicAccessAdmin";
 ﻿import React, { useEffect, useState } from 'react';
 import { 
   Users, Activity, Calendar, Clock, BarChart3, TrendingUp, RefreshCw 
@@ -146,6 +147,7 @@ const AdminContent = () => {
           </Button>
         </div>
 
+        <MusicAccessAdmin />
         <AccountModeration />
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

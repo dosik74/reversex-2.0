@@ -1,3 +1,4 @@
+import supabase from "@/lib/supabase";
 export type Track = {
   title: string;
   artist: string;
@@ -25,7 +26,12 @@ export const address = (t: Track) =>
     ...(t.full ? { source: "audius", id: t.aid || "" } : {}),
   });
 export async function request(path: string) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
   const r = await fetch("/api/music?" + path, {
+    cache: "no-store",
+    headers: session ? { Authorization: "Bearer " + session.access_token } : {},
     signal: AbortSignal.timeout(11000),
   });
   if (!r.ok) throw Error();

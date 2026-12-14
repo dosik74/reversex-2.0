@@ -1,3 +1,4 @@
+import {useMusicAccess} from "@/components/MusicAccess";
 import { siteLogo } from "@/brand";
 import { Suspense } from "react";
 import RouteLoader from "./RouteLoader";
@@ -87,6 +88,7 @@ const Layout = () => {
   }, [location.pathname, navigate]);
 
   // Основные разделы для всех обычных зрителей
+  const {allowed: musicAllowed}=useMusicAccess();
   const baseNavItems = [
     { icon: Home, label: 'Home', path: '/' },
     { icon: Film, label: 'Movies', path: '/movies' },
@@ -97,7 +99,7 @@ const Layout = () => {
     { icon: Bookmark, label: 'Bookmarks', path: '/bookmarks' },
     { icon: History, label: 'История', path: historyPath },
     { icon: Users, label: 'Друзья', path: '/friends' },
-    { icon: Music, label: 'Music', path: '/music' },
+    ...(musicAllowed ? [{ icon: Music, label: 'Music', path: '/music' }] : []),
     { icon: Book, label: 'Books', path: '/books' },
   ];
 
@@ -437,7 +439,7 @@ const Layout = () => {
                 { to: '/games', icon: Gamepad, label: 'Games' },
                 { to: '/lists', icon: Layers, label: 'Lists' },
                 { to: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
-                { to: '/music', icon: Music, label: 'Music' },
+                ...(musicAllowed ? [{ to: '/music', icon: Music, label: 'Music' }] : []),
                 { to: '/books', icon: Book, label: 'Books' },
               ].map(({ to, icon: Icon, label, isBeta }) => (
                 <NavLink

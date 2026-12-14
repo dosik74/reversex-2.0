@@ -1,3 +1,4 @@
+import { useMusicAccess } from "@/components/MusicAccess";
 import { useEffect, useRef, useState, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -242,10 +243,11 @@ function Words({
   );
 }
 export function MusicProvider({ children }: { children: ReactNode }) {
+  const { allowed } = useMusicAccess();
   const { user } = useAppContext();
   const { data: owner } = useQuery({
     queryKey: ["music-premium", user?.id],
-    enabled: !!user?.id,
+    enabled: allowed && !!user?.id,
     staleTime: 60000,
     refetchInterval: 120000,
     queryFn: async () => {
@@ -322,6 +324,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     load(false);
     setQueue([]);
   }
+  useEffect(() => {
+    if (!allowed) {
+      close();
+      localFiles.forEach((url) => URL.revokeObjectURL(url));
+      localFiles.clear();
+    }
+  }, [allowed, localFiles]);
   function seek(t: number) {
     const a = el.current!;
     if (Number.isFinite(a.duration)) {
@@ -552,7 +561,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
           }
         }}
       />
-      {song && (
+      {allowed && song && (
         <div className="rxDeck" data-live={running}>
           <div className="rxDock">
             <button

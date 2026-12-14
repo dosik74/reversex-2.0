@@ -1,3 +1,4 @@
+import {useMusicAccess} from "@/components/MusicAccess";
 import supabase from '@/utils/supabase';
 import { useDelayed } from './useDelayed';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -90,9 +91,10 @@ function Gallery({ uid }: { uid: string }) {
   });
   const rows = data.data?.pages.flatMap((page) => page.rows) ?? [];
   const filtered = !!term || category !== 'all';
+  const {allowed: musicAllowed}=useMusicAccess();
   const playlists = useQuery({
     queryKey: ['music-playlists', uid],
-    enabled: !!uid && tab === 'mine',
+    enabled: musicAllowed && !!uid && tab === 'mine',
     queryFn: async () => {
       const { data, error } = await supabase.from('music_lists').select('id,name,tracks').eq('user_id', uid).order('name');
       if (error) throw error;
@@ -109,7 +111,7 @@ function Gallery({ uid }: { uid: string }) {
           Создать список
         </Link>
       </div>
-      {tab === 'mine' && (
+      {musicAllowed && tab === 'mine' && (
         <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>
           <Link to="/lists/music" className="btn"><Music2/>Музыка · Мои плейлисты</Link>
           {uid && playlists.data?.map(p => (

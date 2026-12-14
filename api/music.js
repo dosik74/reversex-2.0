@@ -114,7 +114,32 @@ async function load(key, q) {
       return rank && m ? [song(m[1], m[2], rank[1])] : [];
     });
 }
+async function allowed(req) {
+  const url =
+    process.env.VITE_SUPABASE_URL || "https://dxbbresrxkyeprrxlwye.supabase.co";
+  const apikey =
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    "sb_publishable_IRiCdCDuHTimH-Wx7PngVg_BfnnjlqH";
+  const headers = { apikey, "Content-Type": "application/json" };
+  if (req.headers.authorization)
+    headers.Authorization = req.headers.authorization;
+  const result = await fetch(url + "/rest/v1/rpc/can_access_music", {
+    method: "POST",
+    headers,
+    body: "{}",
+    signal: AbortSignal.timeout(5500),
+  });
+  return result.ok && (await result.json()) === true;
+}
 export default async function music(req, res) {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Vary", "Authorization");
+  if (!(await allowed(req).catch(() => false))) {
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    return res.end(JSON.stringify({ error: "Доступ к музыке закрыт" }));
+  }
   const params = new URL(req.url, "http://localhost").searchParams;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   if (params.has("audius")) {
@@ -156,7 +181,6 @@ export default async function music(req, res) {
             "/stream?app_name=ReversX",
           source: "https://audius.co" + t.permalink,
         }));
-      res.setHeader("Cache-Control", "public, s-maxage=300");
       return res.end(JSON.stringify(tracks));
     } catch {
       res.statusCode = 502;
@@ -167,7 +191,6 @@ export default async function music(req, res) {
   if (q && params.has("apple")) {
     try {
       const rows = await apple(q);
-      res.setHeader("Cache-Control", "public, s-maxage=900");
       return res.end(JSON.stringify(rows));
     } catch {
       res.statusCode = 502;
@@ -198,12 +221,6 @@ export default async function music(req, res) {
       rows = { data, until: Date.now() + 900000 };
       if (!q) cache.set(key, rows);
     }
-    res.setHeader(
-      "Cache-Control",
-      q
-        ? "private, max-age=180"
-        : "public, s-maxage=900, stale-while-revalidate=3600",
-    );
     res.end(JSON.stringify(rows.data));
   } catch {
     res.statusCode = 502;
