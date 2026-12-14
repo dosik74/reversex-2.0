@@ -21,3 +21,4 @@ api/*
 !api/russian-players.js
 !api/torrents.js
 !api/wallpapers.js
+!api/music.js

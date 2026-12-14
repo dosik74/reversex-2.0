@@ -6,7 +6,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { Gamepad, Music, Book } from "lucide-react";
+import { Gamepad, Book } from "lucide-react";
 
 import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
@@ -44,6 +44,7 @@ const Games = lazy(() => import("./pages/Games"));
 const GameDetail = lazy(() => import("./pages/GameDetail"));
 const Profile = lazy(() => import("./pages/Profile"));
 const ProfileEdit = lazy(() => import("./pages/ProfileEdit"));
+const MusicPage = lazy(() => import("./pages/Music"));
 const PlaceholderPage = lazy(() => import("./pages/PlaceholderPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Settings = lazy(() => import("./pages/Settings"));
@@ -171,7 +172,7 @@ const App = () => {
                     <Route path="/games" element={<Games />} />
                     <Route path="/lists/*" element={<Suspense fallback={<div role="status" className="p-10">Загружаем списки…</div>}><Lists /></Suspense>} />
                     <Route path="/game/:id" element={<GameDetail />} />
-                    <Route path="/music" element={<PlaceholderPage title="Music" icon={Music} />} />
+                    <Route path="/music" element={<MusicPage />} />
                     <Route path="/books" element={<PlaceholderPage title="Books" icon={Book} />} />
                     <Route path="/tusau" element={<Tusau />} />
                     <Route path="/:username" element={<Profile />} />

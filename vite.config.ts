@@ -1,3 +1,4 @@
+import music from "./api/music.js";
 import wallpapers from "./api/wallpapers.js";
 import { siteLogo } from "./src/brand";
 import { defineConfig, type Plugin } from "vite";
@@ -15,7 +16,7 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
     watch: {
       // OneDrive блокирует файлы в этих папках → вотчер падает с EBUSY
-      ignored: ["**/button/**", "**/design-references/**"],
+      ignored: ["**/dist/**", "**/button/**", "**/design-references/**"],
     },
   },
   plugins: [{
@@ -26,12 +27,14 @@ export default defineConfig(({ mode }) => ({
   }, {
     name: "episode-rating-api",
     configureServer(server) {
+      server.middlewares.use("/api/music", music);
       server.middlewares.use("/api/wallpapers", wallpapers);
       server.middlewares.use("/api/episode-rating", episodeRating);
       server.middlewares.use("/api/russian-players", russianPlayers);
       server.middlewares.use("/api/torrents", torrentsHandler);
     },
     configurePreviewServer(server) {
+      server.middlewares.use("/api/music", music);
       server.middlewares.use("/api/wallpapers", wallpapers);
       server.middlewares.use("/api/episode-rating", episodeRating);
       server.middlewares.use("/api/russian-players", russianPlayers);
