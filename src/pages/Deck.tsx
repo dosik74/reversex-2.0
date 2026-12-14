@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Search,
+  Music,
+  FolderOpen,
   ChevronDown,
   Disc3,
   ListMusic,
@@ -25,6 +28,63 @@ import { Player } from "./deckContext";
 import { useAppContext } from "@/context/AppContext";
 import { Track, key, resolveTrack, address } from "./musicSource";
 import "./Deck.css";
+import { MusicFinder } from "./MusicFinder";
+import { appleSearch, norm } from "./musicSource";
+function ApplePlayer({ song }: { song: Track }) {
+  const result = useQuery({
+    queryKey: ["apple-embed", key(song), song.apple],
+    retry: 1,
+    queryFn: async () => {
+      if (song.apple) return song.apple;
+      const data = await appleSearch(song.artist + " " + song.title);
+      return (
+        data.find(
+          (x) =>
+            norm(x.title) === norm(song.title) &&
+            norm(x.artist) === norm(song.artist),
+        )?.apple || null
+      );
+    },
+  });
+  const src = result.data?.startsWith("https://music.apple.com/")
+    ? result.data.replace(
+        "https://music.apple.com/",
+        "https://embed.music.apple.com/",
+      )
+    : null;
+  return (
+    <div className="rxApple">
+      <h3>Apple Music</h3>
+      {src ? (
+        <>
+          <p>
+            Войдите с действующей подпиской Apple Music для полного
+            воспроизведения. Текст ReversX доступен в основном плеере.
+          </p>
+          <iframe
+            title="Apple Music"
+            src={src}
+            height="175"
+            width="100%"
+            allow="autoplay; encrypted-media; fullscreen; clipboard-write"
+            sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-popups-to-escape-sandbox"
+          />
+          <a target="_blank" rel="noreferrer" href={result.data!}>
+            Открыть в Apple Music
+          </a>
+        </>
+      ) : (
+        <p>
+          {result.isLoading
+            ? "Ищем запись…"
+            : result.isError
+              ? "Apple Music недоступен"
+              : "Точная версия не найдена. Выберите другую в поиске."}
+        </p>
+      )}
+    </div>
+  );
+}
 
 const clock = (n: number) =>
   Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
@@ -45,7 +105,31 @@ function Words({
   time: number;
   seek: (t: number) => void;
 }) {
-  const [offset, setOffset] = useState<number | null>(song.full ? 0 : null);
+  const storage =
+    "rx-offset-2:" +
+    key(song) +
+    ":" +
+    (song.local
+      ? "file"
+      : song.aid || song.id || song.preview?.split("?")[0] || "");
+  const [offset, update] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem(storage);
+      if (raw !== null && Number.isFinite(+raw)) return Number(raw);
+    } catch {
+      /* private browsing */
+    }
+    return song.full ? 0 : null;
+  });
+  function setOffset(value: number | null) {
+    update(value);
+    try {
+      if (value === null) localStorage.removeItem(storage);
+      else localStorage.setItem(storage, String(value));
+    } catch {
+      /* session only */
+    }
+  }
   const result = useQuery({
     queryKey: ["lrc", song.artist, song.title, song.duration],
     retry: 1,
@@ -65,12 +149,15 @@ function Words({
         data
           .filter(
             (r) =>
-              r.artistName.toLowerCase() === song.artist.toLowerCase() &&
-              r.trackName.toLowerCase() === song.title.toLowerCase() &&
+              norm(r.artistName) === norm(song.artist) &&
+              norm(r.trackName) === norm(song.title) &&
               (!song.duration || Math.abs(song.duration - r.duration) < 5),
           )
           .sort(
-            (a, b) => Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics),
+            (a, b) =>
+              Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics) ||
+              Math.abs((song.duration || 0) - a.duration) -
+                Math.abs((song.duration || 0) - b.duration),
           )[0] || null
       );
     },
@@ -78,9 +165,15 @@ function Words({
   const lines = (result.data?.syncedLyrics || "")
     .split("\n")
     .flatMap((line) => {
-      const m = line.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.+)$/);
-      return m ? [{ at: +m[1] * 60 + Number(m[2]), text: m[3] }] : [];
-    });
+      const text = line.replace(/^(?:\[\d+:\d+(?:\.\d+)?\])+/, "").trim();
+      return text
+        ? Array.from(line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g), (m) => ({
+            at: +m[1] * 60 + Number(m[2]),
+            text,
+          }))
+        : [];
+    })
+    .sort((a, b) => a.at - b.at);
   const index =
     offset === null
       ? -1
@@ -115,14 +208,16 @@ function Words({
     <>
       <small>
         {offset === null ? (
-          "Отрывок · нажмите строку, которую сейчас слышите"
+          "Укажите строку, которая звучит. Привязка сохранится."
         ) : (
           <>
             LRCLIB ·{" "}
-            <button onClick={() => setOffset(offset - 0.5)}>−0,5 с</button>{" "}
+            <button onClick={() => setOffset(offset - 0.2)}>−0,2 с</button>{" "}
             {offset.toFixed(1)} с{" "}
-            <button onClick={() => setOffset(offset + 0.5)}>+0,5 с</button>{" "}
-            {!song.full && (
+            <button onClick={() => setOffset(offset + 0.2)}>+0,2 с</button>{" "}
+            {song.full ? (
+              <button onClick={() => setOffset(0)}>Сброс</button>
+            ) : (
               <button onClick={() => setOffset(null)}>Привязать заново</button>
             )}
           </>
@@ -159,6 +254,30 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     },
   });
   const cache = useQueryClient();
+  const file = useRef<HTMLInputElement>(null);
+  const [localFiles] = useState(() => new Map<string, string>());
+  useEffect(
+    () => () => {
+      localFiles.forEach((url) => URL.revokeObjectURL(url));
+      localFiles.clear();
+    },
+    [localFiles],
+  );
+  function applePlayer(t: Track) {
+    if (!owner) return;
+    seq.current++;
+    el.current?.pause();
+    el.current?.removeAttribute("src");
+    el.current?.load();
+    tick(0);
+    length(0);
+    fail("");
+    load(false);
+    setQueue([t]);
+    setPos(0);
+    show(t);
+    expand("Apple Music");
+  }
   const el = useRef<HTMLAudioElement>(null);
   const seq = useRef(0);
   const [song, show] = useState<Track>();
@@ -178,6 +297,20 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (mode) modal.current?.showModal();
     else modal.current?.close();
   }, [mode]);
+  useEffect(() => {
+    if (!running || mode !== "Текст") return;
+    let frame = 0,
+      last = 0;
+    function sync(now: number) {
+      if (now - last >= 60 && el.current) {
+        tick(el.current.currentTime);
+        last = now;
+      }
+      frame = requestAnimationFrame(sync);
+    }
+    frame = requestAnimationFrame(sync);
+    return () => cancelAnimationFrame(frame);
+  }, [running, mode]);
   function close() {
     seq.current++;
     const a = el.current!;
@@ -197,6 +330,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }
   }
   async function start(t: Track, rows: Track[], i: number) {
+    if (mode === "Apple Music") expand("Текст");
     const n = ++seq.current,
       a = el.current!;
     a.pause();
@@ -209,7 +343,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     tick(0);
     length(0);
     fail("");
-    const r = await resolveTrack(t, !!owner);
+    const local = localFiles.get(key(t));
+    const r = local
+      ? { ...t, local: true, full: local }
+      : await resolveTrack(t, !!owner);
     if (n !== seq.current) return;
     show(r);
     try {
@@ -225,6 +362,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }
     if (n !== seq.current) return;
     load(false);
+    if (r.local) return;
     const {
       data: { session },
     } = await supabase.auth.getSession();
@@ -246,6 +384,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function toggle() {
     const a = el.current!;
     if (!song) return;
+    if (mode === "Apple Music") expand("Текст");
     if (error || !a.src) {
       void start(song, queue, pos);
       return;
@@ -333,6 +472,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         type="range"
         min={0}
         max={duration || 1}
+        style={{ backgroundSize: (100 * time) / (duration || 1) + "% 100%" }}
         value={time}
         step=".1"
         onChange={(e) => seek(+e.target.value)}
@@ -353,6 +493,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         type="range"
         max="1"
         step=".01"
+        style={{ backgroundSize: volume * 100 + "% 100%" }}
         value={volume}
         onChange={(e) => level((el.current!.volume = +e.target.value))}
       />
@@ -368,7 +509,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             ? "Загрузка…"
             : song?.artist +
               " · " +
-              (song?.full ? "Audius · целиком" : "Превью"))}
+              (song?.local
+                ? "С устройства"
+                : song?.full
+                  ? "Audius · целиком"
+                  : "Превью"))}
       </small>
     </div>
   );
@@ -379,11 +524,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         add,
         isPlaying: (t) => same(t) && running,
         premium: !!owner,
+        applePlayer,
       }}
     >
       {children}
       <audio
         ref={el}
+        onSeeked={(e) => tick(e.currentTarget.currentTime)}
         onTimeUpdate={(e) => tick(e.currentTarget.currentTime)}
         onDurationChange={(e) =>
           length(
@@ -422,6 +569,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
               {bar}
             </section>
             <div className="rxTools">
+              <button title="Поиск песен" onClick={() => expand("Поиск")}>
+                <Search />
+              </button>
               <button title="Текст" onClick={() => expand("Текст")}>
                 <Mic2 />
               </button>
@@ -448,24 +598,50 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                 </button>
               </header>
               <section>
-                <div className="rxArt">
-                  {cover}
-                  <div>
-                    {Array.from({ length: 18 }, (_, i) => (
-                      <i
-                        key={i}
-                        style={{
-                          animationDelay: -i * 0.19 + "s",
-                          animationDuration: 0.46 + (i % 5) * 0.13 + "s",
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
+                <div className="rxArt">{cover}</div>
                 {meta}
                 {bar}
                 {transport}
-                {song.apple && (
+                <div className="rxSources">
+                  {owner && (
+                    <button
+                      aria-pressed={mode === "Apple Music"}
+                      onClick={() => {
+                        seq.current++;
+                        load(false);
+                        el.current?.pause();
+                        expand("Apple Music");
+                      }}
+                    >
+                      <Music />
+                      Apple Music
+                    </button>
+                  )}
+                  <input
+                    hidden
+                    type="file"
+                    ref={file}
+                    accept="audio/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const old = localFiles.get(key(song));
+                      if (old) URL.revokeObjectURL(old);
+                      localFiles.set(key(song), URL.createObjectURL(f));
+                      e.target.value = "";
+                      expand("Текст");
+                      void start(song, queue, pos);
+                    }}
+                  />
+                  <button
+                    title="Выберите полную запись этой песни. Файл остаётся на устройстве"
+                    onClick={() => file.current?.click()}
+                  >
+                    <FolderOpen />
+                    Моя запись
+                  </button>
+                </div>
+                {!owner && song.apple && (
                   <a href={song.apple} target="_blank" rel="noreferrer">
                     Открыть в Apple Music
                   </a>
@@ -478,7 +654,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
               </section>
               <article>
                 <nav>
-                  {["Текст", "Очередь"].map((x) => (
+                  {["Текст", "Очередь", "Поиск"].map((x) => (
                     <button
                       key={x}
                       aria-pressed={x === mode}
@@ -489,10 +665,18 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                   ))}
                   {vol}
                 </nav>
-                {mode === "Текст" ? (
+                {mode === "Apple Music" && owner ? (
+                  <ApplePlayer song={song} />
+                ) : mode === "Поиск" ? (
+                  <MusicFinder compact />
+                ) : mode === "Текст" ? (
                   <Words
-                    key={key(song) + String(!!song.full)}
-                    song={song}
+                    key={key(song) + (song.full || song.preview || "")}
+                    song={
+                      song.full && duration
+                        ? { ...song, duration: Math.round(duration) }
+                        : song
+                    }
                     time={time}
                     seek={seek}
                   />

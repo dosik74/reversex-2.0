@@ -31,12 +31,29 @@ function format(t) {
     album: t.album.title,
   };
 }
-async function apple(q) {
+const lookups = new Map();
+async function cachedSearch(id, fetchRows) {
+  const last = lookups.get(id);
+  if (last && last.until > Date.now()) return last.rows;
+  const rows = fetchRows();
+  if (lookups.size >= 180) lookups.delete(lookups.keys().next().value);
+  lookups.set(id, { rows, until: Date.now() + 180000 });
+  try {
+    return await rows;
+  } catch (error) {
+    lookups.delete(id);
+    throw error;
+  }
+}
+function apple(q) {
+  return cachedSearch("apple:" + q, () => appleResults(q));
+}
+async function appleResults(q) {
   const r = await fetch(
     "https://itunes.apple.com/search?term=" +
-      encodeURIComponent(q) +
+      encodeURIComponent(q).replaceAll("%20", "+") +
       "&entity=song&limit=30",
-    { signal: AbortSignal.timeout(4000) },
+    { signal: AbortSignal.timeout(6000) },
   );
   if (!r.ok) throw Error();
   const { results } = await r.json();
@@ -147,6 +164,16 @@ export default async function music(req, res) {
     }
   }
   const q = params.get("q")?.trim().slice(0, 160);
+  if (q && params.has("apple")) {
+    try {
+      const rows = await apple(q);
+      res.setHeader("Cache-Control", "public, s-maxage=900");
+      return res.end(JSON.stringify(rows));
+    } catch {
+      res.statusCode = 502;
+      return res.end("{}");
+    }
+  }
   const key = q ? "search" : params.get("chart");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   if (!q && !Object.hasOwn(sources, key)) {
@@ -157,7 +184,7 @@ export default async function music(req, res) {
     let rows = cache.get(key);
     if (!rows || rows.until < Date.now() || q) {
       const data = q
-        ? await load(key, q)
+        ? await cachedSearch("deezer:" + q, () => load(key, q))
             .then((rows) => (rows.length ? rows : apple(q)))
             .catch(() => apple(q))
         : await load(key, q);

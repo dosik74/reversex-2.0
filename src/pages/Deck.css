@@ -4,8 +4,8 @@
     500 14px/1.45 Inter,
     sans-serif;
   color: white;
-  --muted: #ccbfdc;
-  --pink: #ff65ad;
+  --muted: #a5a8ad;
+  --pink: #f4f4f5;
 }
 .rxDock,
 .rxPanel header,
@@ -34,11 +34,10 @@
   transform: scale(1.035);
 }
 .rxDeck button:focus-visible {
-  outline: 2px solid #00f0ff;
+  outline: 2px solid #b5f4d2;
 }
 .rxDeck button[aria-pressed="true"] {
-  color: #00f0ff;
-  text-shadow: 0 0 20px #00f0ff;
+  color: #b5f4d2;
 }
 .rxDeck svg {
   width: 19px;
@@ -47,22 +46,20 @@
 }
 .rxDock {
   position: fixed;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(1080px, 96%);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
   z-index: 58;
-  border-radius: 26px;
-  padding: 10px 18px;
-  background:
-    radial-gradient(ellipse at 15% 120%, #5d34d099, transparent 45%),
-    linear-gradient(115deg, #291940f5, #161324f5 52%, #23142afa);
-  box-shadow:
-    0 15px 50px #0009,
-    inset 0 1px #ffffff26;
+  padding: 12px clamp(16px, 2.8vw, 52px);
+  background: #101113fa;
+  border-top: 1px solid #ffffff18;
   backdrop-filter: blur(24px);
   display: grid;
-  grid-template-columns: 1fr 1.45fr 1fr;
+  grid-template-columns: minmax(210px, 1fr) minmax(300px, 1.55fr) minmax(
+      260px,
+      1fr
+    );
 }
 .rxDock > * {
   min-width: 0;
@@ -76,7 +73,7 @@
 .rxNow > svg:first-child {
   width: 54px;
   height: 54px;
-  border-radius: 14px;
+  border-radius: 6px;
   object-fit: cover;
   flex: none;
 }
@@ -111,7 +108,7 @@
   color: var(--muted);
 }
 .rxTransport button[aria-pressed="true"] {
-  color: #00f0ff;
+  color: #b5f4d2;
 }
 .rxTransport button:nth-child(n + 2):nth-child(-n + 4) svg {
   fill: currentColor;
@@ -119,7 +116,7 @@
 .rxTransport .rxMain,
 .rxTransport .rxMain:hover {
   background: white;
-  color: #21132e;
+  color: #111;
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -131,10 +128,19 @@
   gap: 12px;
 }
 .rxDeck input[type="range"] {
+  appearance: none;
+  background:
+    linear-gradient(white, white) no-repeat left center,
+    #ffffff36;
+  background-origin: content-box;
+  background-clip: content-box;
+  padding: 7px 0;
+  border-radius: 0;
   width: 100%;
   min-width: 0;
-  accent-color: var(--pink);
+
   cursor: pointer;
+  box-sizing: border-box;
   height: 18px;
 }
 .rxTools {
@@ -148,12 +154,10 @@
 .rxDeck dialog {
   margin: auto;
   padding: 0;
-  background:
-    radial-gradient(circle at 15% 10%, #5d34d0aa, transparent 54%),
-    radial-gradient(ellipse at 85% 115%, #ff006e55, transparent 54%), #100c20;
-  width: min(1060px, 96vw);
+  background: #141518;
+  width: min(1130px, 96vw);
   max-width: none;
-  border-radius: 34px;
+  border-radius: 16px;
   max-height: 95dvh;
   overflow: auto;
   overscroll-behavior: contain;
@@ -190,9 +194,9 @@ body:has(.rxDock) main {
   display: grid;
   place-items: center;
   max-width: min(355px, 42vh);
-  border-radius: 25px;
-  background: linear-gradient(120deg, #5d34d0, #ff006e, #00f0ff);
-  box-shadow: 0 24px 52px #0a032c70;
+  border-radius: 9px;
+  background: #25272a;
+  box-shadow: 0 16px 40px #0004;
 }
 .rxArt img {
   border-radius: inherit;
@@ -204,34 +208,6 @@ body:has(.rxDock) main {
 .rxArt svg {
   width: 48%;
   height: 48%;
-}
-.rxArt div {
-  position: absolute;
-  display: flex;
-  align-items: end;
-  gap: 3px;
-  bottom: 16px;
-  left: 18px;
-  filter: drop-shadow(0 2px 5px #000);
-}
-.rxArt i {
-  height: 26px;
-  background: white;
-  width: 3px;
-  border-radius: 4px;
-  transform-origin: bottom;
-  transform: scaleY(0.14);
-}
-.rxDeck[data-live="true"] i {
-  animation: rxWave 0.8s ease-in-out infinite alternate;
-}
-@keyframes rxWave {
-  from {
-    transform: scaleY(0.14);
-  }
-  to {
-    transform: scaleY(1);
-  }
 }
 .rxPanel .rxMeta {
   margin: 24px 0 10px;
@@ -282,7 +258,7 @@ body:has(.rxDock) main {
   font-size: clamp(21px, 2.3vw, 33px);
   letter-spacing: -0.045em;
   line-height: 1.23;
-  color: #baaecb;
+  color: #c6c7ca;
   opacity: 0.65;
   transition: 0.35s;
   transform-origin: left;
@@ -290,7 +266,7 @@ body:has(.rxDock) main {
 .rxWords button[aria-current="true"] {
   opacity: 1;
   color: white;
-  text-shadow: 0 0 20px #ff006e;
+
   transform: translateX(5px);
 }
 .rxQueue > div {
@@ -312,11 +288,11 @@ body:has(.rxDock) main {
 }
 @media (max-width: 767px) {
   .rxDock {
-    bottom: calc(78px + env(safe-area-inset-bottom));
+    bottom: calc(70px + env(safe-area-inset-bottom));
     grid-template-columns: 1fr auto auto;
     gap: 0;
     padding: 6px 8px 18px;
-    border-radius: 21px;
+    border-radius: 0;
   }
   .rxNow img,
   .rxNow > svg:first-child {
@@ -342,7 +318,7 @@ body:has(.rxDock) main {
   }
   .rxDock .rxSeek span,
   .rxDock .rxTransport button:is(:first-child, :last-child, :nth-child(2)),
-  .rxDock .rxTools button:first-child {
+  .rxDock .rxTools button:nth-child(2) {
     display: none;
   }
   .rxDock .rxTransport {
@@ -402,4 +378,210 @@ body:has(.rxDock) main {
 }
 .rxWords button {
   font-family: Inter, sans-serif;
+}
+.rxDeck input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: white;
+}
+.rxDeck input[type="range"]::-moz-range-thumb {
+  border: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: white;
+}
+.rxDeck input[type="range"]:hover {
+  background-image: linear-gradient(#b5f4d2, #b5f4d2);
+}
+.rxPanel nav button {
+  font-weight: 600;
+  border-radius: 6px;
+}
+.rxPanel .rxTransport,
+.rxDock .rxTransport {
+  gap: clamp(6px, 1vw, 16px);
+}
+.rxPanel .rxSources {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  margin: 10px 0;
+}
+.rxPanel .rxSources button,
+.rxPanel .rxSources + a {
+  color: var(--muted);
+  font-size: 13px;
+}
+.rxPanel .rxSources + a {
+  display: block;
+  text-align: center;
+}
+.rxApple p,
+.rxFind p {
+  margin: 15px 0;
+  color: #acb0b8;
+}
+.rxApple h3 {
+  font-size: 24px;
+  font-weight: 700;
+}
+.rxFind {
+  max-width: 100%;
+  min-width: 0;
+}
+.rxInput,
+.rxOptions,
+.rxHit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rxInput {
+  background: #202226;
+  color: #d7dadc;
+  border-radius: 10px;
+  padding: 0 15px;
+  height: 54px;
+  border: 1px solid #ffffff15;
+}
+.rxInput:focus-within {
+  border-color: #ffffff90;
+}
+.rxInput input {
+  background: none;
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  color: white;
+}
+.rxOptions {
+  margin: 12px 0;
+  gap: 5px;
+}
+.rxOptions button {
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.rxFind .rxOptions button[aria-pressed="true"] {
+  background: #fff;
+  color: #101113;
+}
+.rxHit {
+  padding: 7px 4px;
+  border-radius: 8px;
+}
+.rxHit:hover {
+  background: #ffffff0b;
+}
+.rxHit button {
+  border-radius: 5px;
+  padding: 6px;
+}
+.rxHit button:first-child {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  background: #ffffff09;
+}
+.rxHit img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  object-fit: cover;
+  opacity: 0.74;
+}
+.rxHit button:first-child svg:last-child {
+  position: relative;
+  fill: white;
+  filter: drop-shadow(0 1px 3px #000);
+}
+.rxHit button:first-child svg:not(:last-child) {
+  display: none;
+}
+.rxHit .rxHitName {
+  display: block;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+}
+.rxHitName > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rxHitName small {
+  color: #a7a9b1;
+  font-size: 13px;
+}
+.rxHit .rxAM {
+  font-size: 12px;
+  color: #b5f4d2;
+}
+.rxCompact .rxHits {
+  overflow: auto;
+  max-height: min(46vh, 400px);
+  scrollbar-width: thin;
+}
+.rxCompact .rxInput {
+  height: 44px;
+}
+.rxFind button:hover {
+  transform: none;
+}
+@media (max-width: 950px) {
+  .rxDock .rxTools button:nth-child(2) {
+    display: none;
+  }
+  .rxPanel nav .rxVol {
+    width: 85px;
+  }
+}
+@media (max-width: 767px) {
+  .rxDock .rxTransport,
+  .rxDock .rxTools {
+    gap: 0;
+  }
+  .rxDock button {
+    padding: 6px;
+  }
+  .rxDock .rxTools button:nth-child(3) {
+    display: none;
+  }
+  .rxPanel nav {
+    gap: 4px;
+  }
+  .rxPanel nav button {
+    padding: 7px;
+  }
+  .rxPanel .rxSources {
+    margin: 0;
+  }
+  .rxPanel:has(.rxCompact) .rxArt,
+  .rxPanel:has(.rxApple) .rxArt {
+    display: none;
+  }
+  .rxHit {
+    gap: 4px;
+  }
+  .rxCompact .rxHits {
+    max-height: 38dvh;
+  }
+  .rxOptions button {
+    padding: 6px 8px;
+  }
+  .rxPanel .rxMeta small {
+    font-size: 12px;
+  }
+  .rxDeck .rxDock {
+    padding-inline: 10px;
+  }
 }

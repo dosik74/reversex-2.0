@@ -12,6 +12,8 @@ export type Track = {
   album?: string;
   apple?: string;
   aid?: string;
+  id?: number;
+  local?: boolean;
 };
 export const key = (t: Track) =>
   [t.artist, t.title].map((x) => x.trim().toLowerCase()).join("\x1f");
@@ -29,11 +31,13 @@ export async function request(path: string) {
   if (!r.ok) throw Error();
   return r.json();
 }
+export const appleSearch = (q: string): Promise<Track[]> =>
+  request("apple=1&q=" + encodeURIComponent(q));
 export const search = (q: string): Promise<Track[]> =>
   request("q=" + encodeURIComponent(q));
 export const audius = (q: string): Promise<Track[]> =>
   request("audius=" + encodeURIComponent(q));
-const norm = (s: string) =>
+export const norm = (s: string) =>
   s
     .toLowerCase()
     .replace(/\s*\(feat.*$/i, "")

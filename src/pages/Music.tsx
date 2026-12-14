@@ -1,3 +1,4 @@
+import { MusicFinder } from "./MusicFinder";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -185,7 +186,7 @@ export default function MusicPage() {
         genre,
         tab === "Трек" ? artist : q,
       ),
-    enabled: !personal,
+    enabled: !personal && tab !== "Поиск",
     staleTime: 60000,
     retry: 1,
   });
@@ -316,34 +317,30 @@ export default function MusicPage() {
       <header>
         <div className="mxTop">
           <h1>Музыка</h1>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (draft.trim()) {
-                go(tab === "Целиком" ? "Целиком" : "Поиск", draft.trim());
-              }
-            }}
-          >
-            <input
-              aria-label="Поиск музыки"
-              placeholder="Трек, артист или альбом"
-              value={draft}
-              onChange={(e) => type(e.target.value)}
-              maxLength={150}
-            />
-            <button aria-label="Найти">
-              <Search />
-            </button>
-          </form>
+          {tab !== "Поиск" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (draft.trim()) {
+                  go(tab === "Целиком" ? "Целиком" : "Поиск", draft.trim());
+                }
+              }}
+            >
+              <input
+                aria-label="Поиск музыки"
+                placeholder="Поиск песен и артистов"
+                value={draft}
+                onChange={(e) => type(e.target.value)}
+                maxLength={150}
+              />
+              <button aria-label="Найти">
+                <Search />
+              </button>
+            </form>
+          )}
         </div>
         <nav>
-          {[
-            "Чарты",
-            "Жанры",
-            "Целиком",
-            "Моя музыка",
-            ...(q ? ["Поиск"] : []),
-          ].map((x) => (
+          {["Чарты", "Жанры", "Целиком", "Моя музыка", "Поиск"].map((x) => (
             <button key={x} aria-pressed={tab === x} onClick={() => go(x)}>
               {x}
             </button>
@@ -372,251 +369,258 @@ export default function MusicPage() {
           )}
         </div>
       )}
-      {tab === "Поиск" && (
-        <button onClick={() => go("Целиком")}>
-          Искать полные записи в Audius
-        </button>
-      )}
-      {deck.premium && (
-        <small>Premium · автоматический поиск полной версии в Audius</small>
-      )}
-      {tab === "Трек" && single && (
-        <section className="mxHero">
-          <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
-            <div>
-              {single.cover ? <img src={single.cover} alt="" /> : <Disc3 />}
-            </div>
-          </div>
-          <div className="mxInfo">
-            <Link
-              style={{ width: "fit-content", padding: 0 }}
-              to={artistURL(artist)}
-            >
-              {artist}
-              <ArrowUpRight />
-            </Link>
-            <h2>{single.title}</h2>
-            <small style={{ color: "white" }}>
-              {single.album}{" "}
-              {single.duration &&
-                Math.floor(single.duration / 60) +
-                  ":" +
-                  String(single.duration % 60).padStart(2, "0")}
-            </small>
-            <br />
-            <button onClick={() => play(single)}>
-              {isPlaying(single) ? <Pause /> : <Play />}
-              {single.full ? "Целиком" : "Превью"}
-            </button>
-            <button onClick={() => open(single)}>Оценить / сохранить</button>
-            <button onClick={() => deck.add(single)}>В очередь</button>
-            <button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(location.href);
-                  toast.success("Ссылка скопирована");
-                } catch {
-                  toast.error("Скопируйте адрес из браузера");
-                }
-              }}
-            >
-              Поделиться
-            </button>
-          </div>
-        </section>
-      )}
-      <div className="mxFilters">
-        {tab === "Чарты" &&
-          (Object.keys(charts) as Chart[]).map((c) => (
-            <button
-              key={c}
-              aria-pressed={chart === c}
-              onClick={() => choose(c)}
-            >
-              {charts[c][0]}
-            </button>
-          ))}
-        {tab === "Жанры" && (
-          <>
-            <button
-              title="Случайный жанр"
-              onClick={() => {
-                const all = Object.keys(genres).filter((x) => x !== genre);
-                pick(all[Math.floor(Math.random() * all.length)]);
-              }}
-            >
-              <Shuffle /> Наугад
-            </button>
-            {Object.keys(genres).map((g) => (
-              <button
-                key={g}
-                aria-pressed={genre === g}
-                onClick={() => pick(g)}
-              >
-                {g}
-              </button>
-            ))}
-          </>
-        )}
-        {personal && uid && (
-          <>
-            {sections.map((s) => (
-              <button
-                key={s}
-                aria-pressed={section === s}
-                onClick={() => show(s)}
-              >
-                {s}
-              </button>
-            ))}
-            {lists.map((l) => (
-              <button
-                aria-pressed={section === l.id}
-                key={l.id}
-                onClick={() => show(l.id)}
-              >
-                <ListPlus />
-                {l.name}
-              </button>
-            ))}
-            {form}
-          </>
-        )}
-      </div>
-      {leader && tab === "Чарты" && (
-        <section className="mxHero">
-          <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
-            <div>
-              {leader.cover ? <img alt="" src={leader.cover} /> : <Disc3 />}
-            </div>
-          </div>
-          <div className="mxInfo">
-            <strong>№ 1 &nbsp; / &nbsp; {title}</strong>
-            <h2>{leader.title}</h2>
-            <p>{leader.artist}</p>
-            <button onClick={() => play(leader)}>
-              {isPlaying(leader) ? <Pause /> : <Play />}
-              {isPlaying(leader) ? "Пауза" : "Слушать"}
-            </button>
-            <button onClick={() => open(leader)}>
-              <ListPlus /> В список
-            </button>
-          </div>
-        </section>
-      )}
-      <div className="mxTop">
-        <h2>
-          {tab === "Трек"
-            ? "Ещё от " + artist
-            : tab === "Целиком" && !q
-              ? "Популярное за неделю"
-              : title}
-        </h2>
-        {leader && tab !== "Чарты" && (
-          <button onClick={() => play(leader)}>
-            <Play />
-            Слушать
-          </button>
-        )}
-        {tab === "Чарты" &&
-          (chart === "site" ? (
-            <small>Средняя оценка · при равенстве решает число голосов</small>
-          ) : (
-            <a href={charts[chart][2]} target="_blank" rel="noreferrer">
-              {charts[chart][1]} <ArrowUpRight />
-            </a>
-          ))}
-        {tab === "Жанры" && <small>{genres[genre].join(" · ")}</small>}
-        {personal && list && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              if (
-                confirm(
-                  "Удалить плейлист «" +
-                    list.name +
-                    "»? Треки останутся в библиотеке.",
-                )
-              )
-                void mutate(async () => {
-                  const { error } = await supabase
-                    .from("music_lists")
-                    .delete()
-                    .eq("id", list.id);
-                  if (error) throw error;
-                  show(sections[0]);
-                });
-            }}
-          >
-            <Trash2 />
-            Удалить
-          </button>
-        )}
-      </div>
-      {personal && !uid ? (
-        login
-      ) : waiting ? (
-        <p role="status">Загружаем музыку…</p>
-      ) : error ? (
-        <button onClick={() => (personal ? lib.refetch() : results.refetch())}>
-          Не удалось загрузить. Повторить
-        </button>
-      ) : !rows.length ? (
-        <p>
-          {personal
-            ? "Здесь пока пусто. Выберите трек в поиске или чартах."
-            : tab === "Чарты"
-              ? "Поставьте первую оценку треку из поиска или другого чарта."
-              : "Треки не найдены"}
-        </p>
+      {tab === "Поиск" ? (
+        <MusicFinder key={q} initial={q} onSelect={open} />
       ) : (
-        rows.map((t, i) => {
-          const rating = entries.get(key(t))?.rating;
-          return (
-            <div className="mxRow" key={key(t) + i}>
-              <span>{tab === "Чарты" ? t.rank || i + 1 : i + 1}</span>
-              <button
-                className="mxPlay"
-                aria-label={"Слушать " + t.title}
-                onClick={() => play(t)}
-              >
-                {t.cover && <img loading="lazy" src={t.cover} alt="" />}
-                {isPlaying(t) ? <Pause /> : <Play />}
-              </button>
-              <Link className="mxName" to={address(t)}>
-                <b>{t.title}</b>
-                <small>
-                  {t.artist}
-                  {t.full ? " · Audius" : ""}
+        <>
+          {deck.premium && (
+            <small>Premium · автоматический поиск полной версии в Audius</small>
+          )}
+          {tab === "Трек" && single && (
+            <section className="mxHero">
+              <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
+                <div>
+                  {single.cover ? <img src={single.cover} alt="" /> : <Disc3 />}
+                </div>
+              </div>
+              <div className="mxInfo">
+                <Link
+                  style={{ width: "fit-content", padding: 0 }}
+                  to={artistURL(artist)}
+                >
+                  {artist}
+                  <ArrowUpRight />
+                </Link>
+                <h2>{single.title}</h2>
+                <small style={{ color: "white" }}>
+                  {single.album}{" "}
+                  {single.duration &&
+                    Math.floor(single.duration / 60) +
+                      ":" +
+                      String(single.duration % 60).padStart(2, "0")}
                 </small>
-              </Link>
-              <button title="В конец очереди" onClick={() => deck.add(t)}>
-                <ListEnd />
+                <br />
+                <button onClick={() => play(single)}>
+                  {isPlaying(single) ? <Pause /> : <Play />}
+                  {single.full ? "Целиком" : "Превью"}
+                </button>
+                <button onClick={() => open(single)}>
+                  Оценить / сохранить
+                </button>
+                <button onClick={() => deck.add(single)}>В очередь</button>
+                <button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(location.href);
+                      toast.success("Ссылка скопирована");
+                    } catch {
+                      toast.error("Скопируйте адрес из браузера");
+                    }
+                  }}
+                >
+                  Поделиться
+                </button>
+              </div>
+            </section>
+          )}
+          <div className="mxFilters">
+            {tab === "Чарты" &&
+              (Object.keys(charts) as Chart[]).map((c) => (
+                <button
+                  key={c}
+                  aria-pressed={chart === c}
+                  onClick={() => choose(c)}
+                >
+                  {charts[c][0]}
+                </button>
+              ))}
+            {tab === "Жанры" && (
+              <>
+                <button
+                  title="Случайный жанр"
+                  onClick={() => {
+                    const all = Object.keys(genres).filter((x) => x !== genre);
+                    pick(all[Math.floor(Math.random() * all.length)]);
+                  }}
+                >
+                  <Shuffle /> Наугад
+                </button>
+                {Object.keys(genres).map((g) => (
+                  <button
+                    key={g}
+                    aria-pressed={genre === g}
+                    onClick={() => pick(g)}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </>
+            )}
+            {personal && uid && (
+              <>
+                {sections.map((s) => (
+                  <button
+                    key={s}
+                    aria-pressed={section === s}
+                    onClick={() => show(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+                {lists.map((l) => (
+                  <button
+                    aria-pressed={section === l.id}
+                    key={l.id}
+                    onClick={() => show(l.id)}
+                  >
+                    <ListPlus />
+                    {l.name}
+                  </button>
+                ))}
+                {form}
+              </>
+            )}
+          </div>
+          {leader && tab === "Чарты" && (
+            <section className="mxHero">
+              <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
+                <div>
+                  {leader.cover ? <img alt="" src={leader.cover} /> : <Disc3 />}
+                </div>
+              </div>
+              <div className="mxInfo">
+                <strong>№ 1 &nbsp; / &nbsp; {title}</strong>
+                <h2>{leader.title}</h2>
+                <p>{leader.artist}</p>
+                <button onClick={() => play(leader)}>
+                  {isPlaying(leader) ? <Pause /> : <Play />}
+                  {isPlaying(leader) ? "Пауза" : "Слушать"}
+                </button>
+                <button onClick={() => open(leader)}>
+                  <ListPlus /> В список
+                </button>
+              </div>
+            </section>
+          )}
+          <div className="mxTop">
+            <h2>
+              {tab === "Трек"
+                ? "Ещё от " + artist
+                : tab === "Целиком" && !q
+                  ? "Популярное за неделю"
+                  : title}
+            </h2>
+            {leader && tab !== "Чарты" && (
+              <button onClick={() => play(leader)}>
+                <Play />
+                Слушать
               </button>
-              {t.votes && (
+            )}
+            {tab === "Чарты" &&
+              (chart === "site" ? (
                 <small>
-                  {t.score} / 10
-                  <br />
-                  {t.votes} гол.
+                  Средняя оценка · при равенстве решает число голосов
                 </small>
-              )}
+              ) : (
+                <a href={charts[chart][2]} target="_blank" rel="noreferrer">
+                  {charts[chart][1]} <ArrowUpRight />
+                </a>
+              ))}
+            {tab === "Жанры" && <small>{genres[genre].join(" · ")}</small>}
+            {personal && list && (
               <button
-                aria-label={"Оценить " + t.title}
-                className={rating ? "mxRated" : ""}
-                onClick={() => open(t)}
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Удалить плейлист «" +
+                        list.name +
+                        "»? Треки останутся в библиотеке.",
+                    )
+                  )
+                    void mutate(async () => {
+                      const { error } = await supabase
+                        .from("music_lists")
+                        .delete()
+                        .eq("id", list.id);
+                      if (error) throw error;
+                      show(sections[0]);
+                    });
+                }}
               >
-                <Star />
-                {rating}
+                <Trash2 />
+                Удалить
               </button>
-              <button
-                aria-label={"В плейлист " + t.title}
-                onClick={() => open(t)}
-              >
-                <ListPlus />
-              </button>
-            </div>
-          );
-        })
+            )}
+          </div>
+          {personal && !uid ? (
+            login
+          ) : waiting ? (
+            <p role="status">Загружаем музыку…</p>
+          ) : error ? (
+            <button
+              onClick={() => (personal ? lib.refetch() : results.refetch())}
+            >
+              Не удалось загрузить. Повторить
+            </button>
+          ) : !rows.length ? (
+            <p>
+              {personal
+                ? "Здесь пока пусто. Выберите трек в поиске или чартах."
+                : tab === "Чарты"
+                  ? "Поставьте первую оценку треку из поиска или другого чарта."
+                  : "Треки не найдены"}
+            </p>
+          ) : (
+            rows.map((t, i) => {
+              const rating = entries.get(key(t))?.rating;
+              return (
+                <div className="mxRow" key={key(t) + i}>
+                  <span>{tab === "Чарты" ? t.rank || i + 1 : i + 1}</span>
+                  <button
+                    className="mxPlay"
+                    aria-label={"Слушать " + t.title}
+                    onClick={() => play(t)}
+                  >
+                    {t.cover && <img loading="lazy" src={t.cover} alt="" />}
+                    {isPlaying(t) ? <Pause /> : <Play />}
+                  </button>
+                  <Link className="mxName" to={address(t)}>
+                    <b>{t.title}</b>
+                    <small>
+                      {t.artist}
+                      {t.full ? " · Audius" : ""}
+                    </small>
+                  </Link>
+                  <button title="В конец очереди" onClick={() => deck.add(t)}>
+                    <ListEnd />
+                  </button>
+                  {t.votes && (
+                    <small>
+                      {t.score} / 10
+                      <br />
+                      {t.votes} гол.
+                    </small>
+                  )}
+                  <button
+                    aria-label={"Оценить " + t.title}
+                    className={rating ? "mxRated" : ""}
+                    onClick={() => open(t)}
+                  >
+                    <Star />
+                    {rating}
+                  </button>
+                  <button
+                    aria-label={"В плейлист " + t.title}
+                    onClick={() => open(t)}
+                  >
+                    <ListPlus />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </>
       )}
       <dialog
         ref={dialog}
@@ -637,6 +641,16 @@ export default function MusicPage() {
               </button>
             </div>
             <h2>{selected.title}</h2>
+            {deck.premium && (
+              <button
+                onClick={() => {
+                  dialog.current?.close();
+                  deck.applePlayer(selected);
+                }}
+              >
+                Слушать через Apple Music
+              </button>
+            )}
             <Link
               to={artistURL(selected.artist)}
               onClick={() => dialog.current?.close()}

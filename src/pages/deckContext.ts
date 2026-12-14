@@ -5,6 +5,7 @@ type Controls = {
   add: (t: Track) => void;
   isPlaying: (t: Track) => boolean;
   premium: boolean;
+  applePlayer: (t: Track) => void;
 };
 export const Player = createContext<Controls | null>(null);
 export const useDeck = () => useContext(Player)!;
