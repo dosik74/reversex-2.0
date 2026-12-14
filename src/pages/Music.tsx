@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   ArrowUpRight,
   Disc3,
   Headphones,
   ListPlus,
-  Music2,
+  ListEnd,
   Pause,
   Play,
   Plus,
@@ -21,15 +26,16 @@ import supabase from "@/utils/supabase";
 import { charts, genres } from "./musicCatalog";
 import "./Music.css";
 
-type Track = {
-  title: string;
-  artist: string;
-  rank?: number;
-  cover?: string;
-  preview?: string;
-  score?: number;
-  votes?: number;
-};
+import {
+  Track,
+  key,
+  address,
+  search,
+  request,
+  audius,
+  resolveTrack,
+} from "./musicSource";
+import { useDeck } from "./deckContext";
 type Entry = Track & {
   id: string;
   rating: number | null;
@@ -38,21 +44,21 @@ type Entry = Track & {
 };
 type List = { id: string; name: string; tracks: string[] };
 type Chart = keyof typeof charts;
-const key = (t: Track) =>
-  [t.artist, t.title].map((x) => x.trim().toLowerCase()).join("\x1f");
-async function request(path: string) {
-  const r = await fetch("/api/music?" + path);
-  if (!r.ok) throw Error();
-  return r.json();
-}
-const search = (q: string): Promise<Track[]> =>
-  request("q=" + encodeURIComponent(q));
 async function catalog(
   tab: string,
   chart: Chart,
   genre: string,
   q: string,
 ): Promise<Track[]> {
+  if (tab === "Целиком") return audius(q);
+  if (tab === "Артист") {
+    const sets = await Promise.allSettled([audius(q), search(q)]);
+    if (sets.every((s) => s.status === "rejected")) throw Error();
+    const all = sets
+      .flatMap((s) => (s.status === "fulfilled" ? s.value : []))
+      .filter((t) => t.artist.toLowerCase() === q.toLowerCase());
+    return all.filter((t, i) => all.findIndex((r) => key(r) === key(t)) === i);
+  }
   if (tab === "Поиск") return search(q);
   if (tab === "Жанры") {
     const results = await Promise.allSettled(
@@ -96,20 +102,61 @@ async function library(uid: string) {
 const sections = ["Слушаю", "На потом", "Мои оценки", "История", "Все треки"];
 export default function MusicPage() {
   const [uid, user] = useState("");
-  const [tab, go] = useState("Чарты");
+  const deck = useDeck();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const q = params.get("q") || "";
+  const tab =
+    pathname === "/lists/music"
+      ? "Моя музыка"
+      : pathname === "/music/artist"
+        ? "Артист"
+        : pathname === "/music/track"
+          ? "Трек"
+          : params.get("tab") || "Чарты";
+  function go(x: string, term = q) {
+    navigate(
+      x === "Моя музыка"
+        ? "/lists/music"
+        : "/music?" + new URLSearchParams({ tab: x, q: term }),
+    );
+  }
+  const artist = params.get("artist") || "",
+    trackTitle = params.get("title") || "";
+  const detail = useQuery({
+    queryKey: [
+      "music-detail",
+      params.get("id"),
+      artist,
+      trackTitle,
+      params.get("source"),
+      deck.premium,
+    ],
+    enabled: tab === "Трек",
+    queryFn: () =>
+      resolveTrack(
+        { artist, title: trackTitle, aid: params.get("id") || undefined },
+        deck.premium || params.get("source") === "audius",
+      ),
+  });
+  const single = detail.data;
+  const artistURL = (artist: string) =>
+    "/music/artist?q=" + encodeURIComponent(artist);
+
   const [chart, choose] = useState<Chart>("deezer");
   const [genre, pick] = useState("Дримкор");
-  const [section, show] = useState(sections[0]);
-  const [q, query] = useState("");
-  const [draft, type] = useState("");
+  const section = params.get("list") || sections[0];
+  const show = (list: string) =>
+    navigate("/lists/music?list=" + encodeURIComponent(list), {
+      replace: true,
+    });
+
+  const [draft, type] = useState(q);
   const [name, rename] = useState("");
   const [selected, select] = useState<Track>();
-  const [current, setCurrent] = useState<Track>();
-  const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const audio = useRef<HTMLAudioElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const token = useRef({ sequence: 0 }).current;
   const client = useQueryClient();
   const personal = tab === "Моя музыка";
   useEffect(() => {
@@ -118,9 +165,8 @@ export default function MusicPage() {
     );
     return () => {
       data.subscription.unsubscribe();
-      token.sequence++;
     };
-  }, [token]);
+  }, []);
   const lib = useQuery({
     queryKey: ["music-library", uid],
     queryFn: () => library(uid),
@@ -131,8 +177,14 @@ export default function MusicPage() {
   const entries = new Map(tracks.map((t) => [key(t), t]));
   const list = lists.find((l) => l.id === section);
   const results = useQuery({
-    queryKey: ["music", tab, chart, genre, q],
-    queryFn: () => catalog(tab, chart, genre, q),
+    queryKey: ["music", tab, chart, genre, q, artist],
+    queryFn: () =>
+      catalog(
+        tab === "Трек" ? "Артист" : tab,
+        chart,
+        genre,
+        tab === "Трек" ? artist : q,
+      ),
     enabled: !personal,
     staleTime: 60000,
     retry: 1,
@@ -169,7 +221,11 @@ export default function MusicPage() {
     setBusy(true);
     try {
       await action();
-      await client.invalidateQueries({ queryKey: ["music-library", uid] });
+      await Promise.all(
+        ["music-library", "music-playlists"].map((k) =>
+          client.invalidateQueries({ queryKey: [k, uid] }),
+        ),
+      );
       if (vote)
         await client.invalidateQueries({
           queryKey: ["music", "Чарты", "site"],
@@ -209,50 +265,18 @@ export default function MusicPage() {
       .eq("id", l.id);
     if (error) throw error;
   }
-  async function play(t: Track) {
-    const n = ++token.sequence;
-    const el = audio.current!;
-    if (current && key(current) === key(t) && !el.paused) {
-      el.pause();
-      return;
-    }
-    el.pause();
-    try {
-      let match = t;
-      if (!t.preview) {
-        const found = await search(
-          t.artist.split(/, | Featuring | & /i)[0] + " " + t.title,
-        );
-        const norm = (s: string) =>
-          s
-            .toLowerCase()
-            .replace(/\s*\(feat.*$/i, "")
-            .replace(/[^\p{L}\p{N}]/gu, "");
-        match =
-          found.find(
-            (x) =>
-              norm(x.title) === norm(t.title) &&
-              norm(t.artist).includes(norm(x.artist)),
-          ) || t;
-      }
-      if (n !== token.sequence) return;
-      if (!match.preview) throw Error();
-      setCurrent({ ...t, cover: match.cover });
-      el.src = match.preview;
-      await el.play();
-      if (uid && n === token.sequence && !lib.isError)
-        void mutate(() => save(t, { played_at: new Date().toISOString() }));
-    } catch {
-      if (n === token.sequence)
-        toast.error("Превью недоступно. Откройте трек в музыкальном сервисе.");
-    }
+  function play(t: Track) {
+    deck.play(
+      t,
+      t === single ? [t, ...rows.filter((r) => key(r) !== key(t))] : rows,
+    );
   }
   function open(t: Track) {
     select(t);
     rename("");
     dialog.current?.showModal();
   }
-  const isPlaying = (t: Track) => playing && current && key(current) === key(t);
+  const { isPlaying } = deck;
   const form = (
     <form
       onSubmit={(e) => {
@@ -296,8 +320,7 @@ export default function MusicPage() {
             onSubmit={(e) => {
               e.preventDefault();
               if (draft.trim()) {
-                query(draft.trim());
-                go("Поиск");
+                go(tab === "Целиком" ? "Целиком" : "Поиск", draft.trim());
               }
             }}
           >
@@ -314,15 +337,94 @@ export default function MusicPage() {
           </form>
         </div>
         <nav>
-          {["Чарты", "Жанры", "Моя музыка", ...(q ? ["Поиск"] : [])].map(
-            (x) => (
-              <button key={x} aria-pressed={tab === x} onClick={() => go(x)}>
-                {x}
-              </button>
-            ),
-          )}
+          {[
+            "Чарты",
+            "Жанры",
+            "Целиком",
+            "Моя музыка",
+            ...(q ? ["Поиск"] : []),
+          ].map((x) => (
+            <button key={x} aria-pressed={tab === x} onClick={() => go(x)}>
+              {x}
+            </button>
+          ))}
         </nav>
       </header>
+      {personal && (
+        <Link to="/lists">
+          Все списки ReversX <ArrowUpRight />
+        </Link>
+      )}
+      {tab === "Целиком" && (
+        <div className="mxFilters">
+          <a href="https://audius.co" target="_blank" rel="noreferrer">
+            Полные треки · Audius <ArrowUpRight />
+          </a>
+          {q && (
+            <button
+              onClick={() => {
+                type("");
+                go("Целиком", "");
+              }}
+            >
+              Популярное за неделю
+            </button>
+          )}
+        </div>
+      )}
+      {tab === "Поиск" && (
+        <button onClick={() => go("Целиком")}>
+          Искать полные записи в Audius
+        </button>
+      )}
+      {deck.premium && (
+        <small>Premium · автоматический поиск полной версии в Audius</small>
+      )}
+      {tab === "Трек" && single && (
+        <section className="mxHero">
+          <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
+            <div>
+              {single.cover ? <img src={single.cover} alt="" /> : <Disc3 />}
+            </div>
+          </div>
+          <div className="mxInfo">
+            <Link
+              style={{ width: "fit-content", padding: 0 }}
+              to={artistURL(artist)}
+            >
+              {artist}
+              <ArrowUpRight />
+            </Link>
+            <h2>{single.title}</h2>
+            <small style={{ color: "white" }}>
+              {single.album}{" "}
+              {single.duration &&
+                Math.floor(single.duration / 60) +
+                  ":" +
+                  String(single.duration % 60).padStart(2, "0")}
+            </small>
+            <br />
+            <button onClick={() => play(single)}>
+              {isPlaying(single) ? <Pause /> : <Play />}
+              {single.full ? "Целиком" : "Превью"}
+            </button>
+            <button onClick={() => open(single)}>Оценить / сохранить</button>
+            <button onClick={() => deck.add(single)}>В очередь</button>
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(location.href);
+                  toast.success("Ссылка скопирована");
+                } catch {
+                  toast.error("Скопируйте адрес из браузера");
+                }
+              }}
+            >
+              Поделиться
+            </button>
+          </div>
+        </section>
+      )}
       <div className="mxFilters">
         {tab === "Чарты" &&
           (Object.keys(charts) as Chart[]).map((c) => (
@@ -394,7 +496,7 @@ export default function MusicPage() {
             <p>{leader.artist}</p>
             <button onClick={() => play(leader)}>
               {isPlaying(leader) ? <Pause /> : <Play />}
-              {isPlaying(leader) ? "Пауза" : "Превью"}
+              {isPlaying(leader) ? "Пауза" : "Слушать"}
             </button>
             <button onClick={() => open(leader)}>
               <ListPlus /> В список
@@ -403,7 +505,19 @@ export default function MusicPage() {
         </section>
       )}
       <div className="mxTop">
-        <h2>{title}</h2>
+        <h2>
+          {tab === "Трек"
+            ? "Ещё от " + artist
+            : tab === "Целиком" && !q
+              ? "Популярное за неделю"
+              : title}
+        </h2>
+        {leader && tab !== "Чарты" && (
+          <button onClick={() => play(leader)}>
+            <Play />
+            Слушать
+          </button>
+        )}
         {tab === "Чарты" &&
           (chart === "site" ? (
             <small>Средняя оценка · при равенстве решает число голосов</small>
@@ -463,15 +577,21 @@ export default function MusicPage() {
               <span>{tab === "Чарты" ? t.rank || i + 1 : i + 1}</span>
               <button
                 className="mxPlay"
-                aria-label={"Превью " + t.title}
+                aria-label={"Слушать " + t.title}
                 onClick={() => play(t)}
               >
                 {t.cover && <img loading="lazy" src={t.cover} alt="" />}
                 {isPlaying(t) ? <Pause /> : <Play />}
               </button>
-              <button className="mxName" onClick={() => open(t)}>
+              <Link className="mxName" to={address(t)}>
                 <b>{t.title}</b>
-                <small>{t.artist}</small>
+                <small>
+                  {t.artist}
+                  {t.full ? " · Audius" : ""}
+                </small>
+              </Link>
+              <button title="В конец очереди" onClick={() => deck.add(t)}>
+                <ListEnd />
               </button>
               {t.votes && (
                 <small>
@@ -498,31 +618,6 @@ export default function MusicPage() {
           );
         })
       )}
-      <audio
-        ref={audio}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        controls
-        hidden={!current}
-      />
-      {current && (
-        <aside>
-          <Music2 />
-          <b>
-            {current.artist} · {current.title}
-          </b>
-          <button
-            aria-label="Закрыть плеер"
-            onClick={() => {
-              token.sequence++;
-              audio.current?.pause();
-              setCurrent(undefined);
-            }}
-          >
-            <X />
-          </button>
-        </aside>
-      )}
       <dialog
         ref={dialog}
         onClose={() => {
@@ -542,7 +637,19 @@ export default function MusicPage() {
               </button>
             </div>
             <h2>{selected.title}</h2>
-            <p>{selected.artist}</p>
+            <Link
+              to={artistURL(selected.artist)}
+              onClick={() => dialog.current?.close()}
+            >
+              {selected.artist}
+              <ArrowUpRight />
+            </Link>
+            <Link
+              to={address(selected)}
+              onClick={() => dialog.current?.close()}
+            >
+              Страница трека
+            </Link>
             <a
               target="_blank"
               rel="noreferrer"

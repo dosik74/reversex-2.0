@@ -1,7 +1,9 @@
+import supabase from '@/utils/supabase';
 import { useDelayed } from './useDelayed';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, Routes, Route, useSearchParams, useParams } from 'react-router-dom';
 import {
+  Music2,
   Clapperboard,
   Film,
   Layers,
@@ -88,6 +90,15 @@ function Gallery({ uid }: { uid: string }) {
   });
   const rows = data.data?.pages.flatMap((page) => page.rows) ?? [];
   const filtered = !!term || category !== 'all';
+  const playlists = useQuery({
+    queryKey: ['music-playlists', uid],
+    enabled: !!uid && tab === 'mine',
+    queryFn: async () => {
+      const { data, error } = await supabase.from('music_lists').select('id,name,tracks').eq('user_id', uid).order('name');
+      if (error) throw error;
+      return data;
+    },
+  });
   const login = tab === 'following' && !uid;
   return (
     <div className="gallery">
@@ -98,6 +109,16 @@ function Gallery({ uid }: { uid: string }) {
           Создать список
         </Link>
       </div>
+      {tab === 'mine' && (
+        <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>
+          <Link to="/lists/music" className="btn"><Music2/>Музыка · Мои плейлисты</Link>
+          {uid && playlists.data?.map(p => (
+            <Link className="btn" key={p.id} to={'/lists/music?list=' + p.id}>
+              {p.name} · {p.tracks.length}
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="toolbar">
         <div className="tabs">
           {Object.entries(tabs).map(([key, name]) => {

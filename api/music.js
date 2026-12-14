@@ -27,13 +27,38 @@ function format(t) {
     cover: t.album.cover_medium,
     preview: t.preview,
     id: t.id,
+    duration: t.duration,
+    album: t.album.title,
   };
+}
+async function apple(q) {
+  const r = await fetch(
+    "https://itunes.apple.com/search?term=" +
+      encodeURIComponent(q) +
+      "&entity=song&limit=30",
+    { signal: AbortSignal.timeout(4000) },
+  );
+  if (!r.ok) throw Error();
+  const { results } = await r.json();
+  return results
+    .filter((t) => t.previewUrl)
+    .map((t) => ({
+      artist: t.artistName,
+      title: t.trackName,
+      cover: t.artworkUrl100,
+      album: t.collectionName,
+      duration: Math.round(t.trackTimeMillis / 1000),
+      preview: t.previewUrl,
+      apple: t.trackViewUrl,
+    }));
 }
 async function load(key, q) {
   const url = q
     ? "https://api.deezer.com/search?limit=30&q=" + encodeURIComponent(q)
     : sources[key];
-  const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(q ? 3400 : 6500),
+  });
   if (!response.ok) throw Error("Source offline");
   if (q || key === "deezer") {
     const { data } = await response.json();
@@ -74,6 +99,53 @@ async function load(key, q) {
 }
 export default async function music(req, res) {
   const params = new URL(req.url, "http://localhost").searchParams;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  if (params.has("audius")) {
+    try {
+      const term = params.get("audius").trim().slice(0, 160);
+      const id = params.get("id");
+      const route =
+        id && /^[a-zA-Z0-9]{3,18}$/.test(id)
+          ? id + "?app=ReversX"
+          : term
+            ? "search?query=" + encodeURIComponent(term)
+            : "trending?time=week";
+      const r = await fetch(
+        "https://api.audius.co/v1/tracks/" +
+          route +
+          "&limit=40&app_name=ReversX",
+        { signal: AbortSignal.timeout(6500) },
+      );
+      if (!r.ok) throw Error();
+      const { data } = await r.json();
+      const tracks = (Array.isArray(data) ? data : [data])
+        .filter(
+          (t) =>
+            t.is_streamable &&
+            !t.is_stream_gated &&
+            !t.is_unlisted &&
+            t.duration > 0 &&
+            t.user?.name,
+        )
+        .map((t) => ({
+          aid: t.id,
+          title: t.title,
+          artist: t.user.name,
+          cover: t.artwork?.["480x480"],
+          duration: t.duration,
+          full:
+            "https://api.audius.co/v1/tracks/" +
+            encodeURIComponent(t.id) +
+            "/stream?app_name=ReversX",
+          source: "https://audius.co" + t.permalink,
+        }));
+      res.setHeader("Cache-Control", "public, s-maxage=300");
+      return res.end(JSON.stringify(tracks));
+    } catch {
+      res.statusCode = 502;
+      return res.end("{}");
+    }
+  }
   const q = params.get("q")?.trim().slice(0, 160);
   const key = q ? "search" : params.get("chart");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -84,7 +156,11 @@ export default async function music(req, res) {
   try {
     let rows = cache.get(key);
     if (!rows || rows.until < Date.now() || q) {
-      const data = await load(key, q);
+      const data = q
+        ? await load(key, q)
+            .then((rows) => (rows.length ? rows : apple(q)))
+            .catch(() => apple(q))
+        : await load(key, q);
       if (
         !q &&
         (key === "ru" ? [data.vk, data.yandex] : [data]).some(

@@ -1,0 +1,405 @@
+.rxDeck,
+.rxDeck dialog {
+  font:
+    500 14px/1.45 Inter,
+    sans-serif;
+  color: white;
+  --muted: #ccbfdc;
+  --pink: #ff65ad;
+}
+.rxDock,
+.rxPanel header,
+.rxPanel nav,
+.rxTransport,
+.rxTools,
+.rxVol,
+.rxSeek,
+.rxQueue > div,
+.rxDeck button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.rxDeck button {
+  justify-content: center;
+  padding: 8px;
+  color: inherit;
+  border-radius: 18px;
+  transition: 0.25s cubic-bezier(0.2, 1.6, 0.5, 1);
+}
+.rxDeck button:hover,
+.rxDeck a:hover {
+  color: white;
+  background: #ffffff15;
+  transform: scale(1.035);
+}
+.rxDeck button:focus-visible {
+  outline: 2px solid #00f0ff;
+}
+.rxDeck button[aria-pressed="true"] {
+  color: #00f0ff;
+  text-shadow: 0 0 20px #00f0ff;
+}
+.rxDeck svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.rxDock {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1080px, 96%);
+  z-index: 58;
+  border-radius: 26px;
+  padding: 10px 18px;
+  background:
+    radial-gradient(ellipse at 15% 120%, #5d34d099, transparent 45%),
+    linear-gradient(115deg, #291940f5, #161324f5 52%, #23142afa);
+  box-shadow:
+    0 15px 50px #0009,
+    inset 0 1px #ffffff26;
+  backdrop-filter: blur(24px);
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 1fr;
+}
+.rxDock > * {
+  min-width: 0;
+}
+.rxDock .rxNow {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 14px;
+}
+.rxNow img,
+.rxNow > svg:first-child {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex: none;
+}
+.rxNow > svg:last-child {
+  width: 14px;
+  opacity: 0.55;
+}
+.rxMeta {
+  min-width: 0;
+}
+.rxMeta > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rxMeta b {
+  font-size: 16px;
+}
+.rxMeta small,
+.rxPanel small,
+.rxPanel a {
+  font-size: 13px;
+  color: var(--muted);
+}
+.rxTransport,
+.rxSeek {
+  justify-content: center;
+}
+.rxTransport button:first-child,
+.rxTransport button:last-child {
+  color: var(--muted);
+}
+.rxTransport button[aria-pressed="true"] {
+  color: #00f0ff;
+}
+.rxTransport button:nth-child(n + 2):nth-child(-n + 4) svg {
+  fill: currentColor;
+}
+.rxTransport .rxMain,
+.rxTransport .rxMain:hover {
+  background: white;
+  color: #21132e;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+.rxSeek {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--muted);
+  gap: 12px;
+}
+.rxDeck input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--pink);
+  cursor: pointer;
+  height: 18px;
+}
+.rxTools {
+  justify-content: flex-end;
+  gap: 2px;
+}
+.rxVol {
+  width: 115px;
+  gap: 0;
+}
+.rxDeck dialog {
+  margin: auto;
+  padding: 0;
+  background:
+    radial-gradient(circle at 15% 10%, #5d34d0aa, transparent 54%),
+    radial-gradient(ellipse at 85% 115%, #ff006e55, transparent 54%), #100c20;
+  width: min(1060px, 96vw);
+  max-width: none;
+  border-radius: 34px;
+  max-height: 95dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rxDeck dialog::backdrop {
+  background: #05040ec7;
+  backdrop-filter: blur(20px);
+}
+body:has(.rxDeck dialog[open]) {
+  overflow: hidden;
+}
+body:has(.rxDock) main {
+  padding-bottom: 200px;
+}
+.rxPanel {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  gap: 18px 7%;
+  padding: 22px 5% 42px;
+}
+.rxPanel header {
+  grid-column: 1/-1;
+  justify-content: space-between;
+}
+.rxPanel section,
+.rxPanel article {
+  min-width: 0;
+}
+.rxArt {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  max-width: min(355px, 42vh);
+  border-radius: 25px;
+  background: linear-gradient(120deg, #5d34d0, #ff006e, #00f0ff);
+  box-shadow: 0 24px 52px #0a032c70;
+}
+.rxArt img {
+  border-radius: inherit;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+}
+.rxArt svg {
+  width: 48%;
+  height: 48%;
+}
+.rxArt div {
+  position: absolute;
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  bottom: 16px;
+  left: 18px;
+  filter: drop-shadow(0 2px 5px #000);
+}
+.rxArt i {
+  height: 26px;
+  background: white;
+  width: 3px;
+  border-radius: 4px;
+  transform-origin: bottom;
+  transform: scaleY(0.14);
+}
+.rxDeck[data-live="true"] i {
+  animation: rxWave 0.8s ease-in-out infinite alternate;
+}
+@keyframes rxWave {
+  from {
+    transform: scaleY(0.14);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.rxPanel .rxMeta {
+  margin: 24px 0 10px;
+}
+.rxPanel .rxMeta b {
+  font-size: 25px;
+  letter-spacing: -0.04em;
+}
+.rxPanel .rxMeta small {
+  font-size: 15px;
+}
+.rxPanel .rxTransport {
+  margin: 16px 0;
+  gap: 16px;
+}
+.rxPanel .rxMain {
+  width: 55px;
+  height: 55px;
+}
+.rxPanel nav {
+  margin-bottom: 18px;
+}
+.rxPanel nav button[aria-pressed="true"] {
+  background: #ffffff16;
+  color: white;
+}
+.rxPanel nav .rxVol {
+  margin-left: auto;
+}
+.rxWords,
+.rxQueue {
+  height: clamp(260px, 54vh, 485px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff28 transparent;
+  position: relative;
+  white-space: pre-line;
+  padding: 10px 8px 100px 0;
+}
+.rxWords button,
+.rxQueue button {
+  text-align: left;
+  justify-content: flex-start;
+}
+.rxWords button {
+  display: block;
+  font-weight: 750;
+  font-size: clamp(21px, 2.3vw, 33px);
+  letter-spacing: -0.045em;
+  line-height: 1.23;
+  color: #baaecb;
+  opacity: 0.65;
+  transition: 0.35s;
+  transform-origin: left;
+}
+.rxWords button[aria-current="true"] {
+  opacity: 1;
+  color: white;
+  text-shadow: 0 0 20px #ff006e;
+  transform: translateX(5px);
+}
+.rxQueue > div {
+  justify-content: space-between;
+  padding: 6px;
+}
+.rxQueue > div:has([aria-pressed="true"]) {
+  background: #ffffff0b;
+  border-radius: 16px;
+}
+@media (max-width: 950px) {
+  .rxDock .rxVol,
+  .rxNow > svg:last-child {
+    display: none;
+  }
+  .rxDock {
+    grid-template-columns: 1fr 1.2fr auto;
+  }
+}
+@media (max-width: 767px) {
+  .rxDock {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    grid-template-columns: 1fr auto auto;
+    gap: 0;
+    padding: 6px 8px 18px;
+    border-radius: 21px;
+  }
+  .rxNow img,
+  .rxNow > svg:first-child {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+  .rxDock .rxNow {
+    gap: 8px;
+    padding: 6px;
+  }
+  .rxDock b {
+    font-size: 13px;
+  }
+  .rxDock small {
+    font-size: 11px;
+  }
+  .rxDock .rxSeek {
+    position: absolute;
+    bottom: 2px;
+    left: 16px;
+    right: 16px;
+  }
+  .rxDock .rxSeek span,
+  .rxDock .rxTransport button:is(:first-child, :last-child, :nth-child(2)),
+  .rxDock .rxTools button:first-child {
+    display: none;
+  }
+  .rxDock .rxTransport {
+    gap: 0;
+  }
+  .rxDock .rxMain {
+    width: 34px;
+    height: 34px;
+  }
+  .rxPanel {
+    display: block;
+    padding: 8px 16px 20px;
+  }
+  .rxPanel header {
+    margin-bottom: 10px;
+  }
+  .rxPanel .rxArt {
+    max-width: min(180px, 22vh);
+  }
+  .rxPanel .rxMeta {
+    margin: 8px 0;
+  }
+  .rxPanel .rxMeta b {
+    font-size: 20px;
+  }
+  .rxPanel .rxTransport {
+    margin: 5px 0;
+    gap: 6px;
+  }
+  .rxPanel .rxMain {
+    height: 40px;
+    width: 40px;
+  }
+  .rxPanel nav {
+    margin: 10px 0;
+  }
+  .rxWords,
+  .rxQueue {
+    height: 34dvh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rxDeck * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.rxPanel article > small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.rxPanel article > small button {
+  padding: 5px;
+}
+.rxWords button {
+  font-family: Inter, sans-serif;
+}

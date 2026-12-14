@@ -35,8 +35,7 @@
 .mxFilters,
 .mxScale,
 .mxRow,
-.mxPage label,
-.mxPage aside {
+.mxPage label {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -284,28 +283,6 @@
   flex: 1;
   border-radius: 9px;
 }
-.mxPage aside,
-.mxPage audio {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(410px, 94vw);
-  background: #271b40;
-  z-index: 45;
-  bottom: 20px;
-  border-radius: 0 0 24px 24px;
-}
-.mxPage aside {
-  bottom: 74px;
-  padding-left: 18px;
-  border-radius: 24px 24px 0 0;
-}
-.mxPage aside b {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (max-width: 767px) {
   .mxPage {
     padding: 18px 14px 200px;
@@ -366,12 +343,6 @@
   }
   .mxPage small {
     font-size: 12px;
-  }
-  .mxPage audio {
-    bottom: 88px;
-  }
-  .mxPage aside {
-    bottom: 142px;
   }
   .mxPage dialog {
     padding: 16px;

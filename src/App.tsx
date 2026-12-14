@@ -1,3 +1,4 @@
+import { MusicProvider } from "./pages/Deck";
 import { useAnalytics } from "@/hooks/useAnalytics";
 import VisitHistory, { historyPath } from './pages/VisitHistory';
 import { lazy, Suspense } from "react";
@@ -99,6 +100,7 @@ const App = () => {
                   <Toaster />
                   <Sonner />
                 <BrowserRouter>
+                <MusicProvider>
                 <ScrollRestoration />
                 <AnalyticsTracker />
                 <Suspense fallback={<RouteLoader />}>
@@ -172,7 +174,8 @@ const App = () => {
                     <Route path="/games" element={<Games />} />
                     <Route path="/lists/*" element={<Suspense fallback={<div role="status" className="p-10">Загружаем списки…</div>}><Lists /></Suspense>} />
                     <Route path="/game/:id" element={<GameDetail />} />
-                    <Route path="/music" element={<MusicPage />} />
+                    <Route path="/music/*" element={<MusicPage />} />
+                    <Route path="/lists/music" element={<MusicPage />} />
                     <Route path="/books" element={<PlaceholderPage title="Books" icon={Book} />} />
                     <Route path="/tusau" element={<Tusau />} />
                     <Route path="/:username" element={<Profile />} />
@@ -182,6 +185,7 @@ const App = () => {
                   <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>
+              </MusicProvider>
               </BrowserRouter>
             </TooltipProvider>
                 </PlaybackProgressProvider>
