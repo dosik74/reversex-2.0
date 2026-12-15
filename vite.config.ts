@@ -29,7 +29,7 @@ export default defineConfig(({ mode }) => ({
     configResolved(config) {
       // Only the local server middleware needs these provider credentials.
       if (config.command !== "serve") return;
-      const providers = loadEnv(config.mode, config.envDir, ["MUSIXMATCH_", "ACRCLOUD_"]);
+      const providers = loadEnv(config.mode, config.envDir, ["MUSIXMATCH_", "ACRCLOUD_", "YOUTUBE_API_KEY"]);
       for (const [name, value] of Object.entries(providers)) process.env[name] ??= value;
     },
     configureServer(server) {

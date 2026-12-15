@@ -3,26 +3,42 @@ import { useQuery } from "@tanstack/react-query";
 import { MusicCover } from "./MusicCover";
 import { Mic2, ListEnd, Play, Pause, Search, X } from "lucide-react";
 import { useDeck } from "./deckContext";
-import { search, appleSearch, audius, Track, norm } from "./musicSource";
+import {
+  search,
+  searchYouTube,
+  appleSearch,
+  audius,
+  Track,
+  norm,
+  recordingKey,
+  key,
+} from "./musicSource";
 
 export function MusicFinder({
   initial = "",
+  initialFilter = "Все",
   onSelect,
   compact = false,
 }: {
   initial?: string;
+  initialFilter?: string;
   onSelect?: (t: Track) => void;
   compact?: boolean;
 }) {
   const [draft, type] = useState(initial);
   const [q, query] = useState(initial);
-  const [filter, choose] = useState("Все");
+  const [filter, choose] = useState(initialFilter);
   const deck = useDeck();
   useEffect(() => {
     const id = setTimeout(() => query(draft.trim()), 350);
     return () => clearTimeout(id);
   }, [draft]);
-  const options = { enabled: q.length >= 2, staleTime: 180000, retry: 1 };
+  const direct = filter === "YouTube";
+  const options = {
+    enabled: !direct && q.length >= 2,
+    staleTime: 180000,
+    retry: 1,
+  };
   const dz = useQuery({
     ...options,
     queryKey: ["finder", "dz", q],
@@ -38,7 +54,13 @@ export function MusicFinder({
     queryKey: ["finder", "audius", q],
     queryFn: () => audius(q),
   });
-  const results = [dz, am, au];
+  const yt = useQuery({
+    ...options,
+    enabled: direct && q.length >= 2,
+    queryKey: ["finder", "yt", q],
+    queryFn: () => searchYouTube(q),
+  });
+  const results = direct ? [yt] : [dz, am, au];
   const pending = results.some((r) => r.isFetching);
   const map = new Map<string, Track>();
   for (const t of [
@@ -46,18 +68,17 @@ export function MusicFinder({
     ...(am.data || []),
     ...(au.data || []),
   ]) {
-    const base = norm(t.artist) + "/" + norm(t.title);
-    const candidate = map.get(base);
-    const k =
-      candidate?.duration &&
-      t.duration &&
-      Math.abs(candidate.duration - t.duration) > 2
-        ? base + "/" + t.duration
-        : base;
-    const prior = map.get(k);
-    if (!prior) map.set(k, t);
-    else if (t.apple && !prior.apple) map.set(k, { ...prior, apple: t.apple });
-    else if (t.full && !prior.full) map.set(k, { ...prior, ...t });
+    const twin = Array.from(map.values()).find(
+      (r) =>
+        !r.full &&
+        !t.full &&
+        key(r) === key(t) &&
+        r.album === t.album &&
+        Math.abs((r.duration || 0) - (t.duration || 0)) <= 2,
+    );
+    if (!twin) map.set(recordingKey(t), t);
+    else if (t.apple && !twin.apple)
+      map.set(recordingKey(twin), { ...twin, apple: t.apple });
   }
   const words = q.toLowerCase().split(/\s+/).map(norm).filter(Boolean);
   const score = (t: Track) => {
@@ -74,11 +95,13 @@ export function MusicFinder({
       Number(!!t.apple)
     );
   };
-  const rows = Array.from(map.values())
-    .filter(
-      (t) => filter === "Все" || (filter === "Целиком" ? t.full : t.apple),
-    )
-    .sort((a, b) => score(b) - score(a));
+  const rows = direct
+    ? yt.data || []
+    : Array.from(map.values())
+        .filter(
+          (t) => filter === "Все" || (filter === "Целиком" ? t.full : t.apple),
+        )
+        .sort((a, b) => score(b) - score(a));
   return (
     <div className={"rxFind " + (compact ? "rxCompact" : "")}>
       <div className="rxInput">
@@ -99,7 +122,7 @@ export function MusicFinder({
         )}
       </div>
       <div className="rxOptions">
-        {["Все", "Целиком", "Apple Music"].map((x) => (
+        {["Все", "YouTube", "Целиком", "Apple Music"].map((x) => (
           <button key={x} aria-pressed={filter === x} onClick={() => choose(x)}>
             {x}
           </button>
@@ -130,9 +153,15 @@ export function MusicFinder({
                   : "Совпадений нет"}
             </p>
           )}
+          {!compact && !direct && (
+            <small>
+              Ищем совпадение на YouTube по названию, исполнителю и
+              длительности. Для части песен доступно только превью.
+            </small>
+          )}
           <div className="rxHits">
             {rows.map((t) => (
-              <div className="rxHit" key={t.artist + t.title + t.duration}>
+              <div className="rxHit" key={recordingKey(t)}>
                 <button
                   title={"Слушать " + t.title}
                   onClick={() => deck.play(t, rows)}
@@ -144,10 +173,20 @@ export function MusicFinder({
                   className="rxHitName"
                   onClick={() => (onSelect ? onSelect(t) : deck.play(t, rows))}
                 >
-                  <b>{t.title}</b>
+                  <b>{t.video ? t.video.title : t.title}</b>
                   <small>
-                    {t.artist} ·{" "}
-                    {t.full ? "Целиком" : t.preview ? "Превью" : "Нет аудио"}
+                    {t.video?.channel || t.artist} ·{" "}
+                    {t.video
+                      ? "YouTube"
+                      : t.full
+                        ? "Audius"
+                        : t.album || "Поиск на YouTube"}
+                    {t.duration
+                      ? " · " +
+                        Math.floor(t.duration / 60) +
+                        ":" +
+                        String(t.duration % 60).padStart(2, "0")
+                      : ""}
                   </small>
                 </button>
                 {t.apple && deck.premium && (

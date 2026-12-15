@@ -1,3 +1,4 @@
+import { findYouTube, searchVideos } from "./_music/youtube.js";
 import { lyrics, previewOffset } from "./_music/lyrics.js";
 const sources = {
   ru: "https://onechart.ru/",
@@ -64,18 +65,23 @@ async function cachedSearch(id, fetchRows) {
 function apple(q) {
   return cachedSearch("apple:" + q, () => appleResults(q));
 }
-async function appleResults(q) {
+async function appleResults(q, id) {
   const r = await fetch(
-    "https://itunes.apple.com/search?term=" +
-      encodeURIComponent(q).replaceAll("%20", "+") +
-      "&entity=song&limit=30",
+    id
+      ? "https://itunes.apple.com/lookup?id=" + id
+      : "https://itunes.apple.com/search?term=" +
+          encodeURIComponent(q).replaceAll("%20", "+") +
+          "&entity=song&limit=30",
     { signal: AbortSignal.timeout(6000) },
   );
   if (!r.ok) throw Error();
   const { results } = await r.json();
   return results
-    .filter((t) => t.previewUrl)
+    .filter(
+      (t) => t.trackId && t.trackName && t.artistName && t.trackTimeMillis > 0,
+    )
     .map((t) => ({
+      appleId: String(t.trackId),
       artist: t.artistName,
       title: t.trackName,
       cover: t.artworkUrl100,
@@ -158,6 +164,69 @@ export default async function music(req, res) {
   }
   const params = new URL(req.url, "http://localhost").searchParams;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
+  if (params.has("recording")) {
+    const id = params.get("recording");
+    const source = params.get("source");
+    if (!/^\d{1,14}$/.test(id) || !["deezer", "apple"].includes(source)) {
+      res.statusCode = 400;
+      return res.end("{}");
+    }
+    try {
+      const track = await cachedSearch(source + "-id:" + id, async () => {
+        if (source === "apple")
+          return (
+            (await appleResults("", id)).find((t) => t.appleId === id) || null
+          );
+        const r = await fetch("https://api.deezer.com/track/" + id, {
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!r.ok) throw Error();
+        const info = await r.json();
+        return String(info.id) === id ? format(info) : null;
+      });
+      return res.end(JSON.stringify(track));
+    } catch {
+      res.statusCode = 502;
+      return res.end("{}");
+    }
+  }
+  if (params.has("videos")) {
+    const query = params.get("videos").trim().slice(0, 160);
+    if (query.length < 2) return res.end("[]");
+    try {
+      const rows = await cachedSearch("videos:" + query, () =>
+        searchVideos(query),
+      );
+      return res.end(JSON.stringify(rows));
+    } catch {
+      res.statusCode = 502;
+      return res.end("{}");
+    }
+  }
+  if (params.has("youtube")) {
+    const song = {
+      artist: params.get("artist")?.trim().slice(0, 300),
+      title: params.get("title")?.trim().slice(0, 300),
+      duration: Number(params.get("duration")),
+    };
+    if (
+      !song.artist ||
+      !song.title ||
+      !(song.duration > 0 && song.duration <= 86400)
+    ) {
+      res.statusCode = 400;
+      return res.end("{}");
+    }
+    try {
+      const video = await cachedSearch("yt:" + JSON.stringify(song), () =>
+        findYouTube(song),
+      );
+      return res.end(JSON.stringify(video));
+    } catch {
+      res.statusCode = 502;
+      return res.end("{}");
+    }
+  }
   if (params.has("lyrics") || params.has("offset")) {
     try {
       const id = params.get("offset");

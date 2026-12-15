@@ -168,7 +168,7 @@
   background: #16161866;
   backdrop-filter: blur(20px);
 }
-body:has(.rxDeck dialog[open]) {
+body:has(.rxDeck dialog[open]:not(.rxMini)) {
   overflow: hidden;
 }
 body:has(.rxDock) main {
@@ -725,4 +725,66 @@ body:has(.rxDock) main {
   .rxLyricTools {
     font-size: 12px;
   }
+}
+.rxYouTube {
+  width: 100%;
+  aspect-ratio: 16/9;
+  min-height: 200px;
+  background: #131313;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.rxYouTube iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  display: block;
+  border: 0;
+}
+.rxPanel .rxVideoLink {
+  display: block;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.rxPlaybackError {
+  color: #ae0030;
+  font-size: 14px;
+  padding: 8px;
+}
+.rxDeck dialog.rxMini {
+  position: fixed;
+  inset: auto 18px 110px auto;
+  z-index: 57;
+  margin: 0;
+  width: min(356px, calc(100vw - 32px));
+  background: #fff;
+  box-shadow: 0 10px 36px #19191b24;
+}
+.rxMini .rxPanel {
+  display: block;
+  padding: 0;
+}
+.rxMini .rxPanel > header,
+.rxMini .rxPanel > article,
+.rxMini .rxPanel > section > :not(.rxYouTube) {
+  display: none;
+}
+@media (max-width: 767px) {
+  .rxDeck dialog.rxMini {
+    inset: auto 12px calc(165px + env(safe-area-inset-bottom)) auto;
+    width: 240px;
+  }
+  .rxMini .rxYouTube {
+    aspect-ratio: 6/5;
+  }
+  .rxPanel:has(.rxYouTube) .rxWords {
+    height: 32dvh;
+  }
+}
+
+.rxOptions {
+  flex-wrap: wrap;
+}
+.rxDeck .rxSources button {
+  white-space: normal;
 }

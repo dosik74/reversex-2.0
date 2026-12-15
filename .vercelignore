@@ -24,3 +24,4 @@ api/*
 !api/music.js
 !api/_music/
 !api/_music/lyrics.js
+!api/_music/youtube.js

@@ -33,10 +33,12 @@ function write(name: string, value: string | null) {
 export function Words({
   song,
   audio,
+  videoTime,
   seek,
 }: {
   song: Track;
   audio: RefObject<HTMLAudioElement>;
+  videoTime?: number;
   seek: (t: number) => void;
 }) {
   const id =
@@ -44,7 +46,12 @@ export function Words({
     ":" +
     (song.local
       ? song.fileId
-      : song.aid || song.id || song.preview?.split("?")[0] || "");
+      : song.video?.id ||
+        song.aid ||
+        song.id ||
+        song.preview?.split("?")[0] ||
+        "");
+  const complete = !!(song.full || song.video);
   const storage = "rx-offset-2:" + id;
   const fileKey = "rx-lrc:" + id;
   const [custom, setCustom] = useState(() => read(fileKey));
@@ -89,7 +96,7 @@ export function Words({
   const recognition = useQuery<{ offset: number | null }>({
     queryKey: ["previewOffset", song.id, song.preview?.split("?")[0]],
     enabled:
-      !song.full &&
+      !complete &&
       !!song.preview &&
       typeof song.id === "number" &&
       manual === null &&
@@ -100,12 +107,12 @@ export function Words({
   });
   const offset = binding
     ? null
-    : (manual ??
-      (song.full || custom ? 0 : (recognition.data?.offset ?? null)));
+    : (manual ?? (complete || custom ? 0 : (recognition.data?.offset ?? null)));
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [index, highlight] = useState(-1);
   useEffect(() => {
+    if (song.video) return;
     const media = audio.current;
     if (!media) return;
     let frame = 0;
@@ -140,10 +147,14 @@ export function Words({
       cancelAnimationFrame(frame);
       events.forEach((event) => media.removeEventListener(event, loop));
     };
-  }, [lines, audio, offset]);
+  }, [lines, audio, offset, song.video]);
+  const current =
+    videoTime !== undefined && offset !== null
+      ? activeLine(lines, videoTime + offset)
+      : index;
   useEffect(() => {
     const el = box.current?.querySelector<HTMLElement>("[aria-current=true]");
-    if (box.current && (el || index < 0))
+    if (box.current && (el || current < 0))
       box.current.scrollTo({
         top: el ? el.offsetTop - box.current.clientHeight * 0.36 : 0,
         behavior:
@@ -151,10 +162,10 @@ export function Words({
             ? "instant"
             : "smooth",
       });
-  }, [index, lines]);
+  }, [current, lines]);
   function download(timed: boolean) {
     const text = timed
-      ? lrcFile(lines, song.full ? (offset ?? 0) : 0)
+      ? lrcFile(lines, complete ? (offset ?? 0) : 0)
       : data.plain || lines.map((l) => l.text).join("\n");
     const url = URL.createObjectURL(
       new Blob([text], { type: "text/plain;charset=utf-8" }),
@@ -245,7 +256,7 @@ export function Words({
                 {offset.toFixed(1)} с
                 <button onClick={() => setOffset(offset + 0.1)}>+0,1 с</button>
                 <button onClick={() => setOffset(null)}>Сброс</button>
-                {!song.full && (
+                {!complete && (
                   <button onClick={() => bind(true)}>Привязать</button>
                 )}
               </>
@@ -257,10 +268,10 @@ export function Words({
                 line.text && (
                   <button
                     key={i}
-                    aria-current={index === i}
+                    aria-current={current === i}
                     disabled={
                       offset !== null &&
-                      !song.full &&
+                      !complete &&
                       (line.at < offset ||
                         line.at - offset > audio.current?.duration)
                     }

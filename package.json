@@ -18,7 +18,8 @@
     "cap:build": "npm run build && capacitor build android",
     "cap:sync": "npm run build && capacitor sync android",
     "cap:open": "capacitor open android",
-    "test:music": "node tests/music.mjs",
+    "test:music": "node tests/music.mjs && node tests/music-youtube.mjs",
+    "test:music:coverage": "node tests/music-coverage.mjs",
     "test:lists": "node tests/custom-lists.mjs"
   },
   "dependencies": {

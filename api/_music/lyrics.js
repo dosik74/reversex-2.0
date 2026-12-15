@@ -6,7 +6,7 @@ const clean = (s) =>
     .toLowerCase()
     .replace(/\s*[([]?(?:feat\.?|ft\.)\s.+$/i, "")
     .replace(/[^\p{L}\p{N}]/gu, "");
-const primary = (s) => s.split(/, | & | feat\.? | ft\.? /i)[0];
+const primary = (s) => (s || "").split(/, | & | feat\.? | ft\.? /i)[0];
 
 export function chooseLyrics(rows, { artist, title, album, duration }) {
   const candidates = rows.filter(
@@ -35,24 +35,52 @@ async function json(url, signal) {
 }
 
 async function lrclib(song, signal) {
+  let plain;
   const search = async (artist, title) => {
     const rows = await json(
       "https://lrclib.net/api/search?" +
         new URLSearchParams({ artist_name: artist, track_name: title }),
       signal,
     );
-    return chooseLyrics(rows, song);
+    const exact = chooseLyrics(rows, song);
+    // A different cut may share the same words but its timestamps are unsafe.
+    const backup = rows.find(
+      (r) =>
+        r.plainLyrics?.trim() &&
+        clean(r.artistName) === clean(song.artist) &&
+        clean(r.trackName) === clean(song.title) &&
+        Math.abs(r.duration - song.duration) <= 10,
+    );
+    if (backup) plain = { plainLyrics: backup.plainLyrics };
+    return exact;
   };
-  const first = await search(song.artist, song.title);
+  let first;
+  try {
+    first = await search(song.artist, song.title);
+  } catch (error) {
+    if (!song.album || !song.duration || signal.aborted) throw error;
+    const cached = await json(
+      "https://lrclib.net/api/get-cached?" +
+        new URLSearchParams({
+          artist_name: song.artist,
+          track_name: song.title,
+          album_name: song.album,
+          duration: String(song.duration),
+        }),
+      signal,
+    );
+    first = chooseLyrics([cached], song);
+  }
   const title = song.title.replace(/\s*[([]?(?:feat\.?|ft\.)\s.+$/i, "");
   const artist = primary(song.artist);
   if (
     !first?.syncedLyrics &&
     (title !== song.title || artist !== song.artist)
   ) {
-    return (await search(artist, title).catch(() => null)) || first;
+    const next = await search(artist, title).catch(() => null);
+    if (next?.syncedLyrics || !first) first = next;
   }
-  return first;
+  return first || plain;
 }
 
 async function musixmatch(song, signal) {

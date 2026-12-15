@@ -27,14 +27,23 @@ import { toast } from "sonner";
 import supabase from "@/utils/supabase";
 import { Player } from "./deckContext";
 import { useAppContext } from "@/context/AppContext";
-import { Track, key, resolveTrack, address } from "./musicSource";
+import { YouTubePlayback, type YouTubeControls } from "./YouTubePlayback";
+import {
+  Track,
+  key,
+  resolveTrack,
+  address,
+  recordingKey,
+  withYouTube,
+  rememberRelease,
+} from "./musicSource";
 import "./Deck.css";
 import { Words } from "./MusicLyrics";
 import { MusicFinder } from "./MusicFinder";
-import { appleSearch, norm } from "./musicSource";
+import { appleSearch } from "./musicSource";
 function ApplePlayer({ song }: { song: Track }) {
   const result = useQuery({
-    queryKey: ["apple-embed", key(song), song.apple],
+    queryKey: ["apple-embed", recordingKey(song), song.apple],
     retry: 1,
     queryFn: async () => {
       if (song.apple) return song.apple;
@@ -42,8 +51,9 @@ function ApplePlayer({ song }: { song: Track }) {
       return (
         data.find(
           (x) =>
-            norm(x.title) === norm(song.title) &&
-            norm(x.artist) === norm(song.artist),
+            key(x) === key(song) &&
+            (!song.duration ||
+              Math.abs((x.duration || 0) - song.duration) <= 2),
         )?.apple || null
       );
     },
@@ -150,6 +160,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function applePlayer(t: Track) {
     if (!owner) return;
     seq.current++;
+    youtube.current?.pauseVideo();
     el.current?.pause();
     el.current?.removeAttribute("src");
     el.current?.load();
@@ -159,11 +170,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     load(false);
     setQueue([t]);
     setPos(0);
-    show(t);
+    show({ ...t, video: undefined });
     expand("Apple Music");
   }
   const el = useRef<HTMLAudioElement>(null);
   const seq = useRef(0);
+  const youtube = useRef<YouTubeControls | null>(null);
+  const [videoRun, setVideoRun] = useState(0);
+  const logged = useRef(0);
   const [song, show] = useState<Track>();
   const [queue, setQueue] = useState<Track[]>([]);
   const [pos, setPos] = useState(0);
@@ -177,12 +191,20 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const [volume, level] = useState(1);
   const [error, fail] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
+  const hasSong = !!song;
+  const mini = !!song?.video && !mode;
+  const endedVideo = useRef(false);
   useEffect(() => {
-    if (mode) modal.current?.showModal();
-    else modal.current?.close();
-  }, [mode]);
+    const dialog = modal.current;
+    if (!dialog) return;
+    if (dialog.open && dialog.matches(":modal") !== !!mode) dialog.close();
+    if (mode && !dialog.open) dialog.showModal();
+    else if (mini && !dialog.open) dialog.show();
+    else if (!mode && !mini) dialog.close();
+  }, [mode, mini, hasSong]);
   const close = useCallback(() => {
     seq.current++;
+    youtube.current?.pauseVideo();
     const a = el.current!;
     a.pause();
     a.removeAttribute("src");
@@ -200,33 +222,64 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     localFiles.clear();
   }, [allowed, close, localFiles, user?.id]);
   function seek(t: number) {
+    if (song?.video) {
+      if (error || !youtube.current || endedVideo.current) return;
+      const target = Math.max(0, Math.min(duration, t));
+      youtube.current?.seekTo(target, true);
+      tick(target);
+      return;
+    }
     const a = el.current!;
     if (Number.isFinite(a.duration)) {
       a.currentTime = Math.max(0, Math.min(a.duration, t));
       tick(a.currentTime);
     }
   }
-  async function start(t: Track, rows: Track[], i: number) {
+  async function start(
+    t: Track,
+    rows: Track[],
+    i: number,
+    previewOnly = false,
+  ) {
     if (mode === "Apple Music") expand("Текст");
     const n = ++seq.current,
       a = el.current!;
+    youtube.current?.pauseVideo();
     a.pause();
     run(false);
     a.removeAttribute("src");
     a.load();
     setQueue(rows);
     setPos(i);
-    show(t);
+    endedVideo.current = false;
+    show({ ...t, video: undefined });
     load(true);
     tick(0);
     length(0);
     fail("");
-    const local = localFiles.get(key(t));
-    const r = local
-      ? { ...t, local: true, full: local.url, fileId: local.id }
-      : await resolveTrack(t, !!owner);
+    const local = localFiles.get(recordingKey(t));
+    const base = local
+      ? {
+          ...t,
+          video: undefined,
+          local: true,
+          full: local.url,
+          fileId: local.id,
+        }
+      : await resolveTrack(t);
+    if (n !== seq.current) return;
+    const r = previewOnly
+      ? { ...base, video: undefined }
+      : await withYouTube(base);
     if (n !== seq.current) return;
     show(r);
+    if (r.video) {
+      setVideoRun(n);
+      length(r.video.duration);
+      if (!mode || mode === "Apple Music" || mode === "YouTube")
+        expand("Текст");
+      return;
+    }
     // A stalled CDN request must not leave the player permanently disabled.
     const timer = window.setTimeout(() => {
       if (n !== seq.current) return;
@@ -256,12 +309,17 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }
     if (n !== seq.current) return;
     load(false);
-    if (r.local) return;
+    if (!r.local) void remember(r, n);
+  }
+  async function remember(t: Track, n: number) {
+    if (logged.current === n || seq.current !== n) return;
+    logged.current = n;
     const {
       data: { session },
     } = await supabase.auth.getSession();
     if (n === seq.current && session && session.user.id === user?.id) {
       const uid = session.user.id;
+      rememberRelease(uid, t);
       const { error } = await supabase.from("user_music").upsert(
         {
           user_id: uid,
@@ -278,6 +336,15 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function toggle() {
     const a = el.current!;
     if (!song) return;
+    if (song.video && !error) {
+      if (endedVideo.current) {
+        void start(song, queue, pos);
+        return;
+      }
+      if (running) youtube.current?.pauseVideo();
+      else youtube.current?.playVideo();
+      return;
+    }
     if (mode === "Apple Music") expand("Текст");
     if (error || !a.src) {
       void start(song, queue, pos);
@@ -289,6 +356,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function step(delta: number, auto = false) {
     if (!queue.length) return;
     if (auto && repeat === 2) {
+      if (song?.video) {
+        void start(song, queue, pos);
+        return;
+      }
       seek(0);
       void el.current?.play();
       return;
@@ -303,9 +374,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     void start(queue[i], queue, i);
   }
   const same = (t: Track) =>
-    !!song && key(song) === key(t) && (!t.full || t.full === song.full);
+    !!song &&
+    (recordingKey(song) === recordingKey(t) ||
+      (!!queue[pos] && recordingKey(queue[pos]) === recordingKey(t)));
   function play(t: Track, rows: Track[]) {
-    if (same(t) && !error && el.current?.src) {
+    if (same(t) && !error && (song?.video || el.current?.src)) {
       toggle();
       return;
     }
@@ -363,6 +436,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       <span>{clock(time)}</span>
       <input
         aria-label="Позиция"
+        disabled={!!error || !duration}
         type="range"
         min={0}
         max={duration || 1}
@@ -374,12 +448,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       <span>{clock(duration)}</span>
     </div>
   );
+  function setVolume(value: number) {
+    el.current!.volume = value;
+    youtube.current?.setVolume(Math.round(value * 100));
+    level(value);
+  }
   const vol = (
     <div className="rxVol">
-      <button
-        title="Звук"
-        onClick={() => level((el.current!.volume = volume ? 0 : 1))}
-      >
+      <button title="Звук" onClick={() => setVolume(volume ? 0 : 1)}>
         {volume ? <Volume2 /> : <VolumeX />}
       </button>
       <input
@@ -389,7 +465,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         step=".01"
         style={{ backgroundSize: volume * 100 + "% 100%" }}
         value={volume}
-        onChange={(e) => level((el.current!.volume = +e.target.value))}
+        onChange={(e) => setVolume(+e.target.value)}
       />
     </div>
   );
@@ -404,9 +480,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             : (song?.artist ? song.artist + " · " : "") +
               (song?.local
                 ? "С устройства"
-                : song?.full
-                  ? "Audius · целиком"
-                  : "Превью"))}
+                : song?.video
+                  ? "YouTube"
+                  : song?.full
+                    ? "Audius · целиком"
+                    : "Превью"))}
       </small>
     </div>
   );
@@ -420,8 +498,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         applePlayer,
         openFiles: () => picker.current?.click(),
         lyrics: (t, rows) => {
-          if (!same(t) || error || !el.current?.src || el.current.paused)
-            play(t, rows);
+          if (!same(t) || error || !running) play(t, rows);
           expand("Текст");
         },
       }}
@@ -441,9 +518,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       />
       <audio
         ref={el}
-        onSeeked={(e) => tick(e.currentTarget.currentTime)}
-        onTimeUpdate={(e) => tick(e.currentTarget.currentTime)}
+        onSeeked={(e) => !song?.video && tick(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => !song?.video && tick(e.currentTarget.currentTime)}
         onDurationChange={(e) =>
+          !song?.video &&
           length(
             Number.isFinite(e.currentTarget.duration)
               ? e.currentTarget.duration
@@ -451,14 +529,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
           )
         }
         onPlaying={() => {
+          if (song?.video) return;
           run(true);
           load(false);
         }}
         onPause={(e) => {
+          if (song?.video) return;
           run(false);
           tick(e.currentTarget.currentTime);
         }}
-        onEnded={() => step(1, true)}
+        onEnded={() => !song?.video && step(1, true)}
         onError={() => {
           if (el.current?.getAttribute("src")) {
             run(false);
@@ -499,7 +579,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
               </button>
             </div>
           </div>
-          <dialog ref={modal} onCancel={() => expand("")}>
+          <dialog
+            ref={modal}
+            className={mini ? "rxMini" : ""}
+            onCancel={(event) => {
+              event.preventDefault();
+              expand("");
+            }}
+          >
             <div className="rxPanel">
               <header>
                 <button title="Свернуть" onClick={() => expand("")}>
@@ -520,19 +607,79 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                 </button>
               </header>
               <section>
-                <div className="rxArt">{cover}</div>
+                {song.video ? (
+                  <YouTubePlayback
+                    key={videoRun}
+                    video={song.video}
+                    volume={volume}
+                    controls={youtube}
+                    onFrame={(seconds, total, state) => {
+                      if (videoRun !== seq.current) return;
+                      tick(seconds);
+                      length(total);
+                      run(state === 1);
+                      load(false);
+                      if (state === 1) void remember(song, videoRun);
+                    }}
+                    onEnd={() => {
+                      if (videoRun !== seq.current) return;
+                      run(false);
+                      endedVideo.current = true;
+                      step(1, true);
+                    }}
+                    onFailure={(message) => {
+                      if (videoRun !== seq.current) return;
+                      run(false);
+                      load(false);
+                      if (song.preview && logged.current !== videoRun) {
+                        toast.info(
+                          "YouTube недоступен. Включаем превью этой записи.",
+                        );
+                        void start(song, queue, pos, true);
+                      } else fail(message);
+                    }}
+                  />
+                ) : (
+                  <div className="rxArt">{cover}</div>
+                )}
                 {meta}
                 {bar}
                 {transport}
+                {song.video && (
+                  <a
+                    className="rxVideoLink"
+                    href={"https://www.youtube.com/watch?v=" + song.video.id}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    YouTube · {song.video.channel} · {song.video.title}
+                  </a>
+                )}
+                {error && (
+                  <p role="alert" className="rxPlaybackError">
+                    {error}
+                  </p>
+                )}
                 <div className="rxSources">
+                  {song.video && song.preview && (
+                    <button onClick={() => start(song, queue, pos, true)}>
+                      Превью
+                    </button>
+                  )}
+                  {!song.local && (
+                    <button
+                      aria-pressed={mode === "YouTube"}
+                      onClick={() => expand("YouTube")}
+                    >
+                      <Search />
+                      Найти на YouTube
+                    </button>
+                  )}
                   {owner && (
                     <button
                       aria-pressed={mode === "Apple Music"}
                       onClick={() => {
-                        seq.current++;
-                        load(false);
-                        el.current?.pause();
-                        expand("Apple Music");
+                        applePlayer(song);
                       }}
                     >
                       <Music />
@@ -547,9 +694,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
-                      const old = localFiles.get(key(song));
+                      const old = localFiles.get(recordingKey(song));
                       if (old) URL.revokeObjectURL(old.url);
-                      localFiles.set(key(song), {
+                      localFiles.set(recordingKey(song), {
                         url: URL.createObjectURL(f),
                         id: f.size + "-" + f.lastModified,
                       });
@@ -592,16 +739,27 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                 </nav>
                 {mode === "Apple Music" && owner ? (
                   <ApplePlayer song={song} />
+                ) : mode === "YouTube" ? (
+                  <MusicFinder
+                    compact
+                    key={"youtube-" + recordingKey(song)}
+                    initialFilter="YouTube"
+                    initial={song.artist + " " + song.title}
+                  />
                 ) : mode === "Поиск" ? (
                   <MusicFinder compact />
                 ) : mode === "Текст" ? (
-                  !song.full && !song.preview ? (
+                  !song.video && !song.full && !song.preview && loading ? (
                     <p>{error || "Загружаем трек…"}</p>
                   ) : song.full && !duration ? (
                     <p>{error || "Определяем длительность…"}</p>
                   ) : (
                     <Words
-                      key={key(song) + (song.full || song.preview || "")}
+                      key={
+                        key(song) +
+                        (song.video?.id || song.full || song.preview || "")
+                      }
+                      videoTime={song.video ? time : undefined}
                       song={
                         song.full && duration
                           ? { ...song, duration: Math.round(duration) }

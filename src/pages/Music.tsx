@@ -40,6 +40,8 @@ import {
   request,
   audius,
   resolveTrack,
+  releaseFor,
+  rememberRelease,
 } from "./musicSource";
 import { useDeck } from "./deckContext";
 type Entry = Omit<Track, "id"> & {
@@ -56,7 +58,7 @@ async function catalog(
   genre: string,
   q: string,
 ): Promise<Track[]> {
-  if (tab === "Обзор") return audius("");
+  if (tab === "Обзор") return request("chart=deezer").catch(() => audius(""));
   if (tab === "Целиком") return audius(q);
   if (tab === "Артист") {
     const sets = await Promise.allSettled([audius(q), search(q)]);
@@ -104,7 +106,10 @@ async function library(uid: string) {
     supabase.from("music_lists").select("*").eq("user_id", uid).order("name"),
   ]);
   if (tracks.error || lists.error) throw Error();
-  return { tracks: tracks.data as Entry[], lists: lists.data as List[] };
+  return {
+    tracks: (tracks.data as Entry[]).map((t) => releaseFor(uid, t)),
+    lists: lists.data as List[],
+  };
 }
 const sections = ["Слушаю", "На потом", "Мои оценки", "История", "Все треки"];
 export default function MusicPage() {
@@ -140,14 +145,33 @@ export default function MusicPage() {
       artist,
       trackTitle,
       params.get("source"),
-      deck.premium,
+      params.get("duration"),
+      params.get("album"),
     ],
     enabled: tab === "Трек",
     queryFn: () =>
-      resolveTrack(
-        { artist, title: trackTitle, aid: params.get("id") || undefined },
-        deck.premium || params.get("source") === "audius",
-      ),
+      resolveTrack({
+        artist,
+        title: trackTitle,
+        aid:
+          params.get("source") === "audius"
+            ? params.get("id") || undefined
+            : undefined,
+        youtubeId:
+          params.get("source") === "youtube"
+            ? params.get("id") || undefined
+            : undefined,
+        appleId:
+          params.get("source") === "apple"
+            ? params.get("id") || undefined
+            : undefined,
+        id:
+          params.get("source") === "deezer"
+            ? Number(params.get("id")) || undefined
+            : undefined,
+        duration: Number(params.get("duration")) || undefined,
+        album: params.get("album") || undefined,
+      }),
   });
   const single = detail.data;
   const artistURL = (artist: string) =>
@@ -238,6 +262,7 @@ export default function MusicPage() {
       .select()
       .single();
     if (error) throw error;
+    rememberRelease(uid, t);
     return data as Entry;
   }
   async function mutate(action: () => Promise<unknown>, vote = false) {
@@ -279,6 +304,7 @@ export default function MusicPage() {
   }
   async function toggle(l: List, t: Track) {
     const entry = entries.get(key(t)) || (await save(t, {}));
+    if (!l.tracks.includes(entry.id)) rememberRelease(uid, t);
     const ids = l.tracks.includes(entry.id)
       ? l.tracks.filter((id) => id !== entry.id)
       : [...l.tracks, entry.id];
@@ -413,9 +439,15 @@ export default function MusicPage() {
               <section className="mxFeature">
                 <img src="/music-hero.png" alt="" />
                 <div>
-                  <a target="_blank" rel="noreferrer" href="https://audius.co">
-                    Audius <ArrowUpRight />
-                  </a>
+                  {first && (
+                    <a
+                      target="_blank"
+                      rel="noreferrer"
+                      href="https://audius.co"
+                    >
+                      Audius <ArrowUpRight />
+                    </a>
+                  )}
                   <h2>
                     {first || featured.isLoading ? (
                       <>
@@ -424,9 +456,9 @@ export default function MusicPage() {
                       </>
                     ) : (
                       <>
-                        Хиты
+                        В центре
                         <br />
-                        недели
+                        внимания
                       </>
                     )}
                     <span>.</span>
@@ -523,7 +555,7 @@ export default function MusicPage() {
                 <br />
                 <button onClick={() => play(single)}>
                   {isPlaying(single) ? <Pause /> : <Play />}
-                  {single.full ? "Целиком" : "Превью"}
+                  {isPlaying(single) ? "Пауза" : "Слушать"}
                 </button>
                 <button onClick={() => deck.lyrics(single, [single])}>
                   <Mic2 />
@@ -630,7 +662,7 @@ export default function MusicPage() {
           <div className="mxTop">
             <h2>
               {home
-                ? "Хиты недели"
+                ? "Популярные треки"
                 : tab === "Трек"
                   ? "Ещё от " + artist
                   : tab === "Целиком" && !q
@@ -727,7 +759,14 @@ export default function MusicPage() {
                     <b>{t.title}</b>
                     <small>
                       {t.artist}
-                      {t.full ? " · Audius" : t.preview ? " · Превью" : ""}
+                      {t.full
+                        ? " · Audius"
+                        : t.duration
+                          ? " · " +
+                            Math.floor(t.duration / 60) +
+                            ":" +
+                            String(t.duration % 60).padStart(2, "0")
+                          : ""}
                     </small>
                   </Link>
                   <small className="mxTime">
