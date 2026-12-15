@@ -45,18 +45,20 @@ const Layout = () => {
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [scrollPosition, setScrollPosition] = useState(0);
   const location = useLocation();
+  const {allowed: musicAllowed}=useMusicAccess();
+  const musicPage = location.pathname.startsWith('/music') || location.pathname === '/lists/music';
   const navigate = useNavigate();
   useEffect(() => {
-    if (!location.pathname.startsWith('/lists')) return;
+    if (!location.pathname.startsWith('/lists') && !musicPage) return;
     const nav = document.getElementById('mobile-nav-scroll');
-    const active = nav?.querySelector<HTMLAnchorElement>('a[href="/lists"]');
+    const active = nav?.querySelector<HTMLAnchorElement>(musicPage ? 'a[href="/music"]' : 'a[href="/lists"]');
     if (nav && active && nav.clientWidth) {
       const left = nav.scrollLeft + active.getBoundingClientRect().left - nav.getBoundingClientRect().left
         - (nav.clientWidth - active.clientWidth) / 2;
       nav.scrollLeft = left;
       setScrollPosition(left);
     }
-  }, [location.pathname]);
+  }, [location.pathname, musicAllowed, musicPage]);
 
   // Вернулись из OAuth или по magic-ссылке из письма с незавершённым
   // QR-подтверждением — везём обратно на экран approve, раз сессия уже есть.
@@ -88,9 +90,9 @@ const Layout = () => {
   }, [location.pathname, navigate]);
 
   // Основные разделы для всех обычных зрителей
-  const {allowed: musicAllowed}=useMusicAccess();
   const baseNavItems = [
     { icon: Home, label: 'Home', path: '/' },
+    ...(musicAllowed ? [{ icon: Music, label: 'Music', path: '/music' }] : []),
     { icon: Film, label: 'Movies', path: '/movies' },
     { icon: Film, label: 'Explore', path: '/explore-movies' },
     { icon: Tv, label: 'Series', path: '/series' },
@@ -99,7 +101,6 @@ const Layout = () => {
     { icon: Bookmark, label: 'Bookmarks', path: '/bookmarks' },
     { icon: History, label: 'История', path: historyPath },
     { icon: Users, label: 'Друзья', path: '/friends' },
-    ...(musicAllowed ? [{ icon: Music, label: 'Music', path: '/music' }] : []),
     { icon: Book, label: 'Books', path: '/books' },
   ];
 
@@ -287,7 +288,7 @@ const Layout = () => {
   };
 
   return (
-    <div className="flex flex-col min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground">
+    <div className={`flex flex-col min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground ${musicPage ? "mxShell" : ""}`}>
       {/* Mobile Top Bar — удобный доступ к лого, истории, уведомлениям, сообщениям, теме и профилю */}
       <header className="md:hidden sticky top-0 z-40 px-3 pt-2 pb-2 bg-background/85 backdrop-blur-xl border-b border-border/60">
         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -425,10 +426,12 @@ const Layout = () => {
               />
             </Link>
 
+            {musicAllowed && <NavLink to="/music" className="lg:hidden flex items-center gap-2 text-white"><Music size={16} /> Music</NavLink>}
             <NavLink to="/lists" className="lg:hidden flex items-center gap-2 text-white"><Layers size={16} /> Lists</NavLink>
             <div className="hidden lg:flex items-center gap-0.5 min-w-0 overflow-x-auto scrollbar-hide">
               {[
                 { to: '/', icon: Home, label: 'Home' },
+                ...(musicAllowed ? [{ to: '/music', icon: Music, label: 'Music' }] : []),
                 { to: '/movies', icon: Film, label: 'Movies' },
                 { to: '/series', icon: Tv, label: 'Series' },
                 ...(isBetaEnabled ? [
@@ -439,7 +442,6 @@ const Layout = () => {
                 { to: '/games', icon: Gamepad, label: 'Games' },
                 { to: '/lists', icon: Layers, label: 'Lists' },
                 { to: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
-                ...(musicAllowed ? [{ to: '/music', icon: Music, label: 'Music' }] : []),
                 { to: '/books', icon: Book, label: 'Books' },
               ].map(({ to, icon: Icon, label, isBeta }) => (
                 <NavLink
@@ -633,7 +635,7 @@ const Layout = () => {
             <div className="flex items-center gap-1 px-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = location.pathname === item.path || 
+                const isActive = musicPage ? item.path === '/music' : location.pathname === item.path ||
                   (item.path !== '/' && location.pathname.startsWith(item.path));
                 
                 return (

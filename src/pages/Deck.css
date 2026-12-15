@@ -1,11 +1,13 @@
 .rxDeck,
 .rxDeck dialog {
   font:
-    500 14px/1.45 Inter,
+    500 14px/1.45 "Helvetica Neue",
+    Helvetica,
+    Arial,
     sans-serif;
-  color: white;
-  --muted: #a5a8ad;
-  --pink: #f4f4f5;
+  color: #17171b;
+  --muted: #65656f;
+  --red: #e4002b;
 }
 .rxDock,
 .rxPanel header,
@@ -29,15 +31,15 @@
 }
 .rxDeck button:hover,
 .rxDeck a:hover {
-  color: white;
-  background: #ffffff15;
+  color: #17171b;
+  background: #f1f1f4;
   transform: scale(1.035);
 }
 .rxDeck button:focus-visible {
-  outline: 2px solid #b5f4d2;
+  outline: 2px solid var(--red);
 }
 .rxDeck button[aria-pressed="true"] {
-  color: #b5f4d2;
+  color: var(--red);
 }
 .rxDeck svg {
   width: 19px;
@@ -52,8 +54,8 @@
   width: 100%;
   z-index: 58;
   padding: 12px clamp(16px, 2.8vw, 52px);
-  background: #101113fa;
-  border-top: 1px solid #ffffff18;
+  background: #fffffffa;
+  border-top: 1px solid #e4e4e8;
   backdrop-filter: blur(24px);
   display: grid;
   grid-template-columns: minmax(210px, 1fr) minmax(300px, 1.55fr) minmax(
@@ -108,15 +110,15 @@
   color: var(--muted);
 }
 .rxTransport button[aria-pressed="true"] {
-  color: #b5f4d2;
+  color: var(--red);
 }
 .rxTransport button:nth-child(n + 2):nth-child(-n + 4) svg {
   fill: currentColor;
 }
 .rxTransport .rxMain,
 .rxTransport .rxMain:hover {
-  background: white;
-  color: #111;
+  background: var(--red);
+  color: white;
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -130,8 +132,8 @@
 .rxDeck input[type="range"] {
   appearance: none;
   background:
-    linear-gradient(white, white) no-repeat left center,
-    #ffffff36;
+    linear-gradient(var(--red), var(--red)) no-repeat left center,
+    #dddde3;
   background-origin: content-box;
   background-clip: content-box;
   padding: 7px 0;
@@ -154,7 +156,7 @@
 .rxDeck dialog {
   margin: auto;
   padding: 0;
-  background: #141518;
+  background: #fff;
   width: min(1130px, 96vw);
   max-width: none;
   border-radius: 16px;
@@ -163,7 +165,7 @@
   overscroll-behavior: contain;
 }
 .rxDeck dialog::backdrop {
-  background: #05040ec7;
+  background: #16161866;
   backdrop-filter: blur(20px);
 }
 body:has(.rxDeck dialog[open]) {
@@ -195,7 +197,7 @@ body:has(.rxDock) main {
   place-items: center;
   max-width: min(355px, 42vh);
   border-radius: 9px;
-  background: #25272a;
+  background: #f7f7f8;
   box-shadow: 0 16px 40px #0004;
 }
 .rxArt img {
@@ -231,8 +233,8 @@ body:has(.rxDock) main {
   margin-bottom: 18px;
 }
 .rxPanel nav button[aria-pressed="true"] {
-  background: #ffffff16;
-  color: white;
+  background: #f1f1f4;
+  color: #17171b;
 }
 .rxPanel nav .rxVol {
   margin-left: auto;
@@ -242,7 +244,7 @@ body:has(.rxDock) main {
   height: clamp(260px, 54vh, 485px);
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #ffffff28 transparent;
+  scrollbar-color: #c8c8cc transparent;
   position: relative;
   white-space: pre-line;
   padding: 10px 8px 100px 0;
@@ -258,14 +260,14 @@ body:has(.rxDock) main {
   font-size: clamp(21px, 2.3vw, 33px);
   letter-spacing: -0.045em;
   line-height: 1.23;
-  color: #c6c7ca;
+  color: #66666e;
   opacity: 0.65;
-  transition: 0.35s;
+  transition: transform 0.2s;
   transform-origin: left;
 }
 .rxWords button[aria-current="true"] {
   opacity: 1;
-  color: white;
+  color: #17171b;
 
   transform: translateX(5px);
 }
@@ -274,7 +276,7 @@ body:has(.rxDock) main {
   padding: 6px;
 }
 .rxQueue > div:has([aria-pressed="true"]) {
-  background: #ffffff0b;
+  background: #f7f7f8;
   border-radius: 16px;
 }
 @media (max-width: 950px) {
@@ -288,7 +290,7 @@ body:has(.rxDock) main {
 }
 @media (max-width: 767px) {
   .rxDock {
-    bottom: calc(70px + env(safe-area-inset-bottom));
+    bottom: calc(80px + env(safe-area-inset-bottom));
     grid-template-columns: 1fr auto auto;
     gap: 0;
     padding: 6px 8px 18px;
@@ -377,24 +379,24 @@ body:has(.rxDock) main {
   padding: 5px;
 }
 .rxWords button {
-  font-family: Inter, sans-serif;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 .rxDeck input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: white;
+  background: var(--red);
 }
 .rxDeck input[type="range"]::-moz-range-thumb {
   border: none;
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: white;
+  background: var(--red);
 }
 .rxDeck input[type="range"]:hover {
-  background-image: linear-gradient(#b5f4d2, #b5f4d2);
+  background-image: linear-gradient(var(--red), var(--red));
 }
 .rxPanel nav button {
   font-weight: 600;
@@ -423,7 +425,7 @@ body:has(.rxDock) main {
 .rxApple p,
 .rxFind p {
   margin: 15px 0;
-  color: #acb0b8;
+  color: #616169;
 }
 .rxApple h3 {
   font-size: 24px;
@@ -441,22 +443,22 @@ body:has(.rxDock) main {
   gap: 12px;
 }
 .rxInput {
-  background: #202226;
-  color: #d7dadc;
+  background: #f7f7f8;
+  color: #131319;
   border-radius: 10px;
   padding: 0 15px;
   height: 54px;
-  border: 1px solid #ffffff15;
+  border: 1px solid #f1f1f4;
 }
 .rxInput:focus-within {
-  border-color: #ffffff90;
+  border-color: var(--red);
 }
 .rxInput input {
   background: none;
   flex: 1;
   min-width: 0;
   outline: none;
-  color: white;
+  color: #17171b;
 }
 .rxOptions {
   margin: 12px 0;
@@ -468,15 +470,15 @@ body:has(.rxDock) main {
   font-size: 13px;
 }
 .rxFind .rxOptions button[aria-pressed="true"] {
-  background: #fff;
-  color: #101113;
+  background: var(--red);
+  color: white;
 }
 .rxHit {
   padding: 7px 4px;
   border-radius: 8px;
 }
 .rxHit:hover {
-  background: #ffffff0b;
+  background: #f7f7f8;
 }
 .rxHit button {
   border-radius: 5px;
@@ -487,7 +489,7 @@ body:has(.rxDock) main {
   width: 46px;
   height: 46px;
   flex: none;
-  background: #ffffff09;
+  background: #17171c;
 }
 .rxHit img {
   position: absolute;
@@ -519,12 +521,12 @@ body:has(.rxDock) main {
   text-overflow: ellipsis;
 }
 .rxHitName small {
-  color: #a7a9b1;
+  color: #66666d;
   font-size: 13px;
 }
 .rxHit .rxAM {
   font-size: 12px;
-  color: #b5f4d2;
+  color: var(--red);
 }
 .rxCompact .rxHits {
   overflow: auto;
@@ -583,5 +585,144 @@ body:has(.rxDock) main {
   }
   .rxDeck .rxDock {
     padding-inline: 10px;
+  }
+}
+
+.mxShell,
+.mxShell main,
+.rxDeck,
+.rxDeck dialog {
+  color-scheme: light;
+}
+.mxShell,
+.mxShell main {
+  background: white;
+  color: #17171b;
+}
+.mxShell > nav {
+  background: white;
+}
+.mxShell > nav > div > div {
+  background: #18181b;
+  box-shadow: none;
+  color: white;
+}
+.mxShell #mobile-nav-scroll a[href="/music"] {
+  color: #e4002b;
+  background: #fff;
+}
+.mxShell > div:has(#mobile-nav-scroll) {
+  background: white;
+  color: #16161b;
+  border-color: #eee;
+}
+.mxShell #mobile-nav-scroll a:not([href="/music"]) {
+  color: #64646b;
+}
+.mxGate {
+  margin: auto;
+  max-width: 1080px;
+  min-height: 72vh;
+  display: flex;
+  align-items: center;
+  flex-direction: row-reverse;
+  gap: 6%;
+  padding: 36px;
+}
+.mxGate img {
+  width: 54%;
+}
+.mxGate h1 {
+  font:
+    700 clamp(34px, 5vw, 65px)/1 "Helvetica Neue",
+    Helvetica,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.06em;
+  margin: 18px 0;
+}
+.mxGate strong,
+.mxGate a,
+.mxGate button {
+  color: #e4002b;
+}
+.mxGate p {
+  color: #66666d;
+  font-size: 16px;
+}
+.mxGate > div > div {
+  justify-content: flex-start;
+  margin-top: 20px;
+  font-size: 16px;
+}
+.rxDeck .rxWords button[aria-current="true"],
+.rxPanel nav button[aria-pressed="true"] {
+  color: var(--red);
+}
+.rxDeck .rxWords button {
+  width: 100%;
+  white-space: pre-line;
+}
+.rxDeck .rxWords button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.rxLyricTools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.rxLyricTools span {
+  margin-right: auto;
+}
+.rxLyricTools button {
+  padding: 6px 8px;
+  background: #f7f7f8;
+  gap: 5px;
+}
+.rxLyricTools svg {
+  width: 15px;
+  height: 15px;
+}
+.rxPanel .rxWords {
+  overflow-wrap: anywhere;
+}
+.rxDeck .rxSources {
+  flex-wrap: wrap;
+}
+.rxDock .rxNow {
+  overflow: hidden;
+}
+.rxWords button[aria-current="true"] {
+  transform: translateX(3px);
+}
+@media (max-width: 767px) {
+  .mxGate {
+    flex-direction: column;
+    gap: 24px;
+    align-items: stretch;
+    padding: 32px 18px;
+  }
+  .mxGate img {
+    width: 100%;
+  }
+  .rxPanel nav .rxVol {
+    display: none;
+  }
+  .rxPanel:has(.rxWords) .rxArt {
+    max-width: min(125px, 15vh);
+  }
+  .rxDeck .rxPanel .rxWords {
+    height: 38dvh;
+  }
+  .rxDeck .rxSources button {
+    padding: 6px;
+  }
+  .rxLyricTools {
+    font-size: 12px;
   }
 }

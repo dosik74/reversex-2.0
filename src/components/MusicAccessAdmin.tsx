@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Music2 } from "lucide-react";
 const modes = {
   closed: "Закрыто для всех",
+  premium: "Premium",
   selected: "Только выбранным",
   everyone: "Всем",
 };
@@ -72,9 +73,11 @@ export default function MusicAccessAdmin() {
           <p className="text-sm text-gray-300">
             {data.mode === "closed"
               ? "Раздел закрыт, включая Premium и администраторов. Для доступа по списку выберите «Только выбранным»."
-              : data.mode === "everyone"
-                ? "Раздел открыт всем, включая гостей. Личные плейлисты остаются приватными."
-                : "Раздел открыт только аккаунтам из списка ниже."}
+              : data.mode === "premium"
+                ? "Музыка доступна пользователям с активным Premium и администраторам."
+                : data.mode === "everyone"
+                  ? "Раздел открыт всем, включая гостей. Личные плейлисты остаются приватными."
+                  : "Раздел открыт только аккаунтам из списка ниже."}
           </p>
           <h3 className="font-medium">
             Выбранные пользователи · {data.users.length}

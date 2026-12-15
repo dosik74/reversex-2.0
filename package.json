@@ -18,6 +18,7 @@
     "cap:build": "npm run build && capacitor build android",
     "cap:sync": "npm run build && capacitor sync android",
     "cap:open": "capacitor open android",
+    "test:music": "node tests/music.mjs",
     "test:lists": "node tests/custom-lists.mjs"
   },
   "dependencies": {
@@ -74,6 +75,7 @@
     "i18next": "^25.6.0",
     "input-otp": "^1.4.2",
     "lucide-react": "^0.462.0",
+    "music-metadata": "^13.5.1",
     "next-themes": "^0.3.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

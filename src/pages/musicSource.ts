@@ -13,8 +13,9 @@ export type Track = {
   album?: string;
   apple?: string;
   aid?: string;
-  id?: number;
+  id?: number | string;
   local?: boolean;
+  fileId?: string;
 };
 export const key = (t: Track) =>
   [t.artist, t.title].map((x) => x.trim().toLowerCase()).join("\x1f");
@@ -23,7 +24,7 @@ export const address = (t: Track) =>
   new URLSearchParams({
     artist: t.artist,
     title: t.title,
-    ...(t.full ? { source: "audius", id: t.aid || "" } : {}),
+    ...(t.aid ? { source: "audius", id: t.aid || "" } : {}),
   });
 export async function request(path: string) {
   const {
@@ -32,7 +33,7 @@ export async function request(path: string) {
   const r = await fetch("/api/music?" + path, {
     cache: "no-store",
     headers: session ? { Authorization: "Bearer " + session.access_token } : {},
-    signal: AbortSignal.timeout(11000),
+    signal: AbortSignal.timeout(17500),
   });
   if (!r.ok) throw Error();
   return r.json();
@@ -62,6 +63,7 @@ export async function resolveTrack(t: Track, premium: boolean) {
     rows.find(
       (x) =>
         norm(x.title) === norm(t.title) &&
+        (!t.duration || !x.duration || Math.abs(t.duration - x.duration) <= 2) &&
         [norm(artist), norm(t.artist)].includes(norm(x.artist)),
     );
   const [full, clip] = await Promise.all([

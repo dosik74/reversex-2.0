@@ -1,5 +1,6 @@
 import { useMusicAccess } from "@/components/MusicAccess";
-import { useEffect, useRef, useState, ReactNode } from "react";
+import { MusicCover } from "./MusicCover";
+import { useCallback, useEffect, useRef, useState, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,7 +8,6 @@ import {
   Music,
   FolderOpen,
   ChevronDown,
-  Disc3,
   ListMusic,
   Mic2,
   Pause,
@@ -29,6 +29,7 @@ import { Player } from "./deckContext";
 import { useAppContext } from "@/context/AppContext";
 import { Track, key, resolveTrack, address } from "./musicSource";
 import "./Deck.css";
+import { Words } from "./MusicLyrics";
 import { MusicFinder } from "./MusicFinder";
 import { appleSearch, norm } from "./musicSource";
 function ApplePlayer({ song }: { song: Track }) {
@@ -89,159 +90,6 @@ function ApplePlayer({ song }: { song: Track }) {
 
 const clock = (n: number) =>
   Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
-type RecordLrc = {
-  artistName: string;
-  trackName: string;
-  duration: number;
-  syncedLyrics: string;
-  plainLyrics: string;
-  instrumental: boolean;
-};
-function Words({
-  song,
-  time,
-  seek,
-}: {
-  song: Track;
-  time: number;
-  seek: (t: number) => void;
-}) {
-  const storage =
-    "rx-offset-2:" +
-    key(song) +
-    ":" +
-    (song.local
-      ? "file"
-      : song.aid || song.id || song.preview?.split("?")[0] || "");
-  const [offset, update] = useState<number | null>(() => {
-    try {
-      const raw = localStorage.getItem(storage);
-      if (raw !== null && Number.isFinite(+raw)) return Number(raw);
-    } catch {
-      /* private browsing */
-    }
-    return song.full ? 0 : null;
-  });
-  function setOffset(value: number | null) {
-    update(value);
-    try {
-      if (value === null) localStorage.removeItem(storage);
-      else localStorage.setItem(storage, String(value));
-    } catch {
-      /* session only */
-    }
-  }
-  const result = useQuery({
-    queryKey: ["lrc", song.artist, song.title, song.duration],
-    retry: 1,
-    staleTime: 3600000,
-    queryFn: async ({ signal }) => {
-      const res = await fetch(
-        "https://lrclib.net/api/search?" +
-          new URLSearchParams({
-            artist_name: song.artist,
-            track_name: song.title,
-          }),
-        { signal },
-      );
-      if (!res.ok) throw Error();
-      const data: RecordLrc[] = await res.json();
-      return (
-        data
-          .filter(
-            (r) =>
-              norm(r.artistName) === norm(song.artist) &&
-              norm(r.trackName) === norm(song.title) &&
-              (!song.duration || Math.abs(song.duration - r.duration) < 5),
-          )
-          .sort(
-            (a, b) =>
-              Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics) ||
-              Math.abs((song.duration || 0) - a.duration) -
-                Math.abs((song.duration || 0) - b.duration),
-          )[0] || null
-      );
-    },
-  });
-  const lines = (result.data?.syncedLyrics || "")
-    .split("\n")
-    .flatMap((line) => {
-      const text = line.replace(/^(?:\[\d+:\d+(?:\.\d+)?\])+/, "").trim();
-      return text
-        ? Array.from(line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g), (m) => ({
-            at: +m[1] * 60 + Number(m[2]),
-            text,
-          }))
-        : [];
-    })
-    .sort((a, b) => a.at - b.at);
-  const index =
-    offset === null
-      ? -1
-      : lines.reduce((prev, l, i) => (time + offset >= l.at ? i : prev), -1);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = box.current?.querySelector<HTMLElement>("[aria-current=true]");
-    if (el && box.current)
-      box.current.scrollTo({
-        top: el.offsetTop - box.current.clientHeight * 0.36,
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "instant"
-          : "smooth",
-      });
-  }, [index]);
-  if (result.isLoading) return <p>Ищем текст…</p>;
-  if (result.isError)
-    return (
-      <button onClick={() => result.refetch()}>
-        Повторить загрузку текста
-      </button>
-    );
-  if (!lines.length)
-    return (
-      <div className="rxWords">
-        {result.data?.instrumental
-          ? "Инструментальная запись"
-          : result.data?.plainLyrics || "Для этой версии нет текста в LRCLIB."}
-      </div>
-    );
-  return (
-    <>
-      <small>
-        {offset === null ? (
-          "Укажите строку, которая звучит. Привязка сохранится."
-        ) : (
-          <>
-            LRCLIB ·{" "}
-            <button onClick={() => setOffset(offset - 0.2)}>−0,2 с</button>{" "}
-            {offset.toFixed(1)} с{" "}
-            <button onClick={() => setOffset(offset + 0.2)}>+0,2 с</button>{" "}
-            {song.full ? (
-              <button onClick={() => setOffset(0)}>Сброс</button>
-            ) : (
-              <button onClick={() => setOffset(null)}>Привязать заново</button>
-            )}
-          </>
-        )}
-      </small>
-      <div className="rxWords" ref={box}>
-        {lines.map((line, i) => (
-          <button
-            key={i}
-            aria-current={index === i}
-            onClick={() =>
-              offset === null
-                ? setOffset(line.at - time)
-                : seek(line.at - offset)
-            }
-          >
-            {line.text}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
 export function MusicProvider({ children }: { children: ReactNode }) {
   const { allowed } = useMusicAccess();
   const { user } = useAppContext();
@@ -257,10 +105,44 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   });
   const cache = useQueryClient();
   const file = useRef<HTMLInputElement>(null);
-  const [localFiles] = useState(() => new Map<string, string>());
+  const picker = useRef<HTMLInputElement>(null);
+  const ownedUrls = useRef(new Set<string>());
+  function releaseFiles() {
+    ownedUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    ownedUrls.current.clear();
+  }
+  async function openFiles(files: File[]) {
+    if (!files.length || !allowed) return;
+    const version = seq.current;
+    const metadata = await import("music-metadata").catch(() => null);
+    const rows: Track[] = [];
+    for (const f of files) {
+      const parts = f.name.replace(/\.[^.]*$/, "").split(/\s+[-–—]\s+/);
+      const info = await metadata
+        ?.parseBlob(f, { skipCovers: true })
+        .catch(() => null);
+      if (version !== seq.current) return;
+      const full = URL.createObjectURL(f);
+      ownedUrls.current.add(full);
+      rows.push({
+        local: true,
+        full,
+        fileId: f.size + "-" + f.lastModified,
+        artist: info?.common.artist || (parts.length > 1 ? parts.shift() : ""),
+        title: info?.common.title || parts.join(" - "),
+        album: info?.common.album,
+      });
+    }
+    expand("Текст");
+    void start(rows[0], rows, 0);
+  }
+  const [localFiles] = useState(
+    () => new Map<string, { url: string; id: string }>(),
+  );
   useEffect(
     () => () => {
-      localFiles.forEach((url) => URL.revokeObjectURL(url));
+      releaseFiles();
+      localFiles.forEach(({ url }) => URL.revokeObjectURL(url));
       localFiles.clear();
     },
     [localFiles],
@@ -299,38 +181,24 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (mode) modal.current?.showModal();
     else modal.current?.close();
   }, [mode]);
-  useEffect(() => {
-    if (!running || mode !== "Текст") return;
-    let frame = 0,
-      last = 0;
-    function sync(now: number) {
-      if (now - last >= 60 && el.current) {
-        tick(el.current.currentTime);
-        last = now;
-      }
-      frame = requestAnimationFrame(sync);
-    }
-    frame = requestAnimationFrame(sync);
-    return () => cancelAnimationFrame(frame);
-  }, [running, mode]);
-  function close() {
+  const close = useCallback(() => {
     seq.current++;
     const a = el.current!;
     a.pause();
     a.removeAttribute("src");
     a.load();
+    releaseFiles();
+    run(false);
     expand("");
     show(undefined);
     load(false);
     setQueue([]);
-  }
+  }, []);
   useEffect(() => {
-    if (!allowed) {
-      close();
-      localFiles.forEach((url) => URL.revokeObjectURL(url));
-      localFiles.clear();
-    }
-  }, [allowed, localFiles]);
+    close();
+    localFiles.forEach(({ url }) => URL.revokeObjectURL(url));
+    localFiles.clear();
+  }, [allowed, close, localFiles, user?.id]);
   function seek(t: number) {
     const a = el.current!;
     if (Number.isFinite(a.duration)) {
@@ -343,6 +211,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const n = ++seq.current,
       a = el.current!;
     a.pause();
+    run(false);
     a.removeAttribute("src");
     a.load();
     setQueue(rows);
@@ -354,20 +223,36 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     fail("");
     const local = localFiles.get(key(t));
     const r = local
-      ? { ...t, local: true, full: local }
+      ? { ...t, local: true, full: local.url, fileId: local.id }
       : await resolveTrack(t, !!owner);
     if (n !== seq.current) return;
     show(r);
+    // A stalled CDN request must not leave the player permanently disabled.
+    const timer = window.setTimeout(() => {
+      if (n !== seq.current) return;
+      seq.current++;
+      a.pause();
+      a.removeAttribute("src");
+      a.load();
+      load(false);
+      fail("Долгая загрузка. Нажмите «Играть», чтобы повторить.");
+    }, 18000);
     try {
       if (!r.full && !r.preview) throw Error();
       a.src = r.full || r.preview!;
       await a.play();
-    } catch {
+    } catch (e) {
       if (n === seq.current) {
         load(false);
-        fail("Запись недоступна. Выберите другой трек.");
+        fail(
+          e instanceof DOMException && e.name === "NotAllowedError"
+            ? "Нажмите «Играть» для запуска записи."
+            : "Запись недоступна. Выберите другой трек.",
+        );
       }
       return;
+    } finally {
+      window.clearTimeout(timer);
     }
     if (n !== seq.current) return;
     load(false);
@@ -375,7 +260,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    if (session) {
+    if (n === seq.current && session && session.user.id === user?.id) {
       const uid = session.user.id;
       const { error } = await supabase.from("user_music").upsert(
         {
@@ -420,7 +305,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const same = (t: Track) =>
     !!song && key(song) === key(t) && (!t.full || t.full === song.full);
   function play(t: Track, rows: Track[]) {
-    if (same(t) && !error) {
+    if (same(t) && !error && el.current?.src) {
       toggle();
       return;
     }
@@ -508,7 +393,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       />
     </div>
   );
-  const cover = song?.cover ? <img src={song.cover} alt="" /> : <Disc3 />;
+  const cover = <MusicCover src={song?.cover} />;
   const meta = (
     <div className="rxMeta">
       <b>{song?.title}</b>
@@ -516,8 +401,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         {error ||
           (loading
             ? "Загрузка…"
-            : song?.artist +
-              " · " +
+            : (song?.artist ? song.artist + " · " : "") +
               (song?.local
                 ? "С устройства"
                 : song?.full
@@ -534,9 +418,27 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         isPlaying: (t) => same(t) && running,
         premium: !!owner,
         applePlayer,
+        openFiles: () => picker.current?.click(),
+        lyrics: (t, rows) => {
+          if (!same(t) || error || !el.current?.src || el.current.paused)
+            play(t, rows);
+          expand("Текст");
+        },
       }}
     >
       {children}
+      <input
+        hidden
+        multiple
+        type="file"
+        ref={picker}
+        accept="audio/*"
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = "";
+          void openFiles(files);
+        }}
+      />
       <audio
         ref={el}
         onSeeked={(e) => tick(e.currentTarget.currentTime)}
@@ -552,10 +454,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
           run(true);
           load(false);
         }}
-        onPause={() => run(false)}
+        onPause={(e) => {
+          run(false);
+          tick(e.currentTarget.currentTime);
+        }}
         onEnded={() => step(1, true)}
         onError={() => {
           if (el.current?.getAttribute("src")) {
+            run(false);
             load(false);
             fail("Ошибка воспроизведения");
           }
@@ -599,9 +505,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                 <button title="Свернуть" onClick={() => expand("")}>
                   <ChevronDown />
                 </button>
-                <Link to={address(song)} onClick={() => expand("")}>
-                  Страница трека
-                </Link>
+                {song.local ? (
+                  <button onClick={() => picker.current?.click()}>
+                    <FolderOpen />
+                    Свои файлы
+                  </button>
+                ) : (
+                  <Link to={address(song)} onClick={() => expand("")}>
+                    Страница трека
+                  </Link>
+                )}
                 <button title="Закрыть плеер" onClick={close}>
                   <X />
                 </button>
@@ -635,8 +548,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                       const f = e.target.files?.[0];
                       if (!f) return;
                       const old = localFiles.get(key(song));
-                      if (old) URL.revokeObjectURL(old);
-                      localFiles.set(key(song), URL.createObjectURL(f));
+                      if (old) URL.revokeObjectURL(old.url);
+                      localFiles.set(key(song), {
+                        url: URL.createObjectURL(f),
+                        id: f.size + "-" + f.lastModified,
+                      });
                       e.target.value = "";
                       expand("Текст");
                       void start(song, queue, pos);
@@ -679,16 +595,22 @@ export function MusicProvider({ children }: { children: ReactNode }) {
                 ) : mode === "Поиск" ? (
                   <MusicFinder compact />
                 ) : mode === "Текст" ? (
-                  <Words
-                    key={key(song) + (song.full || song.preview || "")}
-                    song={
-                      song.full && duration
-                        ? { ...song, duration: Math.round(duration) }
-                        : song
-                    }
-                    time={time}
-                    seek={seek}
-                  />
+                  !song.full && !song.preview ? (
+                    <p>{error || "Загружаем трек…"}</p>
+                  ) : song.full && !duration ? (
+                    <p>{error || "Определяем длительность…"}</p>
+                  ) : (
+                    <Words
+                      key={key(song) + (song.full || song.preview || "")}
+                      song={
+                        song.full && duration
+                          ? { ...song, duration: Math.round(duration) }
+                          : song
+                      }
+                      audio={el}
+                      seek={seek}
+                    />
+                  )
                 ) : (
                   <div className="rxQueue">
                     {queue.map((t, i) => (

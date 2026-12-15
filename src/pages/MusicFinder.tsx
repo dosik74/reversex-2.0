@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Disc3, ListEnd, Play, Pause, Search, X } from "lucide-react";
+import { MusicCover } from "./MusicCover";
+import { Mic2, ListEnd, Play, Pause, Search, X } from "lucide-react";
 import { useDeck } from "./deckContext";
 import { search, appleSearch, audius, Track, norm } from "./musicSource";
 
@@ -45,7 +46,14 @@ export function MusicFinder({
     ...(am.data || []),
     ...(au.data || []),
   ]) {
-    const k = norm(t.artist) + "/" + norm(t.title);
+    const base = norm(t.artist) + "/" + norm(t.title);
+    const candidate = map.get(base);
+    const k =
+      candidate?.duration &&
+      t.duration &&
+      Math.abs(candidate.duration - t.duration) > 2
+        ? base + "/" + t.duration
+        : base;
     const prior = map.get(k);
     if (!prior) map.set(k, t);
     else if (t.apple && !prior.apple) map.set(k, { ...prior, apple: t.apple });
@@ -124,12 +132,12 @@ export function MusicFinder({
           )}
           <div className="rxHits">
             {rows.map((t) => (
-              <div className="rxHit" key={t.artist + t.title}>
+              <div className="rxHit" key={t.artist + t.title + t.duration}>
                 <button
                   title={"Слушать " + t.title}
                   onClick={() => deck.play(t, rows)}
                 >
-                  {t.cover ? <img alt="" src={t.cover} /> : <Disc3 />}
+                  <MusicCover src={t.cover} />
                   {deck.isPlaying(t) ? <Pause /> : <Play />}
                 </button>
                 <button
@@ -147,6 +155,12 @@ export function MusicFinder({
                     Apple Music
                   </button>
                 )}
+                <button
+                  title="Слушать с текстом"
+                  onClick={() => deck.lyrics(t, rows)}
+                >
+                  <Mic2 />
+                </button>
                 <button title="В очередь" onClick={() => deck.add(t)}>
                   <ListEnd />
                 </button>

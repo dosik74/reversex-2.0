@@ -1,9 +1,25 @@
+import { lyrics, previewOffset } from "./_music/lyrics.js";
 const sources = {
   ru: "https://onechart.ru/",
   spotify: "https://kworb.net/spotify/country/global_daily.html",
   billboard: "https://www.billboard.com/charts/hot-100/",
   deezer: "https://api.deezer.com/chart/0/tracks",
 };
+// Streamable versions with matching LRCLIB timestamps. Recheck availability on every load.
+const singAlong = [
+  "NkZGAa7",
+  "Wxpml",
+  "4kgNd",
+  "XPyPYpR",
+  "n1zqQ",
+  "lakvj0K",
+  "xkP5x",
+  "2JXM43",
+  "95Byj",
+  "QZEzlrV",
+  "4jQgE",
+  "v79Gp",
+];
 const cache = new Map();
 function clean(value) {
   return value
@@ -142,18 +158,55 @@ export default async function music(req, res) {
   }
   const params = new URL(req.url, "http://localhost").searchParams;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
+  if (params.has("lyrics") || params.has("offset")) {
+    try {
+      const id = params.get("offset");
+      if (id !== null) {
+        if (!/^\d{1,14}$/.test(id)) throw Error();
+        const offset = await cachedSearch("offset:" + id, () =>
+          previewOffset(id),
+        );
+        return res.end(JSON.stringify({ offset }));
+      }
+      const song = {
+        artist: params.get("artist")?.trim().slice(0, 300),
+        title: params.get("title")?.trim().slice(0, 300),
+        album: params.get("album")?.trim().slice(0, 300),
+        duration: Number(params.get("duration")) || 0,
+      };
+      if (
+        !song.artist ||
+        !song.title ||
+        song.duration < 0 ||
+        song.duration > 86400
+      ) {
+        res.statusCode = 400;
+        return res.end("{}");
+      }
+      const result = await cachedSearch("lyrics:" + JSON.stringify(song), () =>
+        lyrics(song),
+      );
+      return res.end(JSON.stringify(result));
+    } catch {
+      res.statusCode = 502;
+      return res.end("{}");
+    }
+  }
   if (params.has("audius")) {
     try {
       const term = params.get("audius").trim().slice(0, 160);
       const id = params.get("id");
-      const route =
-        id && /^[a-zA-Z0-9]{3,18}$/.test(id)
+      const featured = params.has("synced");
+      const route = featured
+        ? "?" + singAlong.map((id) => "id=" + id).join("&")
+        : id && /^[a-zA-Z0-9]{3,18}$/.test(id)
           ? id + "?app=ReversX"
           : term
             ? "search?query=" + encodeURIComponent(term)
             : "trending?time=week";
       const r = await fetch(
-        "https://api.audius.co/v1/tracks/" +
+        "https://api.audius.co/v1/tracks" +
+          (featured ? "" : "/") +
           route +
           "&limit=40&app_name=ReversX",
         { signal: AbortSignal.timeout(6500) },
@@ -163,7 +216,7 @@ export default async function music(req, res) {
       const tracks = (Array.isArray(data) ? data : [data])
         .filter(
           (t) =>
-            t.is_streamable &&
+            t?.is_streamable &&
             !t.is_stream_gated &&
             !t.is_unlisted &&
             t.duration > 0 &&
@@ -171,8 +224,12 @@ export default async function music(req, res) {
         )
         .map((t) => ({
           aid: t.id,
-          title: t.title,
-          artist: t.user.name,
+          title: t.title
+            .toLowerCase()
+            .startsWith(t.user.name.toLowerCase() + " - ")
+            ? t.title.slice(t.user.name.length + 3).trim()
+            : t.title.trim(),
+          artist: t.user.name.trim(),
           cover: t.artwork?.["480x480"],
           duration: t.duration,
           full:
@@ -181,6 +238,10 @@ export default async function music(req, res) {
             "/stream?app_name=ReversX",
           source: "https://audius.co" + t.permalink,
         }));
+      if (featured)
+        tracks.sort(
+          (a, b) => singAlong.indexOf(a.aid) - singAlong.indexOf(b.aid),
+        );
       return res.end(JSON.stringify(tracks));
     } catch {
       res.statusCode = 502;

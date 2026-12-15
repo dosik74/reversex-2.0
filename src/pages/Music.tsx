@@ -1,3 +1,4 @@
+import { MusicCover } from "./MusicCover";
 import { MusicFinder } from "./MusicFinder";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +10,11 @@ import {
 } from "react-router-dom";
 import {
   ArrowUpRight,
-  Disc3,
+  AudioLines,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  Mic2,
   Headphones,
   ListPlus,
   ListEnd,
@@ -37,7 +42,7 @@ import {
   resolveTrack,
 } from "./musicSource";
 import { useDeck } from "./deckContext";
-type Entry = Track & {
+type Entry = Omit<Track, "id"> & {
   id: string;
   rating: number | null;
   status: string | null;
@@ -51,6 +56,7 @@ async function catalog(
   genre: string,
   q: string,
 ): Promise<Track[]> {
+  if (tab === "Обзор") return audius("");
   if (tab === "Целиком") return audius(q);
   if (tab === "Артист") {
     const sets = await Promise.allSettled([audius(q), search(q)]);
@@ -115,7 +121,9 @@ export default function MusicPage() {
         ? "Артист"
         : pathname === "/music/track"
           ? "Трек"
-          : params.get("tab") || "Чарты";
+          : params.get("tab") || "Обзор";
+  const home = tab === "Обзор";
+  const rail = useRef<HTMLDivElement>(null);
   function go(x: string, term = q) {
     navigate(
       x === "Моя музыка"
@@ -154,6 +162,7 @@ export default function MusicPage() {
     });
 
   const [draft, type] = useState(q);
+  useEffect(() => type(q), [q]);
   const [name, rename] = useState("");
   const [selected, select] = useState<Track>();
   const [busy, setBusy] = useState(false);
@@ -204,6 +213,19 @@ export default function MusicPage() {
                   t.status === (section === "Слушаю" ? "listening" : "later"),
               )
     : results.data || [];
+  const featured = useQuery<Track[]>({
+    queryKey: ["music", "synced"],
+    enabled: home,
+    queryFn: () => request("audius=&synced=1"),
+    staleTime: 600000,
+    retry: 1,
+  });
+  const collection = featured.data || [];
+  const first = collection[0];
+  function sing(t: Track) {
+    if (deck.isPlaying(t)) deck.play(t, collection);
+    else deck.lyrics(t, collection);
+  }
   const leader = rows[0];
   const active = selected && entries.get(key(selected));
   async function save(t: Track, patch: Partial<Entry>) {
@@ -316,7 +338,22 @@ export default function MusicPage() {
     <div className="mxPage">
       <header>
         <div className="mxTop">
-          <h1>Музыка</h1>
+          <h1>
+            <AudioLines /> Music{deck.premium && <span>Premium</span>}
+          </h1>
+          <nav>
+            {["Обзор", "Чарты", "Жанры", "Целиком", "Моя музыка", "Поиск"].map(
+              (x) => (
+                <button
+                  key={x}
+                  aria-pressed={tab === x}
+                  onClick={() => go(x, x === "Поиск" ? q : "")}
+                >
+                  {x}
+                </button>
+              ),
+            )}
+          </nav>
           {tab !== "Поиск" && (
             <form
               onSubmit={(e) => {
@@ -328,7 +365,7 @@ export default function MusicPage() {
             >
               <input
                 aria-label="Поиск музыки"
-                placeholder="Поиск песен и артистов"
+                placeholder="Найти трек"
                 value={draft}
                 onChange={(e) => type(e.target.value)}
                 maxLength={150}
@@ -339,18 +376,16 @@ export default function MusicPage() {
             </form>
           )}
         </div>
-        <nav>
-          {["Чарты", "Жанры", "Целиком", "Моя музыка", "Поиск"].map((x) => (
-            <button key={x} aria-pressed={tab === x} onClick={() => go(x)}>
-              {x}
-            </button>
-          ))}
-        </nav>
       </header>
       {personal && (
-        <Link to="/lists">
-          Все списки ReversX <ArrowUpRight />
-        </Link>
+        <div className="mxTop">
+          <Link to="/lists">
+            Все списки ReversX <ArrowUpRight />
+          </Link>
+          <button onClick={deck.openFiles}>
+            <FolderOpen /> Свои файлы
+          </button>
+        </div>
       )}
       {tab === "Целиком" && (
         <div className="mxFilters">
@@ -373,14 +408,100 @@ export default function MusicPage() {
         <MusicFinder key={q} initial={q} onSelect={open} />
       ) : (
         <>
-          {deck.premium && (
-            <small>Premium · автоматический поиск полной версии в Audius</small>
+          {home && (
+            <>
+              <section className="mxFeature">
+                <img src="/music-hero.png" alt="" />
+                <div>
+                  <a target="_blank" rel="noreferrer" href="https://audius.co">
+                    Audius <ArrowUpRight />
+                  </a>
+                  <h2>
+                    {first || featured.isLoading ? (
+                      <>
+                        Музыка
+                        <br />с текстом
+                      </>
+                    ) : (
+                      <>
+                        Хиты
+                        <br />
+                        недели
+                      </>
+                    )}
+                    <span>.</span>
+                  </h2>
+                  <div className="mxActions">
+                    <button
+                      disabled={!first && (featured.isLoading || !leader)}
+                      onClick={() => (first ? sing(first) : play(leader))}
+                    >
+                      {(first || leader) && isPlaying(first || leader) ? (
+                        <>
+                          <Pause /> Пауза
+                        </>
+                      ) : (
+                        <>
+                          <Play /> Слушать
+                        </>
+                      )}
+                    </button>
+                    <button
+                      title="Выберите аудиофайлы с устройства"
+                      onClick={deck.openFiles}
+                    >
+                      <FolderOpen /> Свои файлы
+                    </button>
+                  </div>
+                </div>
+              </section>
+              {first && (
+                <section className="mxTrending">
+                  <div className="mxTop">
+                    <h2>Синхронный текст</h2>
+                    <div className="mxActions">
+                      {[-1, 1].map((d) => (
+                        <button
+                          key={d}
+                          aria-label={d < 0 ? "Назад" : "Вперёд"}
+                          onClick={() =>
+                            rail.current?.scrollBy({
+                              left: d * rail.current.clientWidth * 0.84,
+                              behavior: "smooth",
+                            })
+                          }
+                        >
+                          {d < 0 ? <ChevronLeft /> : <ChevronRight />}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mxRail" ref={rail}>
+                    {collection.map((t) => (
+                      <div key={t.aid}>
+                        <button
+                          aria-label={"Слушать " + t.title}
+                          onClick={() => sing(t)}
+                          aria-pressed={isPlaying(t)}
+                        >
+                          <MusicCover src={t.cover} />
+                          <span>{isPlaying(t) ? <Pause /> : <Play />}</span>
+                        </button>
+                        <Link to={address(t)}>{t.title}</Link>
+                        <Link to={artistURL(t.artist)}>{t.artist}</Link>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
+          {tab === "Трек" && detail.isLoading && <p>Загружаем трек…</p>}
           {tab === "Трек" && single && (
             <section className="mxHero">
-              <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
+              <div className="mxDisc">
                 <div>
-                  {single.cover ? <img src={single.cover} alt="" /> : <Disc3 />}
+                  <MusicCover src={single.cover} />
                 </div>
               </div>
               <div className="mxInfo">
@@ -392,7 +513,7 @@ export default function MusicPage() {
                   <ArrowUpRight />
                 </Link>
                 <h2>{single.title}</h2>
-                <small style={{ color: "white" }}>
+                <small>
                   {single.album}{" "}
                   {single.duration &&
                     Math.floor(single.duration / 60) +
@@ -403,6 +524,10 @@ export default function MusicPage() {
                 <button onClick={() => play(single)}>
                   {isPlaying(single) ? <Pause /> : <Play />}
                   {single.full ? "Целиком" : "Превью"}
+                </button>
+                <button onClick={() => deck.lyrics(single, [single])}>
+                  <Mic2 />
+                  Текст
                 </button>
                 <button onClick={() => open(single)}>
                   Оценить / сохранить
@@ -483,9 +608,9 @@ export default function MusicPage() {
           </div>
           {leader && tab === "Чарты" && (
             <section className="mxHero">
-              <div className="mxDisc" style={{ transform: "translateY(-50%)" }}>
+              <div className="mxDisc">
                 <div>
-                  {leader.cover ? <img alt="" src={leader.cover} /> : <Disc3 />}
+                  <MusicCover src={leader.cover} />
                 </div>
               </div>
               <div className="mxInfo">
@@ -504,16 +629,25 @@ export default function MusicPage() {
           )}
           <div className="mxTop">
             <h2>
-              {tab === "Трек"
-                ? "Ещё от " + artist
-                : tab === "Целиком" && !q
-                  ? "Популярное за неделю"
-                  : title}
+              {home
+                ? "Хиты недели"
+                : tab === "Трек"
+                  ? "Ещё от " + artist
+                  : tab === "Целиком" && !q
+                    ? "Популярное за неделю"
+                    : title}
             </h2>
             {leader && tab !== "Чарты" && (
               <button onClick={() => play(leader)}>
-                <Play />
-                Слушать
+                {isPlaying(leader) ? (
+                  <>
+                    <Pause /> Пауза
+                  </>
+                ) : (
+                  <>
+                    <Play /> Слушать
+                  </>
+                )}
               </button>
             )}
             {tab === "Чарты" &&
@@ -575,24 +709,45 @@ export default function MusicPage() {
             rows.map((t, i) => {
               const rating = entries.get(key(t))?.rating;
               return (
-                <div className="mxRow" key={key(t) + i}>
+                <div
+                  className="mxRow"
+                  data-playing={isPlaying(t)}
+                  key={key(t) + i}
+                >
                   <span>{tab === "Чарты" ? t.rank || i + 1 : i + 1}</span>
                   <button
                     className="mxPlay"
                     aria-label={"Слушать " + t.title}
                     onClick={() => play(t)}
                   >
-                    {t.cover && <img loading="lazy" src={t.cover} alt="" />}
+                    {t.cover && <MusicCover src={t.cover} />}
                     {isPlaying(t) ? <Pause /> : <Play />}
                   </button>
                   <Link className="mxName" to={address(t)}>
                     <b>{t.title}</b>
                     <small>
                       {t.artist}
-                      {t.full ? " · Audius" : ""}
+                      {t.full ? " · Audius" : t.preview ? " · Превью" : ""}
                     </small>
                   </Link>
-                  <button title="В конец очереди" onClick={() => deck.add(t)}>
+                  <small className="mxTime">
+                    {t.duration
+                      ? Math.floor(t.duration / 60) +
+                        ":" +
+                        String(t.duration % 60).padStart(2, "0")
+                      : ""}
+                  </small>
+                  <button
+                    title="Открыть текст"
+                    onClick={() => deck.lyrics(t, rows)}
+                  >
+                    <Mic2 />
+                  </button>
+                  <button
+                    className="mxEnqueue"
+                    title="В конец очереди"
+                    onClick={() => deck.add(t)}
+                  >
                     <ListEnd />
                   </button>
                   {t.votes && (
@@ -641,6 +796,14 @@ export default function MusicPage() {
               </button>
             </div>
             <h2>{selected.title}</h2>
+            <button
+              onClick={() => {
+                dialog.current?.close();
+                deck.lyrics(selected, [selected]);
+              }}
+            >
+              <Mic2 /> Слушать с текстом
+            </button>
             {deck.premium && (
               <button
                 onClick={() => {

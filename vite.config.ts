@@ -1,7 +1,7 @@
 import music from "./api/music.js";
 import wallpapers from "./api/wallpapers.js";
 import { siteLogo } from "./src/brand";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import episodeRating from "./api/episode-rating.js";
 import russianPlayers from "./api/russian-players.js";
 import torrentsHandler from "./api/torrents.js";
@@ -26,6 +26,12 @@ export default defineConfig(({ mode }) => ({
     } },
   }, {
     name: "episode-rating-api",
+    configResolved(config) {
+      // Only the local server middleware needs these provider credentials.
+      if (config.command !== "serve") return;
+      const providers = loadEnv(config.mode, config.envDir, ["MUSIXMATCH_", "ACRCLOUD_"]);
+      for (const [name, value] of Object.entries(providers)) process.env[name] ??= value;
+    },
     configureServer(server) {
       server.middlewares.use("/api/music", music);
       server.middlewares.use("/api/wallpapers", wallpapers);
