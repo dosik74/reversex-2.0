@@ -126,8 +126,9 @@ async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, seas
   if (imdbId) {
     attempts.push({ imdbID: imdbId });
   }
-  if (title) {
-    attempts.push({ title, year });
+  // Kodik may index a series only under its original name.
+  for (const name of new Set([originalTitle, title])) {
+    if (name) attempts.push({ title: name, year });
   }
 
   for (const baseParams of attempts) {
@@ -697,6 +698,17 @@ async function fetchKinoboxSources({ tmdbId, imdbId, title }) {
   return sources;
 }
 
+async function lookupImdbId(type, tmdbId) {
+  if (!(tmdbId > 0)) return '';
+  const endpoint = type === 'movie' ? 'movie' : 'tv';
+  const ext = await fetchJson(
+    `${TMDB_BASE}/${endpoint}/${tmdbId}/external_ids?api_key=${TMDB_API_KEY}`,
+    {},
+    2200
+  );
+  return ext?.imdb_id || '';
+}
+
 export default async function russianPlayers(req, res) {
   const u = new URL(req.url, 'http://localhost');
   const type = u.searchParams.get('type') === 'series' ? 'series' : 'movie';
@@ -721,6 +733,7 @@ export default async function russianPlayers(req, res) {
 
   // A dedicated first request avoids starting the multi-provider search.
   if (type === 'series' && isAnime && u.searchParams.get('provider') === 'kodik') {
+    if (!imdbId) imdbId = await lookupImdbId(type, tmdbId);
     const query = {type, title, originalTitle, year, season, episode, imdbId};
     const quick = await fetchKodikPlayer({...query, isAnime:false, token:cachedKodikToken}).catch(() => null);
     const kodik = quick || await fetchKodikPlayer({...query, isAnime:true}).catch(() => null);
@@ -732,15 +745,7 @@ export default async function russianPlayers(req, res) {
   const allohaTask = fetchAllohaSource({ type, tmdbId, imdbId, season, episode }).catch(() => null);
   const kinoboxTask = preferredOnly && tmdbId
     ? fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []) : null;
-  if (!imdbId && tmdbId > 0) {
-    const endpoint = type === 'movie' ? 'movie' : 'tv';
-    const ext = await fetchJson(
-      `${TMDB_BASE}/${endpoint}/${tmdbId}/external_ids?api_key=${TMDB_API_KEY}`,
-      {},
-      2200
-    );
-    imdbId = ext?.imdb_id || '';
-  }
+  if (!imdbId) imdbId = await lookupImdbId(type, tmdbId);
 
   const [collaps, kodik, anilibria, animevost, alloha, kinobox] = await Promise.all([
     !isAnime || preferredOnly

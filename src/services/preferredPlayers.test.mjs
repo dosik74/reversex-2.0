@@ -83,3 +83,29 @@ test('anime films keep their existing multi-provider path', async t => {
   assert.ok(hosts.has('api.kinobox.tv'));
   assert.ok(!hosts.has('v1.kod-api.com'));
 });
+
+for (const useImdb of [true, false]) {
+  test('Kodik resolves Кланнад via ' + (useImdb ? 'IMDb ID' : 'original title without IMDb'), async t => {
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async url => {
+      const u = new URL(url);
+      requests.push(u);
+      if (u.pathname === '/3/tv/24835/external_ids') {
+        return Response.json({imdb_id: useImdb ? 'tt1118804' : null});
+      }
+      const found = useImdb
+        ? u.searchParams.get('imdbID') === 'tt1118804'
+        : u.searchParams.get('title') === 'CLANNAD' && u.searchParams.get('year') === '2007';
+      return Response.json(found ? {found, link:'//example.org/serial/6211'} : {found});
+    });
+    const query = new URLSearchParams({
+      type:'series', tmdbId:'24835', provider:'kodik', isAnime:'1', title:'Кланнад',
+      originalTitle:'CLANNAD', year:'2007', season:'1', episode:'1',
+    });
+    const result = await handler({url:'/api/russian-players?' + query}, {setHeader(){},end:JSON.parse});
+    assert.equal(requests[0].pathname, '/3/tv/24835/external_ids');
+    assert.equal(requests[1].hostname, 'v1.kod-api.com');
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.sources[0].url, 'https://example.org/serial/6211?translations=true&season=1&episode=1');
+  });
+}
