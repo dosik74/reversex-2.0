@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import supabase from '@/lib/supabase';
-import { collectLibrary, savedTitles } from '@/utils/quickPickIndex';
+import { collectLibrary, localPlayback, savedTitles } from '@/utils/quickPickIndex';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, Check, Eye, Layers, Loader2, RotateCcw, SkipForward, X } from 'lucide-react';
@@ -36,19 +36,35 @@ export default function QuickPick(){
   return <div className="qp">{!userId && loading ? <Loader2 className="mx-auto animate-spin"/> : <Deck key={userId||'guest'} />}</div>;
 }
 
-type LibraryRow = {id:string;content_id:string;content_type:string;title:string;release_year:string|null};
+type LibraryRow = {id:string;content_id:string;content_type:string;title:string;release_year:string|null;notes:string|null;genre:string|null};
+type Played = {id:string;contentType:string;contentId:string};
 
 async function loadLibrary(uid:string,signal:AbortSignal){
-  const size=500;
-  return collectLibrary<LibraryRow>(async after=>{
+  const bookmarks = collectLibrary<LibraryRow>(async (after,limit)=>{
     let query=supabase.from('content_bookmarks')
-      .select('id,content_type,content_id,title,release_year')
-      .eq('user_id',uid).neq('content_type','game').order('id').limit(size);
+      .select('id,content_type,content_id,title,release_year,notes,genre',after?{}:{count:'exact'})
+      .eq('user_id',uid).neq('content_type','game').order('id').limit(limit);
     if(after) query=query.gt('id',after);
-    const {data,error}=await query.abortSignal(signal);
+    const {data,error,count}=await query.abortSignal(signal);
     if(error)throw error;
-    return data??[];
-  },size);
+    return {rows:data??[],count};
+  },500);
+
+  // One episode excludes the whole series. Advancing by TMDB id also skips
+  // further episodes of a series split across two pages.
+  const played = (kind:'movie'|'tv')=>collectLibrary<Played>(async (after,limit)=>{
+    let query=supabase.from('playback_history')
+      .select('tmdb_id',after?{}:{count:'exact'})
+      .eq('user_id',uid).eq('kind',kind).or('finished.eq.true,seconds.gt.0')
+      .order('tmdb_id').limit(limit);
+    if(after) query=query.gt('tmdb_id',Number(after));
+    const {data,error,count}=await query.abortSignal(signal);
+    if(error)throw error;
+    const rows=(data??[]).map(row=>({id:String(row.tmdb_id),contentType:kind,contentId:String(row.tmdb_id)}));
+    return {rows,count};
+  },500);
+  const [saved,movies,series]=await Promise.all([bookmarks,played('movie'),played('tv')]);
+  return {saved,played:[...movies,...series]};
 }
 
 function backdrop(card:Card){
@@ -61,17 +77,31 @@ function Deck(){
   const client=useQueryClient();
   const libraryKey=['quick-pick-library',userId];
   const library=useQuery({
-    queryKey:libraryKey,enabled:!!userId,retry:1,gcTime:0,
+    queryKey:libraryKey,enabled:!!userId,retry:1,gcTime:0,refetchOnWindowFocus:'always',
     queryFn:({signal})=>loadLibrary(userId!,signal)
   });
-  const checking=!!userId && !library.data;
+  const checking=!!userId && (!library.data || library.isFetching || library.isError);
   const known=useMemo(()=>savedTitles([
     ...bookmarks.filter(b=>b.userId===userId),
-    ...(library.data??[]).map(b=>({contentType:b.content_type,contentId:b.content_id,title:b.title,releaseYear:b.release_year}))
+    ...(library.data?.saved??[]).map(b=>({contentType:b.content_type,contentId:b.content_id,title:b.title,
+      releaseYear:b.release_year,notes:b.notes,genre:b.genre}))
   ]),[bookmarks,userId,library.data]);
+  const [local,setLocal]=useState(()=>localPlayback(userId));
+  const played=useMemo(()=>savedTitles([...local,...(library.data?.played??[])]),[local,library.data]);
   const hiddenKey='rx-pick-hidden-'+(userId||'guest');
   const [hidden,setHidden]=useState(()=>read<string>(hiddenKey));
   const [draft,setDraft]=useState(()=>read<QuickBookmark>(draftKey));
+  useEffect(()=>{
+    function sync(event:StorageEvent){
+      if(event.key===hiddenKey)setHidden(read<string>(hiddenKey));
+      if(event.key===draftKey)setDraft(read<QuickBookmark>(draftKey));
+      if(event.key==='rx-playback-progress:'+(userId||'guest'))setLocal(localPlayback(userId));
+      if(userId && event.key==='rx_public_bookmarks_'+userId)
+        void client.invalidateQueries({queryKey:['quick-pick-library',userId]});
+    }
+    window.addEventListener('storage',sync);
+    return ()=>window.removeEventListener('storage',sync);
+  },[client,hiddenKey,userId]);
   const [mode,setMode]=useState(0);
   const [decade,setDecade]=useState(0);
   const [history,setHistory]=useState<Step[]>([]);
@@ -95,7 +125,7 @@ function Deck(){
     },
     getNextPageParam:p=>p.next
   });
-  const available=useMemo(()=>feed.data?.pages.flatMap(p=>p.cards).filter(c=>!known(c))??[],[feed.data,known]);
+  const available=useMemo(()=>feed.data?.pages.flatMap(p=>p.cards).filter(c=>!known(c)&&!played(c))??[],[feed.data,known,played]);
   const deck=useMemo(()=>{
     if(checking)return [];
     const seen=new Set([...hidden,...history.map(h=>h.card.key)]);
@@ -106,9 +136,10 @@ function Deck(){
     });
   },[hidden,history,draft,available,checking]);
   const card=deck[0], next=deck[1];
+  const {hasNextPage,isFetching,isError,fetchNextPage}=feed;
   useEffect(()=>{
-    if(!checking && deck.length<7 && feed.hasNextPage && !feed.isFetching && !feed.isError) void feed.fetchNextPage();
-  },[checking,deck.length,feed.hasNextPage,feed.isFetching,feed.isError,feed.fetchNextPage]);
+    if(!checking && deck.length<7 && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  },[checking,deck.length,hasNextPage,isFetching,isError,fetchNextPage]);
   useEffect(()=>{
     if(!next)return;
     const lowData=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData;
@@ -135,7 +166,8 @@ function Deck(){
         step.undo=async()=>{const row=await saved;if(row){
           await undoNewBookmark(row);
           await client.cancelQueries({queryKey:libraryKey});
-          client.setQueryData<LibraryRow[]>(libraryKey,prev=>prev?.filter(b=>b.id!==row.id));
+          client.setQueryData<Awaited<ReturnType<typeof loadLibrary>>>(libraryKey,prev=>
+            prev && {...prev,saved:prev.saved.filter(b=>b.id!==row.id)});
         }};
       }
     }
@@ -214,7 +246,7 @@ function Deck(){
         </div>
         {hint && <strong className={'qp-hint '+hint}>{actions.find(a=>a.id===hint)?.label||'Пропустить'}</strong>}
       </motion.article>:<div className="qp-empty" key="empty">
-        {checking ? (library.isError ? <><p>Не удалось проверить закладки</p><button onClick={()=>library.refetch()}>Повторить</button></> : <><Loader2 className="animate-spin"/>Проверяем закладки…</>) : feed.isError?<><p>Не удалось загрузить подборку</p><button onClick={()=>feed.hasNextPage?feed.fetchNextPage():feed.refetch()}>Повторить</button></>:
+        {checking ? (library.isError ? <><p>Не удалось проверить закладки и историю просмотров</p><button onClick={()=>library.refetch()}>Повторить</button></> : <><Loader2 className="animate-spin"/>Проверяем закладки и историю просмотров…</>) : feed.isError?<><p>Не удалось загрузить подборку</p><button onClick={()=>feed.hasNextPage?feed.fetchNextPage():feed.refetch()}>Повторить</button></>:
         feed.isPending||feed.hasNextPage?<Loader2 aria-label="Загрузка" className="animate-spin"/>:<p>В этой подборке всё разобрано. Попробуйте другие годы.</p>}
       </div>}
       </AnimatePresence>
@@ -228,7 +260,7 @@ function Deck(){
       <span aria-live="polite" title="За этот разбор"><Eye/><span className="sr-only">Смотрел</span>{saved} <BookmarkPlus/><span className="sr-only">В планах</span>{planned}</span>
       <button disabled={!card||busy} title="Стрелка вниз" onClick={()=>decide('skip')}>Пропустить<SkipForward/></button>
     </div>
-    <div className="qp-note">
+    {(!userId || draft.length>0) && <div className="qp-note">
       {draft.length>0 && <details className="qp-draft">
         <summary>Черновик в браузере · {draft.length}</summary>
         {draft.map(item=>{
@@ -245,8 +277,7 @@ function Deck(){
       </details>}
       {!userId && <p>{draft.length?'':'Выбор сохранится в этом браузере. '} <Link to="/auth?from=quick-pick">Войти и перенести в закладки</Link></p>}
       {userId && draft.length>0 && <button disabled={busy||checking} onClick={transfer}>Перенести из черновика в закладки ({draft.length})</button>}
-      {hidden.length>0 && <button disabled={busy} onClick={()=>{changeHidden([]);setHistory(prev=>prev.filter(h=>h.choice!=='hide'));}}>Вернуть скрытые в подборку ({hidden.length})</button>}
-    </div>
+    </div>}
     {expanded && card && <dialog ref={el=>{if(el&&!el.open)el.showModal();}} onClose={()=>setExpanded(false)} className="qp-dialog">
       <button onClick={()=>setExpanded(false)} aria-label="Закрыть"><X/></button><h2>{card.title}</h2><p>{card.overview}</p>
     </dialog>}
