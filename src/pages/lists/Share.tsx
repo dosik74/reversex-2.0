@@ -8,11 +8,11 @@ import { siteLogo } from '@/brand';
 
 const GENRE_COLORS: Record<string, string> = {
   romance: '#fb7185',
-  thriller: '#c4b5fd',
-  shonen: '#7dd3fc',
-  isekai: '#6ee7b7',
-  action: '#fdba74',
-  seinen: '#f0abfc',
+  thriller: '#fb4d3d',
+  shonen: '#38bdf8',
+  isekai: '#4ade80',
+  action: '#fb923c',
+  seinen: '#a78bfa',
 };
 
 function image(url: string): Promise<HTMLImageElement | null> {
@@ -92,213 +92,192 @@ async function render({ list, author }: Row) {
       }
       return lines;
     };
-    const sparkle = (x: number, y: number, r: number, color: string) => {
-      c.fillStyle = color;
+    // Background: near-black navy, light rays top-left, ember glow bottom-left.
+    c.fillStyle = '#05060e';
+    c.fillRect(0, 0, W, H);
+    const glowTR = c.createRadialGradient(W - 80, 80, 0, W - 80, 80, 760);
+    glowTR.addColorStop(0, 'rgba(84,72,220,0.22)');
+    glowTR.addColorStop(1, 'rgba(84,72,220,0)');
+    c.fillStyle = glowTR;
+    c.fillRect(0, 0, W, H);
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    for (const [x2, alpha, wdt] of [
+      [420, 0.1, 150],
+      [640, 0.07, 90],
+      [220, 0.06, 60],
+    ] as const) {
+      const ray = c.createLinearGradient(0, 0, x2, H * 0.55);
+      ray.addColorStop(0, 'rgba(190,214,255,' + alpha + ')');
+      ray.addColorStop(1, 'rgba(190,214,255,0)');
+      c.fillStyle = ray;
       c.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const rad = i % 2 ? r * 0.22 : r;
-        const a = -Math.PI / 2 + (i * Math.PI) / 4;
-        const px = x + Math.cos(a) * rad,
-          py = y + Math.sin(a) * rad;
-        if (i) c.lineTo(px, py);
-        else c.moveTo(px, py);
-      }
+      c.moveTo(-40, -20);
+      c.lineTo(wdt, -20);
+      c.lineTo(x2 + wdt, H * 0.6);
+      c.lineTo(x2 - wdt * 0.4, H * 0.6);
       c.closePath();
       c.fill();
-    };
-    const divider = (y: number) => {
-      c.fillStyle = 'rgba(255,255,255,0.35)';
-      c.fillRect(M, y, CW / 2 - 90, 2);
-      c.fillRect(M + CW / 2 + 90, y, CW / 2 - 90, 2);
-      sparkle(W / 2, y + 1, 17, '#ffffff');
-      sparkle(W / 2 - 70, y + 1, 9, 'rgba(255,255,255,0.75)');
-      sparkle(W / 2 + 70, y + 1, 9, 'rgba(255,255,255,0.75)');
-    };
-    // Near-black background with a faint purple glow (reference style).
-    c.fillStyle = '#07040a';
-    c.fillRect(0, 0, W, H);
-    for (const [gx, gy, alpha] of [
-      [1080, 120, 0.2],
-      [120, 1380, 0.13],
-    ] as const) {
-      const glow = c.createRadialGradient(gx, gy, 0, gx, gy, 720);
-      glow.addColorStop(0, 'rgba(120,72,255,' + alpha + ')');
-      glow.addColorStop(1, 'rgba(120,72,255,0)');
-      c.fillStyle = glow;
-      c.fillRect(0, 0, W, H);
     }
-    // Header: site logo + wordmark, counter on the right.
-    if (logo) c.drawImage(logo, M - 2, 46, 54, 54);
+    c.restore();
+    const emberGrad = c.createRadialGradient(30, H - 10, 0, 30, H - 10, 540);
+    emberGrad.addColorStop(0, 'rgba(255,102,0,0.34)');
+    emberGrad.addColorStop(1, 'rgba(255,102,0,0)');
+    c.fillStyle = emberGrad;
+    c.fillRect(0, H - 560, 660, 560);
+    for (let i = 0; i < 70; i++) {
+      const ex = (i * 137 + 41) % 380,
+        ey = H - ((i * 89 + 13) % 280),
+        er = 1 + ((i * 7) % 3);
+      c.fillStyle = 'rgba(255,' + (120 + ((i * 37) % 90)) + ',40,' + (0.25 + ((i * 11) % 60) / 100) + ')';
+      c.beginPath();
+      c.arc(ex, ey, er, 0, Math.PI * 2);
+      c.fill();
+    }
+    // Header: logo + wordmark left, counter pill right.
+    if (logo) c.drawImage(logo, M - 2, 44, 50, 50);
     spaced('6px');
-    label('REVERSEX', M + 68, 86, 25, 340, '#ffffff');
-    spaced('3px');
-    c.textAlign = 'right';
-    label(entries.length + ' / 6 ЖАНРОВ', W - M, 86, 21, 300, '#b9a8e8');
+    label('REVERSEX', M + 64, 82, 24, 320, '#ffffff');
+    spaced('2px');
+    c.font = '600 20px "Manrope Variable", Inter, Arial, sans-serif';
+    const counterText = entries.length + ' / 6 ЖАНРОВ';
+    const pillW = c.measureText(counterText).width + 48;
+    c.strokeStyle = 'rgba(255,255,255,0.35)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.roundRect(W - M - pillW, 50, pillW, 44, 22);
+    c.stroke();
+    c.fillStyle = '#aebadd';
+    c.textAlign = 'center';
+    c.fillText(counterText, W - M - pillW / 2, 79, pillW - 24);
     c.textAlign = 'left';
     spaced('0px');
-    divider(132);
-    // Big serif title, like the reference poster headline.
+    // Centered serif title with a cyan-to-violet gradient.
     const titleText = list.title.toLocaleUpperCase('ru-RU');
-    let titleSize = 78;
+    let titleSize = 94;
     let titleLines: string[] = [];
-    while (titleSize >= 40) {
+    while (titleSize >= 42) {
       c.font = '700 ' + titleSize + 'px ' + SERIF;
       titleLines = wrap(titleText, CW, 2);
       if (titleLines.length <= 2) break;
       titleSize -= 5;
     }
-    const titleLh = titleSize * 1.08;
-    c.fillStyle = '#ffffff';
+    const titleGrad = c.createLinearGradient(M, 0, W - M, 0);
+    titleGrad.addColorStop(0, '#a5f3fc');
+    titleGrad.addColorStop(0.45, '#93c5fd');
+    titleGrad.addColorStop(0.75, '#c4b5fd');
+    titleGrad.addColorStop(1, '#e9d5ff');
+    c.fillStyle = titleGrad;
+    c.textAlign = 'center';
     titleLines.forEach((line, i) => {
       c.font = '700 ' + titleSize + 'px ' + SERIF;
-      c.fillText(line, M, 232 + i * titleLh, CW);
+      c.fillText(line, W / 2, i === 0 ? 218 : 218 + titleSize * 1.12, CW);
     });
-    // Intro paragraph under the title.
-    const intro =
-      list.description.trim() ||
-      'Шесть жанров — шесть аниме: одно лучшее в каждом. Романтика, триллер, сёнэн, иссэкай, экшн и сэйнэн в одной подборке.';
-    c.font = '500 25px "Manrope Variable", Inter, Arial, sans-serif';
-    const introLines = wrap(intro, CW - 180, 4);
-    introLines.forEach((line, i) => label(line, M, 232 + (titleLines.length - 1) * titleLh + 58 + i * 34, 25, CW - 180, '#d8d0f2'));
-    const gridTop = 232 + (titleLines.length - 1) * titleLh + 58 + (introLines.length - 1) * 34 + 56;
-    divider(gridTop - 34);
-    // Genre panels: 2 columns x 3 rows, white borders, purple-duotone posters.
-    const gap = 20,
+    c.textAlign = 'left';
+    // Tilted neon panels: genre label above, anime name inside bottom-left.
+    const gap = 36,
       cols = 2,
-      rows = 3,
-      panelW = (CW - gap * (cols - 1)) / cols,
-      footerY = H - 116,
-      panelH = (footerY - gridTop - gap * (rows - 1)) / rows;
+      panelW = (CW - gap) / cols,
+      panelH = 238,
+      labelH = 62,
+      gridTop = 218 + (titleLines.length - 1) * titleSize * 1.12 + 74;
+    const tilts = [-0.028, 0.018, -0.032, 0.024, -0.045, 0.028];
+    const offsets = [-10, 18, 14, -6, -16, 10];
     ANIME_GENRES.forEach((g, idx) => {
       const col = idx % cols,
         row = Math.floor(idx / cols);
-      const x = M + col * (panelW + gap),
-        y = gridTop + row * (panelH + gap);
+      const cx = M + col * (panelW + gap) + panelW / 2,
+        cy = gridTop + row * (panelH + labelH + 26) + labelH + panelH / 2 + offsets[idx];
       const e = entries.find((i) => i.genre === g.id);
       const color = GENRE_COLORS[g.id] ?? '#c4b5fd';
       c.save();
-      c.beginPath();
-      c.roundRect(x, y, panelW, panelH, 4);
-      c.clip();
-      if (e) {
-        c.fillStyle = '#17102a';
-        c.fillRect(x, y, panelW, panelH);
-        const im = images[entries.indexOf(e)];
-        if (im) {
-          // Purple duotone like the reference artwork.
-          try {
-            c.filter = 'grayscale(1) contrast(1.1) brightness(0.98)';
-          } catch {
-            c.filter = 'none';
-          }
-          const scale = Math.max(panelW / im.width, panelH / im.height);
-          c.drawImage(im, x + (panelW - im.width * scale) / 2, y + (panelH - im.height * scale) * 0.3, im.width * scale, im.height * scale);
-          c.filter = 'none';
-          c.globalCompositeOperation = 'multiply';
-          c.fillStyle = '#b3a1ff';
-          c.fillRect(x, y, panelW, panelH);
-          c.globalCompositeOperation = 'screen';
-          c.fillStyle = 'rgba(76,44,180,0.38)';
-          c.fillRect(x, y, panelW, panelH);
-          c.globalCompositeOperation = 'source-over';
-        } else {
-          c.font = '700 110px ' + SERIF;
-          c.fillStyle = '#b9a8e8';
-          c.textAlign = 'center';
-          c.fillText(e.name.slice(0, 1), x + panelW / 2, y + panelH / 2 + 40, panelW - 24);
-          c.textAlign = 'left';
-        }
-        // Scrims for the genre tag (top) and the title (bottom).
-        const topScrim = c.createLinearGradient(0, y, 0, y + panelH * 0.34);
-        topScrim.addColorStop(0, 'rgba(0,0,0,0.55)');
-        topScrim.addColorStop(1, 'rgba(0,0,0,0)');
-        c.fillStyle = topScrim;
-        c.fillRect(x, y, panelW, panelH * 0.34);
-        const bottomScrim = c.createLinearGradient(0, y + panelH * 0.52, 0, y + panelH);
-        bottomScrim.addColorStop(0, 'rgba(0,0,0,0)');
-        bottomScrim.addColorStop(1, 'rgba(0,0,0,0.88)');
-        c.fillStyle = bottomScrim;
-        c.fillRect(x, y + panelH * 0.52, panelW, panelH * 0.48);
-      } else {
-        c.fillStyle = '#0b0813';
-        c.fillRect(x, y, panelW, panelH);
-        c.font = '700 36px ' + SERIF;
-        c.fillStyle = color;
-        c.textAlign = 'center';
-        c.fillText(g.label.toUpperCase(), x + panelW / 2, y + panelH / 2, panelW - 40);
-        spaced('4px');
-        label('НЕ ВЫБРАНО', x + panelW / 2, y + panelH / 2 + 38, 17, panelW - 40, '#8d84ad');
-        spaced('0px');
+      c.translate(cx, cy);
+      c.rotate(tilts[idx]);
+      // Genre label above the panel (left column left-aligned, right column right-aligned).
+      c.save();
+      c.shadowColor = color;
+      c.shadowBlur = 22;
+      c.fillStyle = color;
+      c.font = '800 46px "Manrope Variable", Inter, Arial, sans-serif';
+      spaced('1px');
+      if (col === 0) c.fillText(g.label.toUpperCase(), -panelW / 2 + 8, -panelH / 2 - 18, panelW);
+      else {
+        c.textAlign = 'right';
+        c.fillText(g.label.toUpperCase(), panelW / 2 - 8, -panelH / 2 - 18, panelW);
         c.textAlign = 'left';
       }
       c.restore();
-      // White panel border (reference framing).
-      c.strokeStyle = 'rgba(255,255,255,0.85)';
-      c.lineWidth = 2;
-      c.beginPath();
-      c.roundRect(x, y, panelW, panelH, 4);
-      c.stroke();
-      // Genre tag.
-      spaced('3px');
-      c.fillStyle = color;
-      c.beginPath();
-      c.arc(x + 26, y + 31, 6, 0, Math.PI * 2);
-      c.fill();
-      label(g.label.toUpperCase(), x + 42, y + 38, 20, panelW - 60, e ? '#ffffff' : color);
       spaced('0px');
+      // Poster.
+      c.save();
+      c.beginPath();
+      c.roundRect(-panelW / 2, -panelH / 2, panelW, panelH, 14);
+      c.clip();
+      c.fillStyle = '#141126';
+      c.fillRect(-panelW / 2, -panelH / 2, panelW, panelH);
       if (e) {
-        // Anime title in big serif caps inside the panel, rating below.
+        const im = images[entries.indexOf(e)];
+        if (im) {
+          const scale = Math.max(panelW / im.width, panelH / im.height);
+          c.drawImage(im, -panelW / 2 + (panelW - im.width * scale) / 2, -panelH / 2 + (panelH - im.height * scale) * 0.3, im.width * scale, im.height * scale);
+        } else {
+          c.font = '700 120px ' + SERIF;
+          c.fillStyle = '#c4b5fd';
+          c.textAlign = 'center';
+          c.fillText(e.name.slice(0, 1), 0, 42, panelW - 24);
+          c.textAlign = 'left';
+        }
+        const scrim = c.createLinearGradient(0, panelH * 0.1, 0, panelH / 2);
+        scrim.addColorStop(0, 'rgba(0,0,0,0)');
+        scrim.addColorStop(1, 'rgba(0,0,0,0.62)');
+        c.fillStyle = scrim;
+        c.fillRect(-panelW / 2, panelH * 0.1, panelW, panelH * 0.4);
+        // Anime name, bold white, bottom-left inside the panel.
         const nameText = e.name.toLocaleUpperCase('ru-RU');
-        let nameSize = 34;
+        let nameSize = 32;
         let nameLines: string[] = [];
-        while (nameSize >= 22) {
-          c.font = '700 ' + nameSize + 'px ' + SERIF;
+        while (nameSize >= 21) {
+          c.font = '800 ' + nameSize + 'px "Manrope Variable", Inter, Arial, sans-serif';
           nameLines = wrap(nameText, panelW - 40, 2);
           if (nameLines.length <= 2) break;
           nameSize -= 2;
         }
+        c.shadowColor = 'rgba(0,0,0,0.85)';
+        c.shadowBlur = 10;
         c.fillStyle = '#ffffff';
         nameLines.forEach((line, i) => {
-          c.font = '700 ' + nameSize + 'px ' + SERIF;
-          c.fillText(line, x + 20, y + panelH - 58 - (nameLines.length - 1 - i) * (nameSize * 1.12), panelW - 40);
+          c.font = '800 ' + nameSize + 'px "Manrope Variable", Inter, Arial, sans-serif';
+          c.fillText(line, -panelW / 2 + 20, panelH / 2 - 18 - (nameLines.length - 1 - i) * (nameSize * 1.15), panelW - 40);
         });
-        const meta = [
-          e.rating ? 'TMDB ' + e.rating.toFixed(1) : '',
-          (e as { year?: string }).year ?? '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        if (meta) {
-          spaced('2px');
-          label(meta.toUpperCase(), x + 20, y + panelH - 24, 18, panelW - 40, '#cdbcfd');
-          spaced('0px');
-        }
+        c.shadowBlur = 0;
+      } else {
+        c.font = '700 30px ' + SERIF;
+        c.fillStyle = '#8d84ad';
+        c.textAlign = 'center';
+        c.fillText('НЕ ВЫБРАНО', 0, 10, panelW - 40);
+        c.textAlign = 'left';
       }
+      c.restore();
+      // Neon border with glow.
+      c.save();
+      c.shadowColor = color;
+      c.shadowBlur = 26;
+      c.strokeStyle = color;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.roundRect(-panelW / 2, -panelH / 2, panelW, panelH, 14);
+      c.stroke();
+      c.restore();
+      c.restore();
     });
-    // Footer credit, centered like the reference.
-    divider(H - 104);
-    const now = new Date();
-    const stamp =
-      String(now.getDate()).padStart(2, '0') +
-      '.' +
-      String(now.getMonth() + 1).padStart(2, '0') +
-      '.' +
-      now.getFullYear() +
-      ' ' +
-      String(now.getHours()).padStart(2, '0') +
-      ':' +
-      String(now.getMinutes()).padStart(2, '0');
-    spaced('4px');
+    // Footer credit, centered.
+    spaced('5px');
     c.textAlign = 'center';
-    c.font = '700 21px "Manrope Variable", Inter, Arial, sans-serif';
-    c.fillStyle = '#e9e3ff';
-    c.fillText('DESIGNED BY @' + author.toUpperCase() + '  ·  ' + stamp, W / 2, H - 58, CW);
+    c.font = '600 21px "Manrope Variable", Inter, Arial, sans-serif';
+    c.fillStyle = '#aeb6c9';
+    c.fillText('DESIGNED BY @' + author.toUpperCase(), W / 2, H - 52, CW);
     spaced('0px');
     c.textAlign = 'left';
-    // Outer frame over everything.
-    c.strokeStyle = 'rgba(255,255,255,0.8)';
-    c.lineWidth = 2;
-    c.strokeRect(24, 24, W - 48, H - 48);
     return new Promise<File>((resolve, reject) =>
       canvas.toBlob(
         (blob) =>
