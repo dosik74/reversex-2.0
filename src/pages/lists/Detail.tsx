@@ -1,9 +1,18 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Circle, LayoutGrid, List, Pencil } from 'lucide-react';
 import { ANIME_GENRES, code, countLabel, identity, kinds, localId, media, type Row } from './data';
 import { Cover, Like, Montage, Rating, Visibility } from './Common';
 import Share from './Share';
+
+const GENRE_COLORS: Record<string, string> = {
+  romance: '#fb7185',
+  thriller: '#fb4d3d',
+  shonen: '#38bdf8',
+  isekai: '#4ade80',
+  action: '#fb923c',
+  seinen: '#a78bfa',
+};
 
 export default function Detail({ row, uid }: { row: Row; uid: string }) {
   const [compact, set] = useState(() => localStorage.getItem('rx-list-mode') === 'rows');
@@ -12,6 +21,7 @@ export default function Detail({ row, uid }: { row: Row; uid: string }) {
   const filters = state?.filters || '';
   const { items } = list;
   const template = list.kind === 'anime_genres';
+  const filled = ANIME_GENRES.filter((g) => items.some((i) => i.genre === g.id)).length;
   const owner = localId(list.id) || uid === list.user_id;
   const progress = seen.filter(Boolean).length;
   const scores = items.flatMap((e) => (e.rating ? [e.rating] : []));
@@ -25,7 +35,7 @@ export default function Detail({ row, uid }: { row: Row; uid: string }) {
     localStorage.setItem('rx-list-mode', value ? 'rows' : 'grid');
   }
   return (
-    <div className="detail enter">
+    <div className={'detail enter' + (template ? ' template' : '')}>
       <Link to={filters ? '/lists?' + filters : '/lists'} className="line return">
         <ArrowLeft /> Все списки
       </Link>
@@ -110,28 +120,51 @@ export default function Detail({ row, uid }: { row: Row; uid: string }) {
             </div>
           </section>
           {template ? (
-            <section aria-label="Сравнение аниме по жанрам">
-              <div className="headline">
-                <h2>Сравнение по жанрам · {countLabel(list)}</h2>
-              </div>
-              <div className="genre-compare enter">
-                {ANIME_GENRES.map((g) => {
-                  const e = items.find((i) => i.genre === g.id);
-                  return e ? (
-                    <Link key={g.id} className="glass genre-card" to={'/' + e.media + '/' + e.id}>
-                      <span className="genre-tag">{g.label}</span>
-                      <Cover item={e} />
-                      <h3>{e.name}</h3>
-                      <Rating item={e} />
-                      {e.note && <p>{e.note}</p>}
-                    </Link>
-                  ) : (
-                    <div key={g.id} className="glass genre-card empty">
-                      <span className="genre-tag">{g.label}</span>
-                      <p className="muted">Не выбрано</p>
-                    </div>
-                  );
-                })}
+            <section className="poster-compare" aria-label="Сравнение аниме по жанрам">
+              <div className="poster-frame enter">
+                <div className="poster-side" aria-hidden="true">
+                  <span className="poster-vertical glitch" data-text="АНИМЕ">
+                    АНИМЕ
+                  </span>
+                  <span className="poster-side-note">ReverseX · Lists · Жанры</span>
+                </div>
+                <div className="poster-main">
+                  <div className="poster-top">
+                    <span>ReverseX · Lists</span>
+                    <span className="poster-count">
+                      {filled} / 6 жанров
+                    </span>
+                  </div>
+                  <div className="poster-grid">
+                    {ANIME_GENRES.map((g) => {
+                      const e = items.find((i) => i.genre === g.id);
+                      const style = { '--gc': GENRE_COLORS[g.id] ?? '#c4b5fd' } as CSSProperties;
+                      return e ? (
+                        <Link key={g.id} className="poster-card" style={style} to={'/' + e.media + '/' + e.id}>
+                          <Cover item={e} />
+                          <span className="poster-halftone" aria-hidden="true" />
+                          <span className="poster-bar b1" aria-hidden="true" />
+                          <span className="poster-bar b2" aria-hidden="true" />
+                          <span className="poster-genre glitch" data-text={g.label.toUpperCase()}>
+                            {g.label}
+                          </span>
+                          <span className="poster-name">{e.name}</span>
+                          <span className="poster-meta">
+                            <Rating item={e} />
+                            {e.note && <span>{e.note}</span>}
+                          </span>
+                        </Link>
+                      ) : (
+                        <div key={g.id} className="poster-card empty" style={style}>
+                          <span className="poster-halftone" aria-hidden="true" />
+                          <span className="poster-genre">{g.label}</span>
+                          <span className="poster-empty-text">Не выбрано</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="poster-foot">By @{author}</p>
+                </div>
               </div>
             </section>
           ) : (
