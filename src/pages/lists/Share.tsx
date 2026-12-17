@@ -98,8 +98,8 @@ async function render({ list, author }: Row) {
     c.fillRect(0, 0, W, H);
     // Header: logo + wordmark left, counter pill right.
     if (logo) c.drawImage(logo, M - 2, 44, 50, 50);
-    spaced('6px');
-    label('REVERSEX', M + 64, 82, 24, 320, '#ffffff');
+    spaced('1px');
+    label('https://reversex-2-0.vercel.app', M + 64, 82, 22, 760, '#ffffff');
     spaced('2px');
     c.font = '600 20px "Manrope Variable", Inter, Arial, sans-serif';
     const counterText = entries.length + ' / 6 ЖАНРОВ';
