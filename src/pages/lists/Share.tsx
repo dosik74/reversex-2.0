@@ -2,8 +2,18 @@ import { useEffect, useState } from 'react';
 import { Download, Link2, Share2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { code, countLabel, published, type Row } from './data';
+import { ANIME_GENRES, code, countLabel, published, type Row } from './data';
 import { Loading } from './Common';
+import { siteLogo } from '@/brand';
+
+const GENRE_COLORS: Record<string, string> = {
+  romance: '#fb7185',
+  thriller: '#c4b5fd',
+  shonen: '#7dd3fc',
+  isekai: '#6ee7b7',
+  action: '#fdba74',
+  seinen: '#f0abfc',
+};
 
 function image(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -28,11 +38,18 @@ function image(url: string): Promise<HTMLImageElement | null> {
 
 async function render({ list, author }: Row) {
   const canvas = document.createElement('canvas');
+  const template = list.kind === 'anime_genres';
   canvas.width = 1200;
-  canvas.height = 900;
+  canvas.height = template ? 1240 : 900;
   const c = canvas.getContext('2d');
-  const entries = list.items.slice(0, 5);
+  const entries = template
+    ? ANIME_GENRES.flatMap((g) => {
+        const e = list.items.find((i) => i.genre === g.id);
+        return e ? [e] : [];
+      })
+    : list.items.slice(0, 5);
   const images = await Promise.all(entries.map((e) => image(e.cover)));
+  const logo = template ? await image(new URL(siteLogo, location.origin).href) : null;
   await document.fonts.ready;
   const bg = c.createLinearGradient(0, 0, 1040, 900);
   bg.addColorStop(0, '#283d74');
@@ -44,6 +61,158 @@ async function render({ list, author }: Row) {
     c.fillStyle = color;
     c.font = '700 ' + size + 'px "Manrope Variable", Inter, Arial, sans-serif';
     c.fillText(text, x, y, width);
+  }
+  if (template) {
+    const W = 1200,
+      H = 1240,
+      M = 56,
+      CW = W - M * 2;
+    const wrap = (text: string, maxW: number, maxLines: number) => {
+      const lines: string[] = [];
+      let line = '';
+      for (const word of text.split(/\s+/).filter(Boolean)) {
+        const test = line ? line + ' ' + word : word;
+        if (!line || c.measureText(test).width <= maxW) line = test;
+        else {
+          lines.push(line);
+          line = word;
+        }
+      }
+      if (line) lines.push(line);
+      if (lines.length > maxLines) {
+        const kept = lines.slice(0, maxLines);
+        let last = kept[maxLines - 1];
+        while (last.length > 1 && c.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+        kept[maxLines - 1] = last.trimEnd() + '…';
+        return kept;
+      }
+      return lines;
+    };
+    const divider = (y: number) => {
+      const grad = c.createLinearGradient(M, 0, W - M, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = grad;
+      c.fillRect(M, y, CW, 2);
+    };
+    // Header: site logo + name, genre counter on the right.
+    if (logo) c.drawImage(logo, M - 4, 34, 62, 62);
+    label('ReverseX', M + 72, 80, 36, 320, '#ffffff');
+    label('списки · аниме по жанрам', M + 74, 106, 19, 340, '#aebbe0');
+    c.textAlign = 'right';
+    label(entries.length + ' из 6 жанров', W - M, 72, 28, 340, '#c0cdff');
+    c.textAlign = 'left';
+    divider(122);
+    // Title (shrinks to stay within two lines).
+    let titleSize = 58;
+    let titleLines: string[] = [];
+    while (titleSize >= 34) {
+      c.font = '700 ' + titleSize + 'px "Manrope Variable", Inter, Arial, sans-serif';
+      titleLines = wrap(list.title, CW, 2);
+      if (titleLines.length <= 2) break;
+      titleSize -= 4;
+    }
+    const lh = titleSize * 1.14;
+    titleLines.forEach((line, i) => label(line, M, 192 + i * lh, titleSize, CW));
+    // Genre grid: 3 x 2, one anime per genre, separated by gaps and chips.
+    const gap = 22,
+      cellW = (CW - gap * 2) / 3,
+      posterH = titleLines.length > 1 ? 256 : 300,
+      gridTop = 192 + (titleLines.length - 1) * lh + 52;
+    ANIME_GENRES.forEach((g, idx) => {
+      const col = idx % 3,
+        row = Math.floor(idx / 3);
+      const x = M + col * (cellW + gap),
+        y = gridTop + row * (posterH + 96 + gap);
+      const e = entries.find((i) => i.genre === g.id);
+      const color = GENRE_COLORS[g.id] ?? '#c0cdff';
+      c.save();
+      c.beginPath();
+      c.roundRect(x, y, cellW, posterH, 18);
+      if (e) {
+        c.clip();
+        c.fillStyle = '#343961';
+        c.fillRect(x, y, cellW, posterH);
+        const im = images[entries.indexOf(e)];
+        if (im) {
+          const scale = Math.max(cellW / im.width, posterH / im.height);
+          c.drawImage(im, x + (cellW - im.width * scale) / 2, y + (posterH - im.height * scale) * 0.3, im.width * scale, im.height * scale);
+        } else {
+          c.textAlign = 'center';
+          label(e.name.slice(0, 1), x + cellW / 2, y + posterH / 2 + 40, 110, cellW - 24, '#b8c8ff');
+          c.textAlign = 'left';
+        }
+      } else {
+        c.fillStyle = 'rgba(255,255,255,0.04)';
+        c.fill();
+        c.setLineDash([12, 9]);
+        c.strokeStyle = 'rgba(255,255,255,0.28)';
+        c.lineWidth = 2;
+        c.stroke();
+        c.setLineDash([]);
+        c.textAlign = 'center';
+        label(g.label, x + cellW / 2, y + posterH / 2, 32, cellW - 32, color);
+        label('не выбрано', x + cellW / 2, y + posterH / 2 + 36, 20, cellW - 32, '#8d97b0');
+        c.textAlign = 'left';
+      }
+      c.restore();
+      // Genre chip on the poster corner.
+      c.font = '700 19px "Manrope Variable", Inter, Arial, sans-serif';
+      const chipText = g.label.toUpperCase();
+      const chipW = c.measureText(chipText).width + 48;
+      c.fillStyle = 'rgba(6,10,24,0.78)';
+      c.beginPath();
+      c.roundRect(x + 12, y + 12, chipW, 38, 19);
+      c.fill();
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(x + 32, y + 31, 7, 0, Math.PI * 2);
+      c.fill();
+      label(chipText, x + 48, y + 38, 19, chipW - 40, '#ffffff');
+      // Anime name under the poster, then rating/year.
+      if (e) {
+        c.font = '700 26px "Manrope Variable", Inter, Arial, sans-serif';
+        wrap(e.name, cellW - 4, 2).forEach((line, i) => label(line, x + 2, y + posterH + 40 + i * 32, 26, cellW - 4));
+        const meta = [
+          e.rating ? 'TMDB ' + e.rating.toFixed(1) : '',
+          (e as { year?: string }).year ?? '',
+        ]
+          .filter(Boolean)
+          .join('  ·  ');
+        if (meta) label(meta, x + 2, y + posterH + 40 + 64 + 4, 20, cellW - 4, '#91d6fd');
+      }
+    });
+    // Footer: divider, username pill on the left, tags on the right.
+    divider(H - 108);
+    c.font = '700 30px "Manrope Variable", Inter, Arial, sans-serif';
+    const userText = '@' + author;
+    const pillW = c.measureText(userText).width + 52;
+    c.fillStyle = 'rgba(255,255,255,0.09)';
+    c.beginPath();
+    c.roundRect(M, H - 88, pillW, 56, 28);
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.18)';
+    c.lineWidth = 1.5;
+    c.stroke();
+    label(userText, M + 26, H - 51, 30, pillW - 40, '#ffffff');
+    c.textAlign = 'right';
+    label(
+      list.tags.length ? list.tags.slice(0, 3).map((t) => '#' + t).join('  ') : 'ReverseX · Lists',
+      W - M,
+      H - 51,
+      24,
+      480,
+      '#b9b5fe',
+    );
+    c.textAlign = 'left';
+    return new Promise<File>((resolve, reject) =>
+      canvas.toBlob(
+        (blob) =>
+          blob ? resolve(new File([blob], 'ReverseX-Lists.png', { type: 'image/png' })) : reject(new Error()),
+        'image/png',
+      ),
+    );
   }
   label('ReverseX   /   Lists', 62, 86, 30, 550, '#c0cdff');
   c.textAlign = 'right';
