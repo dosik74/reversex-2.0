@@ -216,16 +216,12 @@ async function render({ list, author }: Row) {
         c.textAlign = 'left';
       }
       c.restore();
-      // Neon border with glow.
-      c.save();
-      c.shadowColor = color;
-      c.shadowBlur = 26;
+      // Colored border, no glow.
       c.strokeStyle = color;
       c.lineWidth = 3;
       c.beginPath();
       c.roundRect(-panelW / 2, -panelH / 2, panelW, panelH, 14);
       c.stroke();
-      c.restore();
       c.restore();
     });
     // Footer credit, centered.
@@ -233,7 +229,7 @@ async function render({ list, author }: Row) {
     c.textAlign = 'center';
     c.font = '600 21px "Manrope Variable", Inter, Arial, sans-serif';
     c.fillStyle = '#ffffff';
-    c.fillText('DESIGNED BY @' + author.toUpperCase(), W / 2, H - 52, CW);
+    c.fillText('BY @' + author.toUpperCase(), W / 2, H - 52, CW);
     spaced('0px');
     c.textAlign = 'left';
     return new Promise<File>((resolve, reject) =>
