@@ -50,6 +50,7 @@ async function render({ list, author }: Row) {
     : list.items.slice(0, 5);
   const images = await Promise.all(entries.map((e) => image(e.cover)));
   const logo = template ? await image(new URL(siteLogo, location.origin).href) : null;
+  if (template) await document.fonts.load('700 90px "Soyuz Grotesk"').catch(() => []);
   await document.fonts.ready;
   const bg = c.createLinearGradient(0, 0, 1040, 900);
   bg.addColorStop(0, '#283d74');
@@ -92,48 +93,9 @@ async function render({ list, author }: Row) {
       }
       return lines;
     };
-    // Background: near-black navy, light rays top-left, ember glow bottom-left.
-    c.fillStyle = '#05060e';
+    // Background: plain black.
+    c.fillStyle = '#000000';
     c.fillRect(0, 0, W, H);
-    const glowTR = c.createRadialGradient(W - 80, 80, 0, W - 80, 80, 760);
-    glowTR.addColorStop(0, 'rgba(84,72,220,0.22)');
-    glowTR.addColorStop(1, 'rgba(84,72,220,0)');
-    c.fillStyle = glowTR;
-    c.fillRect(0, 0, W, H);
-    c.save();
-    c.globalCompositeOperation = 'screen';
-    for (const [x2, alpha, wdt] of [
-      [420, 0.1, 150],
-      [640, 0.07, 90],
-      [220, 0.06, 60],
-    ] as const) {
-      const ray = c.createLinearGradient(0, 0, x2, H * 0.55);
-      ray.addColorStop(0, 'rgba(190,214,255,' + alpha + ')');
-      ray.addColorStop(1, 'rgba(190,214,255,0)');
-      c.fillStyle = ray;
-      c.beginPath();
-      c.moveTo(-40, -20);
-      c.lineTo(wdt, -20);
-      c.lineTo(x2 + wdt, H * 0.6);
-      c.lineTo(x2 - wdt * 0.4, H * 0.6);
-      c.closePath();
-      c.fill();
-    }
-    c.restore();
-    const emberGrad = c.createRadialGradient(30, H - 10, 0, 30, H - 10, 540);
-    emberGrad.addColorStop(0, 'rgba(255,102,0,0.34)');
-    emberGrad.addColorStop(1, 'rgba(255,102,0,0)');
-    c.fillStyle = emberGrad;
-    c.fillRect(0, H - 560, 660, 560);
-    for (let i = 0; i < 70; i++) {
-      const ex = (i * 137 + 41) % 380,
-        ey = H - ((i * 89 + 13) % 280),
-        er = 1 + ((i * 7) % 3);
-      c.fillStyle = 'rgba(255,' + (120 + ((i * 37) % 90)) + ',40,' + (0.25 + ((i * 11) % 60) / 100) + ')';
-      c.beginPath();
-      c.arc(ex, ey, er, 0, Math.PI * 2);
-      c.fill();
-    }
     // Header: logo + wordmark left, counter pill right.
     if (logo) c.drawImage(logo, M - 2, 44, 50, 50);
     spaced('6px');
@@ -147,30 +109,26 @@ async function render({ list, author }: Row) {
     c.beginPath();
     c.roundRect(W - M - pillW, 50, pillW, 44, 22);
     c.stroke();
-    c.fillStyle = '#aebadd';
+    c.fillStyle = '#ffffff';
     c.textAlign = 'center';
     c.fillText(counterText, W - M - pillW / 2, 79, pillW - 24);
     c.textAlign = 'left';
     spaced('0px');
-    // Centered serif title with a cyan-to-violet gradient.
+    // Centered white title in Soyuz Grotesk.
+    const TITLE_FONT = '"Soyuz Grotesk", "Manrope Variable", sans-serif';
     const titleText = list.title.toLocaleUpperCase('ru-RU');
     let titleSize = 94;
     let titleLines: string[] = [];
     while (titleSize >= 42) {
-      c.font = '700 ' + titleSize + 'px ' + SERIF;
+      c.font = '700 ' + titleSize + 'px ' + TITLE_FONT;
       titleLines = wrap(titleText, CW, 2);
       if (titleLines.length <= 2) break;
       titleSize -= 5;
     }
-    const titleGrad = c.createLinearGradient(M, 0, W - M, 0);
-    titleGrad.addColorStop(0, '#a5f3fc');
-    titleGrad.addColorStop(0.45, '#93c5fd');
-    titleGrad.addColorStop(0.75, '#c4b5fd');
-    titleGrad.addColorStop(1, '#e9d5ff');
-    c.fillStyle = titleGrad;
+    c.fillStyle = '#ffffff';
     c.textAlign = 'center';
     titleLines.forEach((line, i) => {
-      c.font = '700 ' + titleSize + 'px ' + SERIF;
+      c.font = '700 ' + titleSize + 'px ' + TITLE_FONT;
       c.fillText(line, W / 2, i === 0 ? 218 : 218 + titleSize * 1.12, CW);
     });
     c.textAlign = 'left';
@@ -213,7 +171,7 @@ async function render({ list, author }: Row) {
       c.beginPath();
       c.roundRect(-panelW / 2, -panelH / 2, panelW, panelH, 14);
       c.clip();
-      c.fillStyle = '#141126';
+      c.fillStyle = '#0a0a0a';
       c.fillRect(-panelW / 2, -panelH / 2, panelW, panelH);
       if (e) {
         const im = images[entries.indexOf(e)];
@@ -222,7 +180,7 @@ async function render({ list, author }: Row) {
           c.drawImage(im, -panelW / 2 + (panelW - im.width * scale) / 2, -panelH / 2 + (panelH - im.height * scale) * 0.3, im.width * scale, im.height * scale);
         } else {
           c.font = '700 120px ' + SERIF;
-          c.fillStyle = '#c4b5fd';
+          c.fillStyle = '#ffffff';
           c.textAlign = 'center';
           c.fillText(e.name.slice(0, 1), 0, 42, panelW - 24);
           c.textAlign = 'left';
@@ -252,7 +210,7 @@ async function render({ list, author }: Row) {
         c.shadowBlur = 0;
       } else {
         c.font = '700 30px ' + SERIF;
-        c.fillStyle = '#8d84ad';
+        c.fillStyle = '#ffffff';
         c.textAlign = 'center';
         c.fillText('НЕ ВЫБРАНО', 0, 10, panelW - 40);
         c.textAlign = 'left';
@@ -274,7 +232,7 @@ async function render({ list, author }: Row) {
     spaced('5px');
     c.textAlign = 'center';
     c.font = '600 21px "Manrope Variable", Inter, Arial, sans-serif';
-    c.fillStyle = '#aeb6c9';
+    c.fillStyle = '#ffffff';
     c.fillText('DESIGNED BY @' + author.toUpperCase(), W / 2, H - 52, CW);
     spaced('0px');
     c.textAlign = 'left';
