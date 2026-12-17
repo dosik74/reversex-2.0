@@ -5,12 +5,26 @@ export const kinds = {
   episode: 'Эпизоды',
   character: 'Персонажи',
   mixed: 'Смешанные',
+  anime_genres: 'Аниме по жанрам',
 } as const;
+// Template "Аниме по жанрам": exactly one best anime per genre.
+// tmdbGenre is only used for suggestions (TMDB has no shonen/seinen/isekai genres).
+export type AnimeGenreId = 'romance' | 'thriller' | 'shonen' | 'isekai' | 'action' | 'seinen';
+export const ANIME_GENRES: readonly { id: AnimeGenreId; label: string; tmdbGenre?: number }[] = [
+  { id: 'romance', label: 'Романтика', tmdbGenre: 10749 },
+  { id: 'thriller', label: 'Триллер', tmdbGenre: 80 },
+  { id: 'shonen', label: 'Сёнэн' },
+  { id: 'isekai', label: 'Иссэкай' },
+  { id: 'action', label: 'Экшн', tmdbGenre: 10759 },
+  { id: 'seinen', label: 'Сэйнэн' },
+];
+export const animeGenreLabel = (id?: string) => ANIME_GENRES.find((g) => g.id === id)?.label ?? '';
+export const isAnimeGenresKind = (kind: string) => kind === 'anime_genres';
 export const media = { movie: 'Фильм', series: 'Сериал', game: 'Игра' } as const;
 export type Kind = keyof typeof kinds;
 export type Media = keyof typeof media;
 export type Item = {
-  kind: Exclude<Kind, 'mixed'>;
+  kind: Exclude<Kind, 'mixed' | 'anime_genres'>;
   media: Media;
   id: number;
   name: string;
@@ -21,6 +35,8 @@ export type Item = {
   season?: number;
   number?: number;
   episodeId?: number;
+  // Only for the anime_genres template: the genre slot this title fills.
+  genre?: AnimeGenreId;
 };
 export type Draft = {
   title: string;
@@ -51,7 +67,13 @@ export const code = (e: Item) =>
   'S' + String(e.season).padStart(2, '0') + 'E' + String(e.number).padStart(2, '0');
 export const published = (list: Draft) => list.is_public && list.items.length > 0;
 export function countLabel({ kind, items }: Draft) {
-  const words = { title: 'title', episode: 'episode', character: 'character', mixed: 'item' };
+  const words = {
+    title: 'title',
+    episode: 'episode',
+    character: 'character',
+    mixed: 'item',
+    anime_genres: 'genre',
+  };
   return items.length + ' ' + words[kind] + (items.length === 1 ? '' : 's');
 }
 

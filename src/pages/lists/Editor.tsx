@@ -1,5 +1,5 @@
 import { ChoiceMenu } from '@/components/ui/ChoiceMenu';
-import { Film, Tv, UsersRound, Layers3, ListOrdered, List, Gauge } from 'lucide-react';
+import { Film, Tv, UsersRound, Layers3, ListOrdered, List, Gauge, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,8 @@ import { ArrowLeft, ArrowDown, ArrowUp, Check, Globe, Lock, Trash2, X } from 'lu
 import { motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
+  ANIME_GENRES,
+  animeGenreLabel,
   blank,
   code,
   deleteList,
@@ -24,13 +26,19 @@ import Picker from './Picker';
 
 export default function Editor({ old, uid }: { old?: Saved; uid: string }) {
   const [initial] = useState(old);
-  const [draft, set] = useState<Draft>(initial ?? blank);
+  const { search, state } = useLocation();
+  const fromTemplate = !old && new URLSearchParams(search).get('template') === 'anime_genres';
+  const [draft, set] = useState<Draft>(
+    initial ??
+      (fromTemplate
+        ? { ...blank, kind: 'anime_genres', ranked: false, title: 'Лучшее аниме по жанрам' }
+        : blank),
+  );
   const [tags, tag] = useState(draft.tags.join(', '));
   const [busy, wait] = useState(false);
   const [error, report] = useState('');
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { state } = useLocation();
   const reduced = useReducedMotion();
   const { items } = draft;
   const dirty = draft !== (initial ?? blank) || tags !== draft.tags.join(', ');
@@ -46,10 +54,35 @@ export default function Editor({ old, uid }: { old?: Saved; uid: string }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy, dirty]);
 
+  const template = draft.kind === 'anime_genres';
+  const byGenre = (a: Item, b: Item) =>
+    ANIME_GENRES.findIndex((g) => g.id === a.genre) - ANIME_GENRES.findIndex((g) => g.id === b.genre);
   function add(item: Item) {
+    if (template) {
+      if (!item.genre) return;
+      if (items.some((e) => identity(e) === identity(item) && e.genre !== item.genre))
+        return toast.error('Это аниме уже выбрано для другого жанра');
+      if (items.some((e) => identity(e) === identity(item))) return;
+      patch({ items: [...items.filter((e) => e.genre !== item.genre), item].sort(byGenre) });
+      return;
+    }
     if (items.length >= 500) return toast.error('В списке уже 500 позиций');
     if (items.some((e) => identity(e) === identity(item))) return;
     patch({ items: [...items, item] });
+  }
+  function changeKind(kind: Kind) {
+    if (kind === 'anime_genres') {
+      patch({
+        kind,
+        ranked: false,
+        items: items
+          .map((e, i) => ({ ...e, genre: e.genre ?? ANIME_GENRES[i]?.id }))
+          .filter((e) => e.genre)
+          .sort(byGenre),
+      });
+    } else {
+      patch({ kind });
+    }
   }
   function move(from: number, to: number) {
     const next = [...items];
@@ -141,28 +174,39 @@ export default function Editor({ old, uid }: { old?: Saved; uid: string }) {
               <ChoiceMenu
                 label="Тип"
                 value={draft.kind}
-                onChange={(v) => patch({ kind: v as Kind })}
+                onChange={(v) => changeKind(v as Kind)}
                 choices={Object.entries(kinds).map(([key, label]) => [
                   key,
                   label,
-                  { title: Film, episode: Tv, character: UsersRound, mixed: Layers3 }[key],
-                  key !== 'mixed' && items.some((e) => e.kind !== key),
+                  { title: Film, episode: Tv, character: UsersRound, mixed: Layers3, anime_genres: Sparkles }[key],
+                  key === 'anime_genres'
+                    ? items.length > ANIME_GENRES.length ||
+                      items.some((e) => e.kind !== 'title' || e.media === 'game')
+                    : key !== 'mixed' && items.some((e) => e.kind !== key),
                 ])}
               />
             </label>
-            <label>
-              Формат
-              <ChoiceMenu
-                label="Формат"
-                value={draft.ranked ? 'top' : 'plain'}
-                onChange={(v) => patch({ ranked: v === 'top' })}
-                choices={[
-                  ['top', 'С местами', ListOrdered],
-                  ['plain', 'Без мест', List],
-                ]}
-              />
-            </label>
+            {!template && (
+              <label>
+                Формат
+                <ChoiceMenu
+                  label="Формат"
+                  value={draft.ranked ? 'top' : 'plain'}
+                  onChange={(v) => patch({ ranked: v === 'top' })}
+                  choices={[
+                    ['top', 'С местами', ListOrdered],
+                    ['plain', 'Без мест', List],
+                  ]}
+                />
+              </label>
+            )}
           </div>
+          {template && (
+            <small>
+              Шаблон «Аниме по жанрам»: выберите одно лучшее аниме для каждого жанра — романтика,
+              триллер, сёнэн, иссэкай, экшн и сэйнэн.
+            </small>
+          )}
           <label>
             Теги
             <input
@@ -193,9 +237,26 @@ export default function Editor({ old, uid }: { old?: Saved; uid: string }) {
         <Picker key={draft.kind} kind={draft.kind} items={items} add={add} />
         <section className="glass panel contents">
           <h2>
-            Позиции <span className="position-count">{items.length}</span>
+            {template ? 'Жанры' : 'Позиции'}{' '}
+            <span className="position-count">
+              {template ? items.length + '/' + ANIME_GENRES.length : items.length}
+            </span>
           </h2>
-          {!items.length && <p className="muted">Добавьте первую позицию из поиска.</p>}
+          {!items.length && (
+            <p className="muted">
+              {template
+                ? 'Выберите жанр в поиске и добавьте аниме.'
+                : 'Добавьте первую позицию из поиска.'}
+            </p>
+          )}
+          {template && items.length < ANIME_GENRES.length && (
+            <p className="muted">
+              Не выбрано:{' '}
+              {ANIME_GENRES.filter((g) => !items.some((e) => e.genre === g.id))
+                .map((g) => g.label)
+                .join(', ')}
+            </p>
+          )}
           {items.map((e, i) => (
             <motion.div
               className="edit-item"
@@ -206,6 +267,7 @@ export default function Editor({ old, uid }: { old?: Saved; uid: string }) {
               {draft.ranked && <strong>#{i + 1}</strong>}
               <Cover item={e} />
               <div className="grow">
+                {template && <small className="genre-badge">{animeGenreLabel(e.genre)}</small>}
                 <b>
                   {e.kind === 'episode' && code(e) + ' · '}
                   {e.name}
@@ -241,16 +303,20 @@ export default function Editor({ old, uid }: { old?: Saved; uid: string }) {
                 />
               </div>
               <div className="actions">
-                <button aria-label={'Выше — ' + e.name} disabled={!i} onClick={() => move(i, i - 1)}>
-                  <ArrowUp />
-                </button>
-                <button
-                  aria-label={'Ниже — ' + e.name}
-                  disabled={i === items.length - 1}
-                  onClick={() => move(i, i + 1)}
-                >
-                  <ArrowDown />
-                </button>
+                {!template && (
+                  <>
+                    <button aria-label={'Выше — ' + e.name} disabled={!i} onClick={() => move(i, i - 1)}>
+                      <ArrowUp />
+                    </button>
+                    <button
+                      aria-label={'Ниже — ' + e.name}
+                      disabled={i === items.length - 1}
+                      onClick={() => move(i, i + 1)}
+                    >
+                      <ArrowDown />
+                    </button>
+                  </>
+                )}
                 <button
                   aria-label={'Убрать — ' + e.name}
                   onClick={() => patch({ items: items.filter((_, n) => i !== n) })}

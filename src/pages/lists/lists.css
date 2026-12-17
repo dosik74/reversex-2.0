@@ -1367,3 +1367,75 @@ body:has(.rxl.world) #root > div > main {
     width: 42px;
   }
 }
+
+/* "Аниме по жанрам" template */
+.rxl .genre-switcher {
+  flex-wrap: wrap;
+}
+.rxl .genre-switcher button {
+  flex: 1 1 auto;
+}
+.rxl .genre-switcher button svg {
+  width: 13px;
+  height: 13px;
+  color: #abf2d8;
+}
+.rxl .genre-badge {
+  color: var(--ice);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.rxl .genre-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.rxl .genre-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  overflow: hidden;
+}
+.rxl .genre-card .art {
+  width: 100%;
+  aspect-ratio: 2/3;
+  border-radius: 14px;
+  box-shadow: 0 12px 24px #0003;
+}
+.rxl .genre-card h3 {
+  margin: 2px 0 0;
+}
+.rxl .genre-card p {
+  margin: 0;
+}
+.rxl .genre-card.empty {
+  justify-content: start;
+  border-style: dashed;
+  color: var(--soft);
+}
+.rxl .genre-tag {
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #e5efff;
+  background: #95bbff24;
+  border: 1px solid #aecaff55;
+  border-radius: 20px;
+  padding: 4px 11px;
+}
+.rxl a.genre-card:hover {
+  transform: translateY(-3px);
+  border-color: #a2baff45;
+}
+@media (max-width: 767px) {
+  .rxl .genre-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}

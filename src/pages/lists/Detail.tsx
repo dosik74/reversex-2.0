@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Circle, LayoutGrid, List, Pencil } from 'lucide-react';
-import { code, countLabel, identity, kinds, localId, media, type Row } from './data';
+import { ANIME_GENRES, code, countLabel, identity, kinds, localId, media, type Row } from './data';
 import { Cover, Like, Montage, Rating, Visibility } from './Common';
 import Share from './Share';
 
@@ -11,6 +11,7 @@ export default function Detail({ row, uid }: { row: Row; uid: string }) {
   const { state } = useLocation();
   const filters = state?.filters || '';
   const { items } = list;
+  const template = list.kind === 'anime_genres';
   const owner = localId(list.id) || uid === list.user_id;
   const progress = seen.filter(Boolean).length;
   const scores = items.flatMap((e) => (e.rating ? [e.rating] : []));
@@ -108,6 +109,33 @@ export default function Detail({ row, uid }: { row: Row; uid: string }) {
               </div>
             </div>
           </section>
+          {template ? (
+            <section aria-label="Сравнение аниме по жанрам">
+              <div className="headline">
+                <h2>Сравнение по жанрам · {countLabel(list)}</h2>
+              </div>
+              <div className="genre-compare enter">
+                {ANIME_GENRES.map((g) => {
+                  const e = items.find((i) => i.genre === g.id);
+                  return e ? (
+                    <Link key={g.id} className="glass genre-card" to={'/' + e.media + '/' + e.id}>
+                      <span className="genre-tag">{g.label}</span>
+                      <Cover item={e} />
+                      <h3>{e.name}</h3>
+                      <Rating item={e} />
+                      {e.note && <p>{e.note}</p>}
+                    </Link>
+                  ) : (
+                    <div key={g.id} className="glass genre-card empty">
+                      <span className="genre-tag">{g.label}</span>
+                      <p className="muted">Не выбрано</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            <>
           <div className="headline">
             <h2>{countLabel(list)}</h2>
             <div className="switcher">
@@ -159,6 +187,8 @@ export default function Detail({ row, uid }: { row: Row; uid: string }) {
               </Link>
             ))}
           </div>
+            </>
+          )}
         </>
       ) : (
         <div className="message">

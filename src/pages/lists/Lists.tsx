@@ -16,6 +16,7 @@ import {
   Globe,
   UserRound,
   UserRoundCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 import { getPage, countLabel, kinds, localId, type Row } from './data';
@@ -25,7 +26,14 @@ import Editor from './Editor';
 import './lists.css';
 
 const tabs = { mine: 'My Lists', following: 'Following', community: 'Community' };
-const icons = { all: Library, title: Film, episode: Clapperboard, character: UsersRound, mixed: Layers };
+const icons = {
+  all: Library,
+  title: Film,
+  episode: Clapperboard,
+  character: UsersRound,
+  mixed: Layers,
+  anime_genres: Sparkles,
+};
 const tabIcons = { mine: UserRound, following: UserRoundCheck, community: Globe };
 const filters = { all: 'Все', ...kinds };
 const covers = [
@@ -106,10 +114,16 @@ function Gallery({ uid }: { uid: string }) {
     <div className="gallery">
       <div className="headline">
         <h1>Lists</h1>
-        <Link to="/lists/new" className="btn primary">
-          <Plus />
-          Создать список
-        </Link>
+        <div className="actions">
+          <Link to="/lists/new?template=anime_genres" className="btn">
+            <Sparkles />
+            Аниме по жанрам
+          </Link>
+          <Link to="/lists/new" className="btn primary">
+            <Plus />
+            Создать список
+          </Link>
+        </div>
       </div>
       {musicAllowed && tab === 'mine' && (
         <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>

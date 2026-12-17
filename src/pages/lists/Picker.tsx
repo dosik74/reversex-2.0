@@ -5,8 +5,18 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, ChevronRight, Plus, Search } from 'lucide-react';
 import { loadSeasons, seasonQuery, type Season } from '@/components/episodeSeasons';
-import { code, identity, kinds, media, type Item, type Kind, type Media } from './data';
-import { characters, poster, search, type Result } from './catalog';
+import {
+  ANIME_GENRES,
+  code,
+  identity,
+  kinds,
+  media,
+  type AnimeGenreId,
+  type Item,
+  type Kind,
+  type Media,
+} from './data';
+import { animeSuggestions, characters, poster, search, searchAnime, type Result } from './catalog';
 import { Cover, Loading, Miss, Rating } from './Common';
 
 type Choices = { items: Item[]; add: (item: Item) => void };
@@ -152,7 +162,9 @@ function Cast({ show, ...props }: { show: Item } & Choices) {
 }
 
 export default function Picker({ kind, ...props }: { kind: Kind } & Choices) {
-  const [type, change] = useState<Item['kind']>(kind === 'mixed' ? 'title' : kind);
+  const template = kind === 'anime_genres';
+  const [type, change] = useState<Item['kind']>(template || kind === 'mixed' ? 'title' : kind);
+  const [genre, setGenre] = useState<AnimeGenreId>('romance');
   const [filter, setFilter] = useState<Media | 'all'>('all');
   const [text, set] = useState('');
   const [show, choose] = useState<Item>();
@@ -161,13 +173,38 @@ export default function Picker({ kind, ...props }: { kind: Kind } & Choices) {
   const results = useQuery({
     queryKey: ['list-search', scope, term],
     queryFn: ({ signal }) => search(scope, term, signal),
-    enabled: !show,
+    enabled: !template && !show,
     staleTime: 300000,
     retry: 1,
   });
+  const animeResults = useQuery({
+    queryKey: ['anime-genre-search', genre, term],
+    queryFn: ({ signal }) => (term ? searchAnime(term, signal) : animeSuggestions(genre, signal)),
+    enabled: template && !show,
+    staleTime: 300000,
+    retry: 1,
+  });
+  const found = template ? animeResults : results;
+  const genreLabel = ANIME_GENRES.find((g) => g.id === genre)?.label;
   return (
     <section className="glass panel picker">
-      <h2>Добавить в список</h2>
+      <h2>{template ? 'Лучшее аниме по жанрам' : 'Добавить в список'}</h2>
+      {template && (
+        <>
+          <small className="muted">Одно аниме на жанр. Новый выбор в жанре заменит прежний.</small>
+          <div className="switcher genre-switcher" role="group" aria-label="Жанр аниме">
+            {ANIME_GENRES.map((g) => {
+              const filled = props.items.some((e) => e.genre === g.id);
+              return (
+                <button key={g.id} aria-pressed={genre === g.id} onClick={() => setGenre(g.id)}>
+                  {g.label}
+                  {filled && <Check />}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
       {kind === 'mixed' && (
         <div className="switcher">
           {(['title', 'episode', 'character'] as const).map((k) => (
@@ -199,19 +236,21 @@ export default function Picker({ kind, ...props }: { kind: Kind } & Choices) {
               <Search />
               <input
                 type="search"
-                aria-label="Поиск в каталоге"
+                aria-label={template ? 'Поиск аниме' : 'Поиск в каталоге'}
                 placeholder={
-                  type === 'episode'
-                    ? 'Найти сериал или аниме'
-                    : type === 'character'
-                      ? 'Сначала найдите тайтл'
-                      : 'Поиск по названию'
+                  template
+                    ? 'Поиск аниме…'
+                    : type === 'episode'
+                      ? 'Найти сериал или аниме'
+                      : type === 'character'
+                        ? 'Сначала найдите тайтл'
+                        : 'Поиск по названию'
                 }
                 value={text}
                 onChange={(e) => set(e.target.value)}
               />
             </label>
-            {type !== 'episode' && (
+            {!template && type !== 'episode' && (
               <ChoiceMenu
                 label="Источник"
                 value={filter}
@@ -225,17 +264,27 @@ export default function Picker({ kind, ...props }: { kind: Kind } & Choices) {
               />
             )}
           </div>
-          {!term && <small className="pick-caption">Популярное</small>}
-          {text.trim() !== term || results.isLoading ? (
+          {!term && (
+            <small className="pick-caption">
+              {template ? 'Популярное аниме · ' + genreLabel : 'Популярное'}
+            </small>
+          )}
+          {text.trim() !== term || found.isLoading ? (
             <Loading />
-          ) : results.isError ? (
-            <Miss retry={results.refetch} />
+          ) : found.isError ? (
+            <Miss retry={found.refetch} />
           ) : (
             <Results
-              rows={results.data ?? []}
+              rows={found.data ?? []}
               items={props.items}
-              select={type !== 'title'}
-              add={type === 'title' ? props.add : choose}
+              select={!template && type !== 'title'}
+              add={
+                template
+                  ? (item) => props.add({ ...item, genre })
+                  : type === 'title'
+                    ? props.add
+                    : choose
+              }
             />
           )}
         </>
