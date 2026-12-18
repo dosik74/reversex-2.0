@@ -41,7 +41,14 @@
 .pp [data-poster-block] > * { pointer-events: none; }
 .pp [data-poster-block][data-selected="true"] { outline: 2px solid #ff4f00; }
 .pp [data-poster-block]:active { cursor: grabbing; }
-.pp-art.pp-custom img { aspect-ratio: 3/2; object-fit: cover; }
+.pp-art.pp-custom { mask-image: none; }
+.pp-art.pp-custom img {
+  aspect-ratio: 3/2;
+  height: auto;
+  object-fit: contain;
+  transform: none;
+  animation: none;
+}
 .pp[data-dark="true"] .pp-hero { color: white; }
 .pp[data-dark="true"] .pp-presence { color: white; }
 .pp[data-dark="true"] .pp-level, .pp[data-dark="true"] .pp-actions > button { color: black; }
