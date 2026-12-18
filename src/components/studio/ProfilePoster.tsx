@@ -1,0 +1,272 @@
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { animate, motion, MotionConfig, useReducedMotion } from "framer-motion";
+import {
+  ArrowDownWideNarrow, ArrowUpRight, Bookmark, Check, ChevronDown, Film, Heart,
+  LayoutTemplate, Pencil, Plus, Search, Send, Share2, SlidersHorizontal,
+  Star, Trash2, UserPlus, Users, X, Zap,
+} from "lucide-react";
+import type { StudioProfile, StudioWallComment } from "./types";
+import "./poster.css";
+
+export interface ProfileActions {
+  following: boolean;
+  follow: () => Promise<boolean>;
+  share: () => void;
+}
+
+interface Props {
+  profile: StudioProfile;
+  presence: string;
+  online: boolean;
+  viewerId: string | null;
+  edit: () => void;
+  actions: ProfileActions;
+  wall: StudioWallComment[];
+  draft: string;
+  setDraft: (value: string) => void;
+  posting: boolean;
+  post: (event: FormEvent) => void;
+  remove: (id: string) => void;
+}
+
+const categories = ["Все", "Фильмы", "Сериалы", "Аниме", "Игры"];
+const tabs = ["Закладки", "Оценки", "Комментарии", "Топ 50"] as const;
+type Tab = typeof tabs[number];
+
+function DisplayName({ name }: { name: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const el = heading.current!;
+    const text = el.firstElementChild as HTMLElement;
+    const fit = () => {
+      text.style.whiteSpace = "nowrap";
+      text.style.width = "max-content";
+      text.style.fontSize = "100px";
+      const fitSize = Math.floor(el.clientWidth * 98 / Math.max(text.scrollWidth, 1));
+      el.style.fontSize = Math.max(28, Math.min(el.clientWidth * .23, 136, fitSize)) + "px";
+      text.style.fontSize = "";
+      text.style.width = "";
+      text.style.whiteSpace = "";
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    fit();
+    return () => observer.disconnect();
+  }, [name]);
+  return <h1 ref={heading} className="pp-name"><span>{name}</span></h1>;
+}
+
+function Counter({ value }: { value: number }) {
+  const ref = useRef<HTMLElement>(null);
+  const reduced = useReducedMotion();
+  const previous = useRef(0);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    if (reduced || previous.current === value) {
+      el.textContent = value.toLocaleString("ru-RU");
+      previous.current = value;
+      return;
+    }
+    const sequence = animate(previous.current, value, {
+      duration: .75, ease: "easeOut",
+      onUpdate: n => { el.textContent = Math.round(n).toLocaleString("ru-RU"); },
+    });
+    previous.current = value;
+    return () => sequence.stop();
+  }, [value, reduced]);
+  return <dd ref={ref} aria-label={String(value)} />;
+}
+
+function Empty({ text, children }: { text: string; children?: React.ReactNode }) {
+  return <div className="pp-empty">
+    <div className="pp-stack" aria-hidden>
+      <i/><i/><i><Bookmark fill="currentColor"/></i>
+    </div>
+    <div><h3>{text}</h3>{children}</div>
+  </div>;
+}
+
+function Comments({ profile, wall, viewerId, draft, setDraft, post, posting, remove }: Props) {
+  return <div className="pp-comments">
+    {viewerId && <form onSubmit={post}>
+      <input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написать на стене" aria-label="Написать на стене"/>
+      <button disabled={posting || !draft.trim()} aria-label="Отправить"><Send size={20}/></button>
+    </form>}
+    {wall.map(c => <article key={c.id}>
+      <div><Link to={'/profile/' + c.authorId}>{c.authorDisplayName || c.authorUsername || "Пользователь"}</Link>
+        <time>{new Date(c.createdAt).toLocaleDateString("ru-RU")}</time>
+        {(viewerId === profile.id || viewerId === c.authorId) && <button onClick={() => remove(c.id)} aria-label="Удалить комментарий"><Trash2 size={18}/></button>}
+      </div>
+      <p>{c.content}</p>
+    </article>)}
+    {profile.titleComments.length > 0 && <h3>Комментарии к фильмам</h3>}
+    {profile.titleComments.map(c => <article key={c.id}>
+      <div><Link to={'/movie/' + c.movieId}>Фильм №{c.movieId} <ArrowUpRight size={15}/></Link>
+        <time>{new Date(c.createdAt).toLocaleDateString("ru-RU")}</time></div>
+      <p>{c.content}</p>
+    </article>)}
+    {!wall.length && !profile.titleComments.length && <Empty text="Комментариев пока нет"/>}
+  </div>;
+}
+
+function Collection(props: Props) {
+  const { profile: p, wall, viewerId } = props;
+  const [tab, setTab] = useState<Tab>("Закладки");
+  const [category, setCategory] = useState("Все");
+  const [status, setStatus] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("");
+  const [listIndex, setListIndex] = useState(0);
+  const counts = [p.stats.bookmarks, p.stats.rated, p.titleComments.length + wall.length];
+  const top = tab === "Топ 50";
+  const library = tab === "Закладки";
+  const route = (top ? "/top50/" : library ? "/bookmarks/" : "/rated/") + encodeURIComponent(p.username);
+  const filtered = !!(category !== "Все" || query || status);
+  function reset() { setCategory("Все"); setQuery(""); setStatus(""); setSort(""); }
+
+  const items = useMemo(() => {
+    const list = p.topLists[listIndex];
+    if (top) return (list?.items ?? []).map(item => ({
+      ...item, contentType: list.mediaType, userRating: undefined, year: "", cat: "",
+    }));
+    const results = (library ? p.media : p.rated).filter(item =>
+      (category === "Все" || category === item.cat) &&
+      (!status || ("status" in item && item.status === status)) &&
+      item.title.toLowerCase().includes(query.trim().toLowerCase())
+    );
+    if (sort === "name") results.sort((a,b) => a.title.localeCompare(b.title, "ru"));
+    if (sort === "rating") results.sort((a,b) => (b.userRating || 0) - (a.userRating || 0));
+    if (sort === "year") results.sort((a,b) => Number(b.year || 0) - Number(a.year || 0));
+    return results;
+  }, [p, top, listIndex, library, category, status, query, sort]);
+
+  return <section className="pp-collection pp-width">
+    <div className="pp-tabs" aria-label="Разделы профиля">
+      {tabs.map((title, i) => <button key={title} aria-pressed={tab === title} onClick={() => { setTab(title); reset(); }}>
+        {title}{counts[i] != null && <sup>{counts[i]}</sup>}
+        {tab === title && <motion.span layoutId="profile-underline" transition={{type:"spring", stiffness:430, damping:35}}/>}
+      </button>)}
+      {tab !== "Комментарии" && <Link to={route} className="pp-all">Открыть полностью <ArrowUpRight size={20}/></Link>}
+    </div>
+    <div key={tab} className="pp-panel">
+      {tab === "Комментарии" ? <Comments {...props}/> : <>
+        {top ? <div className="pp-filters">
+          {p.topLists.map((list, i) => <button key={i} aria-pressed={listIndex === i} onClick={() => setListIndex(i)}>{list.title}</button>)}
+        </div> : <div className="pp-tools">
+          <div className="pp-filters" aria-label="Категории">
+            {categories.map(cat => <button key={cat} aria-pressed={category === cat} onClick={() => setCategory(cat)}>{cat}</button>)}
+          </div>
+          <div className="pp-inputs">
+            <label className="pp-search"><Search size={17}/>
+              <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Поиск" aria-label="Поиск по названию"/>
+              {query && <button onClick={() => setQuery("")} aria-label="Очистить поиск"><X size={16}/></button>}
+            </label>
+            {library && <label className="pp-select">
+              <SlidersHorizontal size={16}/>{status || "Все статусы"}<ChevronDown size={14}/>
+              <select aria-label="Статус" value={status} onChange={e => setStatus(e.target.value)}>
+                <option value="">Все статусы</option>
+                {Object.entries(p.statusCounts).map(([s,n]) => <option key={s} value={s}>{s} ({n})</option>)}
+              </select>
+            </label>}
+            <label className="pp-select" title="Сортировка"><ArrowDownWideNarrow size={19}/>
+              <select aria-label="Сортировка" value={sort} onChange={e => setSort(e.target.value)}>
+                <option value="">{library ? "Сначала новые" : "По оценке"}</option>
+                {library && <option value="rating">По оценке</option>}
+                <option value="name">По названию</option><option value="year">По году выхода</option>
+              </select>
+            </label>
+          </div>
+        </div>}
+        {items.length ? <div className="pp-grid" key={category+status+sort}>
+          {items.map((item, i) => {
+            const type = item.contentType === "game" ? "game" : ["tv","series","anime","dorama"].includes(item.contentType) ? "series" : "movie";
+            return <Link key={type + ":" + item.id + ":" + i} to={'/' + type + '/' + item.id} className="pp-card" style={{animationDelay: Math.min(i,10)*38+'ms'}}>
+              <div>
+                {item.poster && <img loading="lazy" src={item.poster} alt="" onError={e => {e.currentTarget.hidden = true; }}/>}
+                <Film className="pp-fallback" size={36}/>
+                {top && <strong>{i+1}</strong>}
+                {!!item.userRating && <b><Star size={13} fill="currentColor"/>{item.userRating}</b>}
+                <span><ArrowUpRight/></span>
+              </div>
+              <h3>{item.title}</h3>
+              <small>{[item.cat, item.year || "", "status" in item ? item.status : ""].filter(Boolean).join(" · ")}</small>
+            </Link>;
+          })}
+        </div> : <Empty text={filtered ? "Ничего не найдено" : top ? "Топ пока пуст" : library ? "Пока нет закладок" : "Пока нет оценок"}>
+          {filtered ? <button onClick={reset}>Сбросить фильтры <X size={16}/></button> :
+            viewerId === p.id && <Link to={top ? route : "/movies"}>{top ? "Составить топ" : "Выбрать фильм"} <ArrowUpRight size={17}/></Link>}
+        </Empty>}
+        {!!items.length && <Link className="pp-more" to={route}>Открыть полностью <ArrowUpRight size={18}/></Link>}
+      </>}
+    </div>
+  </section>;
+}
+
+export default function ProfilePoster(props: Props) {
+  const { profile: p, presence, online, viewerId, actions, edit } = props;
+  const own = viewerId === p.id;
+  const reduced = useReducedMotion();
+  const [pending, setPending] = useState(false);
+  const [showXp, setShowXp] = useState(false);
+  const [adjustment, setAdjustment] = useState(0);
+  const [brokenAvatar, setBrokenAvatar] = useState(false);
+  const follow = async () => {
+    if (pending) return;
+    setPending(true);
+    try {
+      if (await actions.follow()) setAdjustment(n => n + (actions.following ? -1 : 1));
+    } finally { setPending(false); }
+  };
+  const stats = [
+    { label: "Закладки", value: p.stats.bookmarks, Icon: Bookmark },
+    { label: "Оценки", value: p.stats.rated, Icon: Star },
+    { label: "Подписчики", value: Math.max(0,p.stats.followers + adjustment), Icon: Users },
+    { label: "Подписки", value: p.stats.following, Icon: Heart },
+    { label: "Друзья", value: p.friendsCount, Icon: UserPlus },
+  ];
+  return <MotionConfig reducedMotion="user"><div className="pp">
+    <header className="pp-hero pp-width" onPointerMove={e => {
+      if (reduced || e.pointerType !== "mouse") return;
+      const {x, width} = e.currentTarget.getBoundingClientRect();
+      e.currentTarget.style.setProperty("--lean", ((e.clientX - x) / width) * 15 + "px");
+    }} onPointerLeave={e => e.currentTarget.style.removeProperty("--lean")}>
+      <div className="pp-art" aria-hidden>
+        <img src="/profile-poster.webp" alt="" width="1536" height="1024" fetchPriority="high"/>
+      </div>
+      <div className="pp-badge">
+        <div className="pp-avatar">
+          {p.avatar_url && !brokenAvatar ? <img alt="" src={p.avatar_url} onError={() => setBrokenAvatar(true)}/> : p.display_name.charAt(0)}
+        </div>
+        <div className="pp-identity">
+          <div><b>@{p.username}</b>
+            <button className="pp-level" aria-expanded={showXp} aria-label={"Уровень " + p.level + ", опыт"}
+              onClick={() => setShowXp(v => !v)} onBlur={() => setShowXp(false)}>
+              <Zap size={14} fill="currentColor"/>LV. {p.level}
+              {showXp && <span>{p.xp % 500} / 500 XP</span>}
+            </button>
+          </div>
+          <span className="pp-presence" data-online={online}>{presence}</span>
+        </div>
+      </div>
+      <DisplayName name={p.display_name}/>
+      {p.bio && <p className="pp-bio">{p.bio}</p>}
+      <div className="pp-actions">
+        {own ? <>
+          <Link to={'/profile/'+p.id+'/edit'} className="pp-primary"><Pencil/>Редактировать</Link>
+          <button onClick={edit}><LayoutTemplate/>Конструктор</button>
+        </> : viewerId ? <button disabled={pending} className="pp-primary" onClick={follow}>
+          {actions.following ? <Check/> : <Plus/>}{actions.following ? "Подписаны" : "Подписаться"}
+        </button> : <Link className="pp-primary" to="/auth"><Plus/>Подписаться</Link>}
+        <button onClick={() => actions.share()} aria-label="Поделиться" title="Поделиться"><Share2/>{!own && "Поделиться"}</button>
+      </div>
+    </header>
+    <div className="pp-band">
+      <dl className="pp-width">{stats.map(({label, value, Icon}, i) =>
+        <div key={label} style={{animationDelay: (220 + i*55)+'ms'}}>
+          <dt><Icon aria-hidden/>{label}</dt><Counter value={value}/>
+        </div>)}</dl>
+    </div>
+    <Collection {...props}/>
+  </div></MotionConfig>;
+}

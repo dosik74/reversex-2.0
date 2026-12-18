@@ -1,3 +1,4 @@
+import ProfilePoster, { type ProfileActions } from "./ProfilePoster";
 import { Score } from "@/components/ui/Score";
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { Gauge as RatingIcon, Type as FontIcon, Clock3 as SortDate, ArrowDownAZ as SortName } from "lucide-react";
@@ -40,6 +41,8 @@ const STATUS_RU: Record<string, string> = {
   postponed: "Отложено", dropped: "Брошено", favorite: "Избранное",
 };
 
+type ProfileView = "poster" | "studio";
+type Views = Partial<Record<"mobile" | "desktop", ProfileView>>;
 interface ProfileRow {
   id: string;
   username: string;
@@ -51,7 +54,7 @@ interface ProfileRow {
   bio: string | null;
   level: number;
   xp: number;
-  customization?: { studio?: unknown } | null;
+  customization?: { studio?: unknown; profileView?: Views } | null;
 }
 
 function BackgroundVideo({
@@ -129,7 +132,7 @@ async function loadProfile(row: ProfileRow): Promise<StudioProfile> {
   const [bm, friends, followers, following, titleCommentsRes, wallCommentsRes, lists, ratedItems] = await Promise.all([
     supabase
       .from("content_bookmarks")
-      .select("content_id,title,poster_url,status,release_year,genre,content_type,user_rating,external_rating")
+      .select("content_id,title,poster_url,status,release_year,genre,content_type,user_rating,external_rating", { count: "exact" })
       .eq("user_id", userId)
       .order("updated_at", { ascending: false })
       .limit(120),
@@ -221,7 +224,7 @@ async function loadProfile(row: ProfileRow): Promise<StudioProfile> {
     level: row.level ?? 1,
     xp: row.xp ?? 0,
     stats: {
-      bookmarks: bmRows.length,
+      bookmarks: bm.count ?? bmRows.length,
       followers: followers.count || 0,
       following: following.count || 0,
       comments: titleComments.length + wallComments.length,
@@ -300,9 +303,9 @@ function StudioText({ textKey, html, editable, highlight, onEdit }: StudioTextPr
   );
 }
 
-interface Props { online: boolean; presenceLabel: string; row: ProfileRow | null; viewerId: string | null }
+interface Props { actions: ProfileActions; online: boolean; presenceLabel: string; row: ProfileRow | null; viewerId: string | null }
 
-const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
+const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props) => {
   const navigate = useNavigate();
   const userId = row?.id;
   const presence = (
@@ -331,6 +334,12 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 900px)").matches : false
   );
+  // Existing custom canvases stay visible until their owner chooses the new layout.
+  const [views, setViews] = useState<Views>({});
+  const device = isMobile ? "mobile" : "desktop";
+  const savedStudio = row?.customization?.studio as Partial<StudioData> | undefined;
+  const defaultView = savedStudio?.blocks?.length ? "studio" : "poster";
+  const view = views[device] ?? row?.customization?.profileView?.[device] ?? defaultView;
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth : MOBILE_CANVAS_WIDTH
   );
@@ -498,13 +507,18 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
   }, [row, commit]);
 
   // ── Сохранение (изолированно для десктопа и мобайла) ──
-  const saveToServer = useCallback(async (silent = false) => {
+  const saveToServer = useCallback(async (silent = false, nextView?: ProfileView) => {
     if (!isOwn || !editing || !userId) return false;
     try {
       const { data: row, error: readError } = await supabase.from("profiles").select("customization").eq("id", userId).single();
       if (readError) throw readError;
       const customization = ((row?.customization as any) || {}) as Record<string, any>;
       const existingStudio = normalizeData(customization.studio);
+      const savedViews: Views = {
+        desktop: defaultView, mobile: defaultView, ...customization.profileView,
+      };
+      if (nextView) savedViews[device] = nextView;
+      customization.profileView = savedViews;
       const { profile, mobileBlocks: _legacy, ...current } = dataRef.current;
       if (isMobile) {
         customization.studio = {
@@ -521,16 +535,17 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
       }
       const { error } = await supabase.from("profiles").update({ customization }).eq("id", userId);
       if (error) throw error;
-      if (!silent) toast.success("Профиль сохранён на сервере");
+      if (nextView) setViews(savedViews);
+      if (!silent) toast.success(nextView === "poster" ? "Афиша включена. Ваш макет сохранён" : "Профиль сохранён на сервере");
       return true;
     } catch (e: any) {
       toast.error("Ошибка сохранения: " + (e?.message || "неизвестная"));
     }
-  }, [userId, isOwn, editing, isMobile]);
+  }, [userId, isOwn, editing, isMobile, defaultView, device]);
 
-  const saveEdits = async (finish = false) => {
+  const saveEdits = async (finish = false, layout: ProfileView = "studio") => {
     setSaving(true);
-    const saved = await saveToServer();
+    const saved = await saveToServer(false, layout);
     setSaving(false);
     if (saved && finish) {
       setEditing(false);
@@ -543,7 +558,7 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
   };
 
   useEffect(() => {
-    if (loading || !editing || !isOwn) return;
+    if (loading || !editing || !isOwn || saving) return;
     const timer = window.setInterval(() => void saveToServer(true), 4000);
     const onHide = () => { if (document.visibilityState === "hidden") void saveToServer(true); };
     const onPageHide = () => void saveToServer(true);
@@ -554,7 +569,7 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [loading, isOwn, editing, saveToServer]);
+  }, [loading, isOwn, editing, saveToServer, saving]);
 
   // ── Загрузка файлов ──
   const uploadFile = async (file: File): Promise<string> => {
@@ -978,6 +993,13 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
       toast.error("Не удалось удалить комментарий");
     }
   };
+
+  if (view === "poster" && data.profile && !editing) {
+    return <ProfilePoster profile={data.profile} presence={presenceLabel} online={online} viewerId={viewerId}
+      actions={actions} edit={() => { setEditing(true); window.scrollTo(0, 0); }}
+      wall={wallComments} draft={wallInput} setDraft={setWallInput} posting={postingWall}
+      post={handlePostWallComment} remove={handleDeleteWallComment} />;
+  }
 
   // ── Рендер блоков ──
   const tx = (key: string, fallback: string) => (
@@ -1692,7 +1714,8 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
         <button className="studio-tool" title="Импорт и экспорт JSON" aria-label="Импорт и экспорт JSON" onClick={() => { setJsonText(JSON.stringify(activeVariant, null, 2)); setModal("json"); }}><FileJson /></button>
         <button className="studio-tool" title={isMobile ? "Сбросить мобильный профиль" : "Сбросить профиль"} aria-label={isMobile ? "Сбросить мобильный профиль" : "Сбросить профиль"} onClick={() => setModal("reset")}><RotateCcw /></button>
         <button className="studio-tool studio-save" title="Сохранить" aria-label="Сохранить" disabled={saving} onClick={() => void saveEdits()}><Save /></button>
-        <button className="studio-tool studio-done" title="Сохранить и выйти" disabled={saving} onClick={() => void saveEdits(true)}><Check /> Готово</button>
+        <button className="studio-tool studio-poster" title="Сохранить макет и показывать стандартную афишу" disabled={saving} onClick={() => void saveEdits(true, "poster")}>Афиша</button>
+        <button className="studio-tool studio-done" title="Сохранить и показывать свой макет" disabled={saving} onClick={() => void saveEdits(true)}><Check /> Готово</button>
       </div>}
 
       {/* Inspector */}

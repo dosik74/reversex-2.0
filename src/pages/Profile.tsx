@@ -567,7 +567,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
     const targetUid = profile?.id || resolvedUserId;
     if (!currentUserId || !targetUid) {
       toast.error("Войдите, чтобы подписаться");
-      return;
+      return false;
     }
 
     try {
@@ -587,9 +587,11 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
         toast.success("Подписано");
       }
       setIsFollowing(!isFollowing);
+      return true;
     } catch (err) {
       console.error(err);
       toast.error("Ошибка обновления подписки");
+      return false;
     }
   };
 
@@ -682,7 +684,8 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
 
   // Состояния загрузки
   if (loading || profile?.id) {
-    return <ProfileStudio online={isOnline} presenceLabel={presenceLabel} row={loading ? null : profile} viewerId={currentUserId} />;
+    return <ProfileStudio online={isOnline} presenceLabel={presenceLabel} row={loading ? null : profile} viewerId={currentUserId}
+      actions={{following: isFollowing, follow: handleFollow, share: handleShareProfile}} />;
   }
 
   if (!profile && !loading) {
