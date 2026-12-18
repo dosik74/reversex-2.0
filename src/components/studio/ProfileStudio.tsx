@@ -1,3 +1,4 @@
+import type { PosterLayout } from "./PosterEditor";
 import { profileView, type ProfileView } from "./profileView";
 import ProfilePoster, { type ProfileActions } from "./ProfilePoster";
 import { Score } from "@/components/ui/Score";
@@ -42,6 +43,7 @@ const STATUS_RU: Record<string, string> = {
   postponed: "Отложено", dropped: "Брошено", favorite: "Избранное",
 };
 
+type Posters = Partial<Record<"mobile" | "desktop", PosterLayout>>;
 type Views = Partial<Record<"mobile" | "desktop", ProfileView>>;
 interface ProfileRow {
   id: string;
@@ -54,7 +56,7 @@ interface ProfileRow {
   bio: string | null;
   level: number;
   xp: number;
-  customization?: { studio?: unknown; profileView?: Views } | null;
+  customization?: { studio?: unknown; profileView?: Views; posterLayouts?: Posters } | null;
 }
 
 function BackgroundVideo({
@@ -337,6 +339,28 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
   const [views, setViews] = useState<Views>({});
   const device = isMobile ? "mobile" : "desktop";
   const view = views[device];
+  const [posterDevice, setPosterDevice] = useState<keyof Posters | null>(null);
+  const [posters, setPosters] = useState<Posters>({});
+  const editPoster = () => {
+    setPosterDevice(device);
+    window.scrollTo({top:0, behavior:"instant"});
+  };
+  const savePoster = async (layout: PosterLayout) => {
+    if (!posterDevice || !isOwn || !userId) throw new Error("Нет доступа к профилю");
+    const { data: current, error } = await supabase.from("profiles").select("customization").eq("id",userId).single();
+    if (error) throw new Error("Не удалось загрузить настройки профиля");
+    const customization = current.customization || {};
+    const posterLayouts = { ...customization.posterLayouts, [posterDevice]: layout };
+    const profileView = { ...views, ...customization.profileView, [posterDevice]: "poster" };
+    const result = await supabase.from("profiles").update({
+      customization: { ...customization, posterLayouts, profileView },
+    }).eq("id",userId).select("id").single();
+    if (result.error) throw new Error("Не удалось сохранить афишу");
+    setPosters(posterLayouts);
+    setViews(profileView);
+    setPosterDevice(null);
+    toast.success("Афиша сохранена");
+  };
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth : MOBILE_CANVAS_WIDTH
   );
@@ -997,9 +1021,17 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
     }
   };
 
-  if (view === "poster" && data.profile && !editing) {
-    return <ProfilePoster profile={data.profile} presence={presenceLabel} online={online} viewerId={viewerId}
-      actions={actions} edit={() => { setEditing(true); window.scrollTo(0, 0); }}
+  const editingPoster = isOwn && !!posterDevice;
+  if ((view === "poster" || editingPoster) && data.profile && !editing) {
+    const target = editingPoster ? posterDevice! : device;
+    return <ProfilePoster key={target + (editingPoster ? "-edit" : "-view")} controls={{
+      editing: editingPoster, mobile: target === "mobile",
+      saved: posters[target] ?? row?.customization?.posterLayouts?.[target] ?? {},
+      save: savePoster, upload: uploadFile,
+      cancel: () => setPosterDevice(null),
+      legacy: () => { setPosterDevice(null); setEditing(true); window.scrollTo(0,0); },
+    }} profile={data.profile} presence={presenceLabel} online={online} viewerId={viewerId}
+      actions={actions} edit={editPoster}
       wall={wallComments} draft={wallInput} setDraft={setWallInput} posting={postingWall}
       post={handlePostWallComment} remove={handleDeleteWallComment} />;
   }
@@ -1138,7 +1170,7 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
             >
               <RatingIcon size={15} className="inline" /> Оценки
             </button>
-            {isOwn && <button type="button" onClick={() => setEditing(true)} className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-[#04161c]">{tx("blk_actions_btnEdit", "Редактировать")}</button>}
+            {isOwn && <button type="button" onClick={editPoster} className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-[#04161c]">{tx("blk_actions_btnEdit", "Редактировать")}</button>}
             <button type="button" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/${profileHandle}`).then(() => toast.success("Ссылка на профиль скопирована"))} className="rounded-xl border border-[#1e222e] bg-[#10121a] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-white/30 transition-colors">{tx("blk_actions_btnShare", "↗ Поделиться")}</button>
           </div>
         );
@@ -1818,9 +1850,9 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
       {!editing && isOwn && (
         <button
           className="studio-reenter studio-ui"
-          onClick={() => setEditing(true)}
+          onClick={editPoster}
         >
-          <Pencil className="h-4 w-4" /> Редактировать
+          <Pencil className="h-4 w-4" /> Конструктор
         </button>
       )}
 

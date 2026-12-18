@@ -1,3 +1,4 @@
+import { usePosterEditor, type PosterControls } from "./PosterEditor";
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { animate, motion, MotionConfig, useReducedMotion } from "framer-motion";
@@ -21,6 +22,7 @@ interface Props {
   online: boolean;
   viewerId: string | null;
   edit: () => void;
+  controls: PosterControls;
   actions: ProfileActions;
   wall: StudioWallComment[];
   draft: string;
@@ -34,7 +36,7 @@ const categories = ["Все", "Фильмы", "Сериалы", "Аниме", "�
 const tabs = ["Закладки", "Оценки", "Комментарии", "Топ 50"] as const;
 type Tab = typeof tabs[number];
 
-function DisplayName({ name }: { name: string }) {
+function DisplayName({ name, block, font }: { name: string; block: ReturnType<ReturnType<typeof usePosterEditor>["block"]>; font?: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const el = heading.current!;
@@ -52,9 +54,11 @@ function DisplayName({ name }: { name: string }) {
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
-    return () => observer.disconnect();
-  }, [name]);
-  return <h1 ref={heading} className="pp-name"><span>{name}</span></h1>;
+    let active = true;
+    document.fonts.ready.then(() => { if (active) fit(); });
+    return () => { active = false; observer.disconnect(); };
+  }, [name, font]);
+  return <h1 {...block} ref={heading} className="pp-name"><span>{name}</span></h1>;
 }
 
 function Counter({ value }: { value: number }) {
@@ -206,6 +210,12 @@ function Collection(props: Props) {
 export default function ProfilePoster(props: Props) {
   const { profile: p, presence, online, viewerId, actions, edit } = props;
   const own = viewerId === p.id;
+  const { layout, panel, block, layers } = usePosterEditor(props.controls);
+  const editing = props.controls.editing;
+  const bio = layout.description?.trim() || p.bio;
+  const paper = /^#[a-f0-9]{6}$/i.test(layout.paper || "") ? layout.paper! : "#ffffff";
+  const rgb = [1,3,5].map(i => parseInt(paper.slice(i,i+2),16));
+  const dark = rgb[0]*.299 + rgb[1]*.587 + rgb[2]*.114 < 125;
   const reduced = useReducedMotion();
   const [pending, setPending] = useState(false);
   const [showXp, setShowXp] = useState(false);
@@ -225,16 +235,19 @@ export default function ProfilePoster(props: Props) {
     { label: "Подписки", value: p.stats.following, Icon: Heart },
     { label: "Друзья", value: p.friendsCount, Icon: UserPlus },
   ];
-  return <MotionConfig reducedMotion="user"><div className="pp">
+  return <MotionConfig reducedMotion="user"><div className="pp" data-static={editing || layout.still} data-editing={editing} data-dark={dark}
+    style={{"--orange": layout.accent, "--poster-font": layout.font} as React.CSSProperties}>
+    {panel}
+    <div style={{backgroundColor: paper}}>
     <header className="pp-hero pp-width" onPointerMove={e => {
-      if (reduced || e.pointerType !== "mouse") return;
+      if (editing || layout.still || reduced || e.pointerType !== "mouse") return;
       const {x, width} = e.currentTarget.getBoundingClientRect();
       e.currentTarget.style.setProperty("--lean", ((e.clientX - x) / width) * 15 + "px");
     }} onPointerLeave={e => e.currentTarget.style.removeProperty("--lean")}>
-      <div className="pp-art" aria-hidden>
-        <img src="/profile-poster.webp" alt="" width="1536" height="1024" fetchPriority="high"/>
+      <div {...block("art")} className={layout.cover ? "pp-art pp-custom" : "pp-art"} aria-hidden>
+        <img src={layout.cover || "/profile-poster.webp"} alt="" width="1536" height="1024" fetchPriority="high"/>
       </div>
-      <div className="pp-badge">
+      <div className="pp-badge" {...block("badge")}>
         <div className="pp-avatar">
           {p.avatar_url && !brokenAvatar ? <img alt="" src={p.avatar_url} onError={() => setBrokenAvatar(true)}/> : p.display_name.charAt(0)}
         </div>
@@ -249,9 +262,9 @@ export default function ProfilePoster(props: Props) {
           <span className="pp-presence" data-online={online}>{presence}</span>
         </div>
       </div>
-      <DisplayName name={p.display_name}/>
-      {p.bio && <p className="pp-bio">{p.bio}</p>}
-      <div className="pp-actions">
+      <DisplayName name={layout.title?.trim() || p.display_name} block={block("name")} font={layout.font}/>
+      {bio && <p className="pp-bio" {...block("bio")}>{bio}</p>}
+      <div className="pp-actions" {...block("actions")}>
         {own ? <>
           <Link to={'/profile/'+p.id+'/edit'} className="pp-primary"><Pencil/>Редактировать</Link>
           <button onClick={edit}><LayoutTemplate/>Конструктор</button>
@@ -260,13 +273,16 @@ export default function ProfilePoster(props: Props) {
         </button> : <Link className="pp-primary" to="/auth"><Plus/>Подписаться</Link>}
         <button onClick={() => actions.share()} aria-label="Поделиться" title="Поделиться"><Share2/>{!own && "Поделиться"}</button>
       </div>
-    </header>
-    <div className="pp-band">
+      {layers.map(key => <div key={key} className="pp-layer" {...block(key)}>
+        {layout[key]?.image ? <img src={layout[key].image} alt=""/> : layout[key]?.caption}
+      </div>)}
+    </header></div>
+    {!layout.hideStats && <div className="pp-band">
       <dl className="pp-width">{stats.map(({label, value, Icon}, i) =>
         <div key={label} style={{animationDelay: (220 + i*55)+'ms'}}>
           <dt><Icon aria-hidden/>{label}</dt><Counter value={value}/>
         </div>)}</dl>
-    </div>
+    </div>}
     <Collection {...props}/>
   </div></MotionConfig>;
 }
