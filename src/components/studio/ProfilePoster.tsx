@@ -1,3 +1,4 @@
+import { ProfilePeople, type PeopleList } from "./ProfilePeople";
 import { usePosterEditor, type PosterControls } from "./PosterEditor";
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -224,6 +225,7 @@ export default function ProfilePoster(props: Props) {
   const dark = rgb[0]*.299 + rgb[1]*.587 + rgb[2]*.114 < 125;
   const reduced = useReducedMotion();
   const [pending, setPending] = useState(false);
+  const [people, setPeople] = useState<PeopleList | null>(null);
   const [showXp, setShowXp] = useState(false);
   const [adjustment, setAdjustment] = useState(0);
   const [brokenAvatar, setBrokenAvatar] = useState("");
@@ -244,6 +246,7 @@ export default function ProfilePoster(props: Props) {
   return <MotionConfig reducedMotion="user"><div className="pp" data-static={editing || layout.still} data-editing={editing} data-dark={dark}
     style={{"--orange": layout.accent, "--poster-font": layout.font} as React.CSSProperties}>
     {panel}
+    {people && <ProfilePeople id={p.id} list={people} close={() => setPeople(null)}/> }
     <div className="pp-canvas">
     <div style={{backgroundColor: paper}}>
     <header className="pp-hero pp-width" onPointerMove={e => {
@@ -288,8 +291,13 @@ export default function ProfilePoster(props: Props) {
       <dl className="pp-width">{stats.map(({label, value, Icon}, i) => {
         const key = (["bookmarks","ratings","followers","following","friends"] as const)[i];
         const counter = block(key,label);
+        const title = layout[key]?.label || label;
+        const accessible = title + " · " + value;
+        const action = key === "bookmarks" || key === "ratings"
+          ? <Link aria-label={accessible} to={(key === "bookmarks" ? "/bookmarks/" : "/rated/") + encodeURIComponent(p.username || p.id)}>{title}</Link>
+          : <button type="button" aria-label={accessible} aria-haspopup="dialog" onClick={() => setPeople(key)}>{title}</button>;
         return <div key={key} {...counter} style={{...counter.style,animationDelay: (220 + i*55)+'ms'}}>
-          <dt><Icon aria-hidden/>{layout[key]?.label || label}</dt><Counter value={value}/>
+          <dt><Icon aria-hidden/>{editing ? title : action}</dt><Counter value={value}/>
         </div>;
       })}</dl>
     </div>}

@@ -12,7 +12,8 @@ div:has(> main .pp) > nav > div > div { border: 0; box-shadow: none; background:
   min-height: 100vh;
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   letter-spacing: -.025em;
-  overflow: clip;
+  /* Keep translated blocks in the document’s vertical scroll area. */
+  overflow-x: clip;
 }
 .pp :is(h1,h2,h3,button,input,select) { font-family: inherit; }
 .pp button, .pp a { -webkit-tap-highlight-color: transparent; }
@@ -132,7 +133,11 @@ div:has(> main .pp) > nav > div > div { border: 0; box-shadow: none; background:
 
 .pp-band { background: var(--ink); color: white; }
 .pp-band dl { display: grid; grid-template-columns: repeat(5,1fr); padding-block: clamp(24px,2.2vw,36px); }
-.pp-band dl > div { padding-left: min(3.2vw,58px); border-left: 1px solid #393939; animation: pp-rise .55s both; }
+.pp-band dt :is(a,button) { color: inherit; text-align: inherit; font: inherit; letter-spacing: inherit; }
+.pp-band dt :is(a,button)::after { content: ""; position: absolute; inset: 0; cursor: pointer; }
+.pp-band dl > div:has(:is(a,button):hover) dd { color: var(--orange); }
+.pp-band dl > div:focus-within { outline: 2px solid var(--orange); outline-offset: 3px; }
+.pp-band dl > div { position: relative; padding-left: min(3.2vw,58px); border-left: 1px solid #393939; animation: pp-rise .55s both; }
 .pp-band dl > div:first-child { border: 0; padding-left: 0; }
 .pp-band dt { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
 .pp-band svg { width: 18px; height: 18px; color: var(--orange); stroke-width: 2.5; }
