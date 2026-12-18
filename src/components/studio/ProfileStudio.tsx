@@ -345,7 +345,7 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
     setPosterDevice(device);
     window.scrollTo({top:0, behavior:"instant"});
   };
-  const savePoster = async (layout: PosterLayout) => {
+  const savePoster = async (layout: PosterLayout, avatar?: string) => {
     if (!posterDevice || !isOwn || !userId) throw new Error("Нет доступа к профилю");
     const { data: current, error } = await supabase.from("profiles").select("customization").eq("id",userId).single();
     if (error) throw new Error("Не удалось загрузить настройки профиля");
@@ -353,9 +353,15 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
     const posterLayouts = { ...customization.posterLayouts, [posterDevice]: layout };
     const profileView = { ...views, ...customization.profileView, [posterDevice]: "poster" };
     const result = await supabase.from("profiles").update({
+      ...(avatar ? {avatar_url:avatar} : {}),
       customization: { ...customization, posterLayouts, profileView },
     }).eq("id",userId).select("id").single();
     if (result.error) throw new Error("Не удалось сохранить афишу");
+    if (avatar) {
+      setData(prev => ({ ...prev, avatarSrc: avatar, profile: prev.profile && {...prev.profile, avatar_url:avatar} }));
+      void supabase.auth.updateUser({data:{avatar_url:avatar}}).catch(() => {});
+      notifyProfileUpdated({userId, avatar_url:avatar});
+    }
     setPosters(posterLayouts);
     setViews(profileView);
     setPosterDevice(null);
@@ -1027,7 +1033,11 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
     return <ProfilePoster key={target + (editingPoster ? "-edit" : "-view")} controls={{
       editing: editingPoster, mobile: target === "mobile",
       saved: posters[target] ?? row?.customization?.posterLayouts?.[target] ?? {},
-      save: savePoster, upload: uploadFile,
+      avatarUrl: data.profile.avatar_url || "",
+      save: savePoster, upload: file => {
+        if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("Выберите PNG, JPEG, WebP или GIF");
+        return uploadFile(file);
+      },
       cancel: () => setPosterDevice(null),
       legacy: () => { setPosterDevice(null); setEditing(true); window.scrollTo(0,0); },
     }} profile={data.profile} presence={presenceLabel} online={online} viewerId={viewerId}

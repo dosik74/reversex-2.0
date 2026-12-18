@@ -91,13 +91,13 @@ function Empty({ text, children }: { text: string; children?: React.ReactNode })
   </div>;
 }
 
-function Comments({ profile, wall, viewerId, draft, setDraft, post, posting, remove }: Props) {
+function Comments({ profile, wall, viewerId, draft, setDraft, post, posting, remove, editor: {block} }: Props & {editor: Editor}) {
   return <div className="pp-comments">
-    {viewerId && <form onSubmit={post}>
+    {viewerId && <form {...block("form")} onSubmit={post}>
       <input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Написать на стене" aria-label="Написать на стене"/>
       <button disabled={posting || !draft.trim()} aria-label="Отправить"><Send size={20}/></button>
     </form>}
-    {wall.map(c => <article key={c.id}>
+    {wall.map(c => <article {...block(`comment-wall-${c.id}`)} key={c.id}>
       <div><Link to={'/profile/' + c.authorId}>{c.authorDisplayName || c.authorUsername || "Пользователь"}</Link>
         <time>{new Date(c.createdAt).toLocaleDateString("ru-RU")}</time>
         {(viewerId === profile.id || viewerId === c.authorId) && <button onClick={() => remove(c.id)} aria-label="Удалить комментарий"><Trash2 size={18}/></button>}
@@ -105,7 +105,7 @@ function Comments({ profile, wall, viewerId, draft, setDraft, post, posting, rem
       <p>{c.content}</p>
     </article>)}
     {profile.titleComments.length > 0 && <h3>Комментарии к фильмам</h3>}
-    {profile.titleComments.map(c => <article key={c.id}>
+    {profile.titleComments.map(c => <article {...block(`comment-title-${c.id}`)} key={c.id}>
       <div><Link to={'/movie/' + c.movieId}>Фильм №{c.movieId} <ArrowUpRight size={15}/></Link>
         <time>{new Date(c.createdAt).toLocaleDateString("ru-RU")}</time></div>
       <p>{c.content}</p>
@@ -114,7 +114,9 @@ function Comments({ profile, wall, viewerId, draft, setDraft, post, posting, rem
   </div>;
 }
 
-function Collection(props: Props) {
+type Editor = ReturnType<typeof usePosterEditor>;
+function Collection(props: Props & { editor: Editor }) {
+  const {block,layout} = props.editor;
   const { profile: p, wall, viewerId } = props;
   const [tab, setTab] = useState<Tab>("Закладки");
   const [category, setCategory] = useState("Все");
@@ -145,35 +147,36 @@ function Collection(props: Props) {
     return results;
   }, [p, top, listIndex, library, category, status, query, sort]);
 
-  return <section className="pp-collection pp-width">
-    <div className="pp-tabs" aria-label="Разделы профиля">
-      {tabs.map((title, i) => <button key={title} aria-pressed={tab === title} onClick={() => { setTab(title); reset(); }}>
-        {title}{counts[i] != null && <sup>{counts[i]}</sup>}
+  const grid = top ? "topGrid" : library ? "grid" : "ratedGrid";
+  return <section {...block("collection")} className="pp-collection pp-width">
+    <div {...block("tabs")} className="pp-tabs" aria-label="Разделы профиля">
+      {tabs.map((title, i) => <button {...block(`tab-${i}`,title)} key={title} aria-pressed={tab === title} onClick={() => { setTab(title); reset(); }}>
+        {layout[`tab-${i}`]?.label || title}{counts[i] != null && <sup>{counts[i]}</sup>}
         {tab === title && <motion.span layoutId="profile-underline" transition={{type:"spring", stiffness:430, damping:35}}/>}
       </button>)}
-      {tab !== "Комментарии" && <Link to={route} className="pp-all">Открыть полностью <ArrowUpRight size={20}/></Link>}
+      {tab !== "Комментарии" && <Link {...block("open","Открыть полностью")} to={route} className="pp-all">{layout.open?.label || "Открыть полностью"} <ArrowUpRight size={20}/></Link>}
     </div>
     <div key={tab} className="pp-panel">
-      {tab === "Комментарии" ? <Comments {...props}/> : <>
-        {top ? <div className="pp-filters">
+      {tab === "Комментарии" ? <div {...block("comments")}><Comments {...props}/></div> : <>
+        {top ? <div {...block("lists")} className="pp-filters">
           {p.topLists.map((list, i) => <button key={i} aria-pressed={listIndex === i} onClick={() => setListIndex(i)}>{list.title}</button>)}
         </div> : <div className="pp-tools">
-          <div className="pp-filters" aria-label="Категории">
-            {categories.map(cat => <button key={cat} aria-pressed={category === cat} onClick={() => setCategory(cat)}>{cat}</button>)}
+          <div {...block("filters")} className="pp-filters" aria-label="Категории">
+            {categories.map((cat,i) => <button {...block(`category-${i}`,cat)} key={cat} aria-pressed={category === cat} onClick={() => setCategory(cat)}>{layout[`category-${i}`]?.label || cat}</button>)}
           </div>
           <div className="pp-inputs">
-            <label className="pp-search"><Search size={17}/>
-              <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Поиск" aria-label="Поиск по названию"/>
+            <label {...block("search","Поиск")} className="pp-search"><Search size={17}/>
+              <input value={query} onChange={e => setQuery(e.target.value)} placeholder={layout.search?.label || "Поиск"} aria-label="Поиск по названию"/>
               {query && <button onClick={() => setQuery("")} aria-label="Очистить поиск"><X size={16}/></button>}
             </label>
-            {library && <label className="pp-select">
-              <SlidersHorizontal size={16}/>{status || "Все статусы"}<ChevronDown size={14}/>
+            {library && <label {...block("status","Все статусы")} className="pp-select">
+              <SlidersHorizontal size={16}/>{status || layout.status?.label || "Все статусы"}<ChevronDown size={14}/>
               <select aria-label="Статус" value={status} onChange={e => setStatus(e.target.value)}>
                 <option value="">Все статусы</option>
                 {Object.entries(p.statusCounts).map(([s,n]) => <option key={s} value={s}>{s} ({n})</option>)}
               </select>
             </label>}
-            <label className="pp-select" title="Сортировка"><ArrowDownWideNarrow size={19}/>
+            <label {...block("sort")} className="pp-select" title="Сортировка"><ArrowDownWideNarrow size={19}/>
               <select aria-label="Сортировка" value={sort} onChange={e => setSort(e.target.value)}>
                 <option value="">{library ? "Сначала новые" : "По оценке"}</option>
                 {library && <option value="rating">По оценке</option>}
@@ -182,10 +185,11 @@ function Collection(props: Props) {
             </label>
           </div>
         </div>}
-        {items.length ? <div className="pp-grid" key={category+status+sort}>
+        {items.length ? <div {...block(grid)} className="pp-grid" key={category+status+sort}>
           {items.map((item, i) => {
             const type = item.contentType === "game" ? "game" : ["tv","series","anime","dorama"].includes(item.contentType) ? "series" : "movie";
-            return <Link key={type + ":" + item.id + ":" + i} to={'/' + type + '/' + item.id} className="pp-card" style={{animationDelay: Math.min(i,10)*38+'ms'}}>
+            const card = block(`card-${grid}-${type}-${item.id}`);
+            return <Link {...card} key={type + ":" + item.id + ":" + i} to={'/' + type + '/' + item.id} className="pp-card" style={{...card.style,animationDelay: Math.min(i,10)*38+'ms'}}>
               <div>
                 {item.poster && <img loading="lazy" src={item.poster} alt="" onError={e => {e.currentTarget.hidden = true; }}/>}
                 <Film className="pp-fallback" size={36}/>
@@ -197,11 +201,11 @@ function Collection(props: Props) {
               <small>{[item.cat, item.year || "", "status" in item ? item.status : ""].filter(Boolean).join(" · ")}</small>
             </Link>;
           })}
-        </div> : <Empty text={filtered ? "Ничего не найдено" : top ? "Топ пока пуст" : library ? "Пока нет закладок" : "Пока нет оценок"}>
+        </div> : <div {...block(grid)}><Empty text={filtered ? "Ничего не найдено" : top ? "Топ пока пуст" : library ? "Пока нет закладок" : "Пока нет оценок"}>
           {filtered ? <button onClick={reset}>Сбросить фильтры <X size={16}/></button> :
             viewerId === p.id && <Link to={top ? route : "/movies"}>{top ? "Составить топ" : "Выбрать фильм"} <ArrowUpRight size={17}/></Link>}
-        </Empty>}
-        {!!items.length && <Link className="pp-more" to={route}>Открыть полностью <ArrowUpRight size={18}/></Link>}
+        </Empty></div>}
+        {!!items.length && <Link {...block("more","Открыть полностью")} className="pp-more" to={route}>{layout.more?.label || "Открыть полностью"} <ArrowUpRight size={18}/></Link>}
       </>}
     </div>
   </section>;
@@ -210,7 +214,9 @@ function Collection(props: Props) {
 export default function ProfilePoster(props: Props) {
   const { profile: p, presence, online, viewerId, actions, edit } = props;
   const own = viewerId === p.id;
-  const { layout, panel, block, layers } = usePosterEditor(props.controls);
+  const editor = usePosterEditor(props.controls);
+  const { layout, panel, block, layers } = editor;
+  const avatar = layout.avatar ?? p.avatar_url;
   const editing = props.controls.editing;
   const bio = layout.description?.trim() || p.bio;
   const paper = /^#[a-f0-9]{6}$/i.test(layout.paper || "") ? layout.paper! : "#ffffff";
@@ -220,7 +226,7 @@ export default function ProfilePoster(props: Props) {
   const [pending, setPending] = useState(false);
   const [showXp, setShowXp] = useState(false);
   const [adjustment, setAdjustment] = useState(0);
-  const [brokenAvatar, setBrokenAvatar] = useState(false);
+  const [brokenAvatar, setBrokenAvatar] = useState("");
   const follow = async () => {
     if (pending) return;
     setPending(true);
@@ -238,6 +244,7 @@ export default function ProfilePoster(props: Props) {
   return <MotionConfig reducedMotion="user"><div className="pp" data-static={editing || layout.still} data-editing={editing} data-dark={dark}
     style={{"--orange": layout.accent, "--poster-font": layout.font} as React.CSSProperties}>
     {panel}
+    <div className="pp-canvas">
     <div style={{backgroundColor: paper}}>
     <header className="pp-hero pp-width" onPointerMove={e => {
       if (editing || layout.still || reduced || e.pointerType !== "mouse") return;
@@ -248,18 +255,18 @@ export default function ProfilePoster(props: Props) {
         <img src={layout.cover || "/profile-poster.webp"} alt="" width="1536" height="1024" fetchPriority="high"/>
       </div>
       <div className="pp-badge" {...block("badge")}>
-        <div className="pp-avatar">
-          {p.avatar_url && !brokenAvatar ? <img alt="" src={p.avatar_url} onError={() => setBrokenAvatar(true)}/> : p.display_name.charAt(0)}
+        <div {...block("portrait")} className="pp-avatar">
+          {avatar && avatar !== brokenAvatar ? <img alt="" src={avatar} onError={() => setBrokenAvatar(avatar)}/> : p.display_name.charAt(0)}
         </div>
-        <div className="pp-identity">
+        <div {...block("identity")} className="pp-identity">
           <div><b>@{p.username}</b>
-            <button className="pp-level" aria-expanded={showXp} aria-label={"Уровень " + p.level + ", опыт"}
-              onClick={() => setShowXp(v => !v)} onBlur={() => setShowXp(false)}>
+            <button {...block("level")} className="pp-level" aria-expanded={showXp} aria-label={"Уровень " + p.level + ", опыт"}
+              onClick={editing ? undefined : () => setShowXp(v => !v)} onBlur={() => setShowXp(false)}>
               <Zap size={14} fill="currentColor"/>LV. {p.level}
               {showXp && <span>{p.xp % 500} / 500 XP</span>}
             </button>
           </div>
-          <span className="pp-presence" data-online={online}>{presence}</span>
+          <span {...block("presence")} className="pp-presence" data-online={online}>{presence}</span>
         </div>
       </div>
       <DisplayName name={layout.title?.trim() || p.display_name} block={block("name")} font={layout.font}/>
@@ -277,12 +284,17 @@ export default function ProfilePoster(props: Props) {
         {layout[key]?.image ? <img src={layout[key].image} alt=""/> : layout[key]?.caption}
       </div>)}
     </header></div>
-    {!layout.hideStats && <div className="pp-band">
-      <dl className="pp-width">{stats.map(({label, value, Icon}, i) =>
-        <div key={label} style={{animationDelay: (220 + i*55)+'ms'}}>
-          <dt><Icon aria-hidden/>{label}</dt><Counter value={value}/>
-        </div>)}</dl>
+    {!layout.hideStats && <div {...block("band")} className="pp-band">
+      <dl className="pp-width">{stats.map(({label, value, Icon}, i) => {
+        const key = (["bookmarks","ratings","followers","following","friends"] as const)[i];
+        const counter = block(key,label);
+        return <div key={key} {...counter} style={{...counter.style,animationDelay: (220 + i*55)+'ms'}}>
+          <dt><Icon aria-hidden/>{layout[key]?.label || label}</dt><Counter value={value}/>
+        </div>;
+      })}</dl>
     </div>}
-    <Collection {...props}/>
+    <Collection {...props} editor={editor}/>
+    </div>
+    {own && !editing && layout.actions && <button className="pp-reopen" onClick={edit}><LayoutTemplate size={16}/> Конструктор</button>}
   </div></MotionConfig>;
 }

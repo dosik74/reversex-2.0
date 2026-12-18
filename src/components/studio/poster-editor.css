@@ -1,5 +1,25 @@
 .pp-hero { container-type: inline-size; }
-.pp > div:has(> .pp-hero) { overflow: clip; }
+.pp-canvas { container-type: inline-size; }
+.pp .pp-hero { z-index: 1; }
+.pp .pp-band { position: relative; }
+.pp .pp-collection { position: relative; }
+.pp .pp-canvas [data-selected="true"] { position: relative; z-index: 4; }
+.pp .pp-canvas :is(.pp-art,.pp-layer)[data-selected="true"] { position: absolute; }
+.pp .pp-canvas .pp-art[data-selected="true"] { z-index: -1; }
+.pp .pp-canvas [data-poster-block] [data-poster-block] { pointer-events: auto; }
+.pp[data-editing="true"] .pp-tabs { overflow: visible; }
+.pp[data-editing="true"] .pp-card { min-width: 0; }
+.pp .pp-card > div, .pp .pp-layer img { border-radius: inherit; }
+.pp .pp-reopen { position: fixed; bottom: 20px; right: 20px; background: #121212; color: white; z-index: 100; display: flex; align-items:center; gap:8px; padding:12px; }
+.pe-body { grid-template-columns: minmax(0,1fr); }
+.pe select { max-width: 100%; }
+.pe-gallery { display: grid; grid-template-columns: repeat(5,1fr); gap: 6px; }
+.pe .pe-gallery button { padding: 3px; }
+.pe-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+.pe .pe-gallery button[aria-pressed="true"] { outline: 1px solid #ff6521; }
+.pp .pp-band dt { overflow-wrap: anywhere; }
+.pp .pp-band dl { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.pp .pp-band dl > div { min-width: 0; }
 .pp-layer {
   position: absolute; top: 30%; left: 42%; z-index: 2; width: 20%;
   font-size: clamp(22px, 3cqw, 58px); font-weight: 900; line-height: 1;
@@ -60,3 +80,15 @@
   .pe-body { max-height: 36dvh; }
   .pe input[type="text"] { font-size: 16px; }
 }
+
+.pp [data-poster-block][data-scroll="true"] { touch-action: pan-y; cursor: pointer; }
+@media (min-width:901px) and (pointer:fine) { .pe .pe-touch { display:none; } }
+@media (max-width:480px) {
+  .pe-bar { gap:3px; padding:6px; }
+  .pe-bar button { padding:6px; font-size:11px; }
+  .pe-bar button:first-child { font-size:0; gap:0; }
+}
+.pp .pp-art[style*="border-radius"] { overflow:hidden; }
+.pp .pp-canvas .pp-band [data-poster-block] { pointer-events:auto; }
+.pp .pp-tabs button { overflow-wrap:anywhere; }
+.pp .pp-canvas [data-poster-block] :is(input,select) { pointer-events:none; }
