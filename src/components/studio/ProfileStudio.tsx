@@ -1,3 +1,4 @@
+import { profileView, type ProfileView } from "./profileView";
 import ProfilePoster, { type ProfileActions } from "./ProfilePoster";
 import { Score } from "@/components/ui/Score";
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
@@ -41,7 +42,6 @@ const STATUS_RU: Record<string, string> = {
   postponed: "Отложено", dropped: "Брошено", favorite: "Избранное",
 };
 
-type ProfileView = "poster" | "studio";
 type Views = Partial<Record<"mobile" | "desktop", ProfileView>>;
 interface ProfileRow {
   id: string;
@@ -334,12 +334,9 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 900px)").matches : false
   );
-  // Existing custom canvases stay visible until their owner chooses the new layout.
   const [views, setViews] = useState<Views>({});
   const device = isMobile ? "mobile" : "desktop";
-  const savedStudio = row?.customization?.studio as Partial<StudioData> | undefined;
-  const defaultView = savedStudio?.blocks?.length ? "studio" : "poster";
-  const view = views[device] ?? row?.customization?.profileView?.[device] ?? defaultView;
+  const view = views[device];
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth : MOBILE_CANVAS_WIDTH
   );
@@ -489,6 +486,12 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
         });
         Object.assign(studio, hydratedDesktop);
         studio.mobile = hydrateVariant(studio.mobile);
+        const selected = row.customization?.profileView;
+        const template = emptyData();
+        setViews({
+          desktop: profileView(hydratedDesktop, hydrateVariant(template), selected?.desktop),
+          mobile: profileView(studio.mobile, hydrateVariant(template.mobile), selected?.mobile),
+        });
         setWallComments(profile.wallComments);
         if ((profile.statusCounts["Просмотрено"] || 0) === 0) {
           const firstNonEmpty = STATUS_PILLS.find((s) => (profile.statusCounts[s] || 0) > 0);
@@ -515,7 +518,7 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
       const customization = ((row?.customization as any) || {}) as Record<string, any>;
       const existingStudio = normalizeData(customization.studio);
       const savedViews: Views = {
-        desktop: defaultView, mobile: defaultView, ...customization.profileView,
+        ...views, ...customization.profileView,
       };
       if (nextView) savedViews[device] = nextView;
       customization.profileView = savedViews;
@@ -541,7 +544,7 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
     } catch (e: any) {
       toast.error("Ошибка сохранения: " + (e?.message || "неизвестная"));
     }
-  }, [userId, isOwn, editing, isMobile, defaultView, device]);
+  }, [userId, isOwn, editing, isMobile, views, device]);
 
   const saveEdits = async (finish = false, layout: ProfileView = "studio") => {
     setSaving(true);
