@@ -1,3 +1,4 @@
+import { recordPlayback } from '@/hooks/useAnalytics';
 import {
   createContext,
   useCallback,
@@ -58,6 +59,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
   const [progressMap, setProgressMap] = useState<Record<string, PlaybackProgressEntry>>(() =>
     readLocalProgressMap(null)
   );
+  const lastPlay = useRef({ key: "", at: 0 });
   const lastRemoteSyncRef = useRef<Record<string, number>>({});
 
   const syncForUser = useCallback(async (uid: string | null) => {
@@ -136,7 +138,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
       const kind = normalizeKind(input.kind);
       const key = progressKey(kind, input.tmdbId);
       const sec = Math.max(0, Math.floor(input.seconds));
-      const seasonNum = kind === 'tv' ? Number(input.season || 1) : 0;
+      const seasonNum = kind === 'tv' ? Number(input.season ?? 1) : 0;
       const episodeNum = kind === 'tv' ? Number(input.episode || 1) : 0;
 
       setProgressMap((prev) => {
@@ -165,6 +167,18 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
         writeLocalProgressMap(userId, next);
         return next;
       });
+
+      if (!input.isEstimated && (sec > 0 || input.finished)) {
+        const path = kind === 'tv'
+          ? '/watch/series/' + input.tmdbId + '/' + seasonNum + '/' + episodeNum
+          : '/watch/movie/' + input.tmdbId;
+        const playKey = (userId ?? 'guest') + path;
+        const now = Date.now();
+        if (playKey !== lastPlay.current.key || now - lastPlay.current.at >= 60000) {
+          lastPlay.current = { key: playKey, at: now };
+          recordPlayback(path, input.title);
+        }
+      }
 
       if (userId && !input.isEstimated) {
         const now = Date.now();

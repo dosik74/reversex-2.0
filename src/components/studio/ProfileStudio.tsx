@@ -300,11 +300,17 @@ function StudioText({ textKey, html, editable, highlight, onEdit }: StudioTextPr
   );
 }
 
-interface Props { row: ProfileRow | null; viewerId: string | null }
+interface Props { online: boolean; presenceLabel: string; row: ProfileRow | null; viewerId: string | null }
 
-const ProfileStudio = ({ row, viewerId }: Props) => {
+const ProfileStudio = ({ row, viewerId, online, presenceLabel }: Props) => {
   const navigate = useNavigate();
   const userId = row?.id;
+  const presence = (
+    <span className={online ? "shrink-0 text-xs text-[#00E676]" : "shrink-0 text-xs text-zinc-300"}
+      style={{ fontFamily: '"JetBrains Mono", monospace' }}>
+      {presenceLabel}
+    </span>
+  );
   const profileHandle = row?.username || userId || "";
   const isOwn = Boolean(userId && viewerId === userId);
   const [editing, setEditing] = useState(false);
@@ -1015,7 +1021,7 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
                 </div>
               )}
             </div>
-            <div className="absolute bottom-2 right-2 h-5 w-5 rounded-full bg-emerald-400 border-[3px] border-[#090a0f]" />
+            <div title={presenceLabel} className={`absolute bottom-2 right-2 h-5 w-5 rounded-full border-[3px] border-[#090a0f] ${online ? "bg-[#00E676]" : "bg-slate-500"}`} />
           </div>
         );
       case "headerName": {
@@ -1034,11 +1040,14 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         const hideEmpty = !(editing && isOwn && mode === "text") && handleVal !== undefined && !normalizeTextHtml(handleVal);
         return (
           <div className={`flex h-full min-w-0 items-center px-3 ${centered ? "justify-center text-center" : ""}`}>
-            {!hideEmpty && (
-              <div className="rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-300">
-                {tx("blk_header_handle", "@user")}
-              </div>
-            )}
+            <div className="flex w-max max-w-[352px] shrink-0 items-center gap-2">
+              {!hideEmpty && (
+                <div className="min-w-0 truncate rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-300">
+                  {tx("blk_header_handle", "@user")}
+                </div>
+              )}
+              {presence}
+            </div>
           </div>
         );
       }
@@ -1072,7 +1081,12 @@ const ProfileStudio = ({ row, viewerId }: Props) => {
         return (
           <div className={`flex h-full min-w-0 flex-col justify-center gap-1.5 sm:gap-2 px-3 ${centered ? "items-center text-center" : ""}`}>
             <div className="font-display text-2xl sm:text-[38px] font-black leading-tight tracking-tight text-white break-words">{tx("blk_header_username", "DOSIKTE")}</div>
-            <div className={`${centered ? "self-center" : "self-start"} rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-300`}>{tx("blk_header_handle", "@user")}</div>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 truncate rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-300">
+                {tx("blk_header_handle", "@user")}
+              </div>
+              {presence}
+            </div>
             <div className={`mt-0.5 flex flex-wrap items-center gap-2 sm:gap-2.5 ${centered ? "justify-center" : ""}`}>
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">{tx("blk_header_lv", "✦ LV.1")}</div>
               <div className="h-1.5 w-24 sm:w-36 overflow-hidden rounded-full bg-slate-800"><div className="h-full w-1/6 rounded-full bg-gradient-to-r from-amber-400 to-amber-500" /></div>

@@ -1,3 +1,4 @@
+import { useUserOnline } from "@/hooks/useUserOnline";
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import supabase from "@/utils/supabase";
@@ -19,7 +20,6 @@ interface Profile {
   avatar_url: string | null;
   profile_color: string;
   profile_accent: string;
-  status: string;
   level: number;
   bio: string | null;
 }
@@ -84,31 +84,7 @@ const MiniProfile = ({ userId, children, currentUserId }: MiniProfileProps) => {
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'online':
-        return 'bg-green-500';
-      case 'idle':
-        return 'bg-yellow-500';
-      case 'dnd':
-        return 'bg-red-500';
-      default:
-        return 'bg-gray-500';
-    }
-  };
-
-  const getStatusText = (status: string) => {
-    switch (status) {
-      case 'online':
-        return 'Онлайн';
-      case 'idle':
-        return 'Неактивен';
-      case 'dnd':
-        return 'Не беспокоить';
-      default:
-        return 'Оффлайн';
-    }
-  };
+  const { online, label } = useUserOnline(isOpen ? userId : null);
 
   return (
     <div className="relative inline-block">
@@ -149,7 +125,7 @@ const MiniProfile = ({ userId, children, currentUserId }: MiniProfileProps) => {
                     </AvatarFallback>
                   </Avatar>
                   <div
-                    className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-background ${getStatusColor(profile.status)}`}
+                    className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-background ${online ? 'bg-[#00E676]' : 'bg-slate-500'}`}
                   />
                 </div>
 
@@ -159,7 +135,7 @@ const MiniProfile = ({ userId, children, currentUserId }: MiniProfileProps) => {
                   </h3>
                   <p className="text-xs text-muted-foreground">@{profile.username}</p>
                   <p className="text-xs" style={{ color: profile.profile_color }}>
-                    {getStatusText(profile.status)}
+                    {label}
                   </p>
                 </div>
               </div>

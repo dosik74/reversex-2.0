@@ -1,282 +1,188 @@
-import MusicAccessAdmin from "@/components/MusicAccessAdmin";
-﻿import React, { useEffect, useState } from 'react';
-import { 
-  Users, Activity, Calendar, Clock, BarChart3, TrendingUp, RefreshCw 
-} from 'lucide-react';
-import supabase from '@/lib/supabase';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronLeft, ChevronRight, Film, RefreshCw, Search } from 'lucide-react';
 import AccountModeration from '@/components/AccountModeration';
+import MusicAccessAdmin from '@/components/MusicAccessAdmin';
+import { useAdminAccess } from '@/hooks/useAdminAccess';
+import { sections } from '@/lib/pageNames';
+import supabase from '@/lib/supabase';
 
-const AdminDashboard = () => {
-  const [access, setAccess] = useState<'loading' | 'allowed' | 'denied'>('loading');
-  useEffect(() => {
-    let revision = 0;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const current = ++revision;
-      if (!session) { setAccess('denied'); return; }
-      setAccess('loading');
-      setTimeout(async () => {
-        if (current !== revision) return;
-        try {
-          const { data, error } = await supabase.rpc('can_manage_accounts');
-          if (current === revision) setAccess(data === true && !error ? 'allowed' : 'denied');
-        } catch {
-          if (current === revision) setAccess('denied');
-        }
-      }, 0);
-    });
-    return () => { ++revision; subscription.unsubscribe(); };
-  }, []);
-  if (access !== 'allowed') return <p className="p-8">{access === 'loading' ? 'Проверка доступа…' : 'Доступ только для администратора'}</p>;
-  return <AdminContent />;
+type Entry = { path: string; title: string | null; at: string; hits?: number };
+type Visitor = {
+  id: string | null; key: string; username: string | null; name: string | null;
+  lastSeen: string; online: boolean; pages: Entry[]; plays: Entry[];
+};
+type Stats = {
+  day: string; online: number; onlineGuests: number; today: number; guests: number;
+  yesterday: number; yesterdayGuests: number; month: number; monthGuests: number; range: number; total: number; visitors: Visitor[];
 };
 
-const AdminContent = () => {
-  const [onlineNow, setOnlineNow] = useState<number>(0);
-  const [today, setToday] = useState<number>(0);
-  const [yesterday, setYesterday] = useState<number>(0);
-  const [thisMonth, setThisMonth] = useState<number>(0);
-  const [isLoading, setIsLoading] = useState(true);
+const timeZone = 'Asia/Qyzylorda';
+const clock = new Intl.DateTimeFormat('ru-RU', { timeZone, hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+const time = (stamp: string) => clock.format(new Date(stamp));
+const filters = { all: 'Все', online: 'В сети', watched: 'Смотрели' };
+const control = 'border border-white/20 bg-black px-3 py-2 text-sm hover:border-white/50 disabled:opacity-40';
+const field = 'min-w-0 border border-white/20 bg-black px-3 py-2 text-sm text-white [color-scheme:dark]';
 
-  // Custom range
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 7);
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [customRangeCount, setCustomRangeCount] = useState<number | null>(null);
-
-  const fetchStats = async () => {
-    setIsLoading(true);
-    try {
-      const now = new Date();
-      
-      // 1. Online Now (last 5 minutes)
-      const fiveMinsAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
-      const { count: onlineCount } = await supabase
-        .from('daily_visits')
-        .select('*', { count: 'exact', head: true })
-        .gte('last_seen', fiveMinsAgo);
-      setOnlineNow(onlineCount || 0);
-
-      // 2. Today
-      const todayStr = now.toISOString().split('T')[0];
-      const { count: todayCount } = await supabase
-        .from('daily_visits')
-        .select('*', { count: 'exact', head: true })
-        .eq('visit_date', todayStr);
-      setToday(todayCount || 0);
-
-      // 3. Yesterday
-      const yesterdayDate = new Date(now);
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-      const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
-      const { count: yesterdayCount } = await supabase
-        .from('daily_visits')
-        .select('*', { count: 'exact', head: true })
-        .eq('visit_date', yesterdayStr);
-      setYesterday(yesterdayCount || 0);
-
-      // 4. This Month
-      const startOfMonthStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-      const { count: monthCount } = await supabase
-        .from('daily_visits')
-        .select('*', { count: 'exact', head: true })
-        .gte('visit_date', startOfMonthStr);
-      setThisMonth(monthCount || 0);
-
-      // 5. Custom Range
-      fetchCustomRange(startDate, endDate);
-
-    } catch (error) {
-      console.error('Error fetching analytics:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const fetchCustomRange = async (start: string, end: string) => {
-    try {
-      if (!start || !end) return;
-      const { count } = await supabase
-        .from('daily_visits')
-        .select('*', { count: 'exact', head: true })
-        .gte('visit_date', start)
-        .lte('visit_date', end);
-      setCustomRangeCount(count || 0);
-    } catch (error) {
-      console.error('Error fetching custom range:', error);
-    }
-  };
-
-  useEffect(() => {
-    fetchStats();
-    // Refresh Online Now every 30 seconds
-    const interval = setInterval(fetchStats, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleCustomRangeQuery = () => {
-    fetchCustomRange(startDate, endDate);
-  };
-
-  return (
-    <div className="min-h-screen bg-black text-white p-6 md:p-10 font-sans">
-      <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
-        
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <h1 className="text-4xl md:text-5xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-pink-600">
-              Admin Analytics
-            </h1>
-            <p className="text-gray-400 mt-2 text-lg">
-              Monitor your website traffic and active users in real-time.
-            </p>
-          </div>
-          <Button 
-            onClick={fetchStats} 
-            disabled={isLoading}
-            className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white border border-white/10"
-          >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh Stats
-          </Button>
-        </div>
-
-        <MusicAccessAdmin />
-        <AccountModeration />
-        {/* Top KPI Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <MetricCard 
-            title="Online Now" 
-            value={onlineNow} 
-            icon={<Activity className="w-6 h-6 text-green-400" />} 
-            description="Active in last 5 minutes"
-            isLive
-          />
-          <MetricCard 
-            title="Today" 
-            value={today} 
-            icon={<Users className="w-6 h-6 text-blue-400" />} 
-            description="Unique device sessions"
-          />
-          <MetricCard 
-            title="Yesterday" 
-            value={yesterday} 
-            icon={<Clock className="w-6 h-6 text-orange-400" />} 
-            description="Total unique yesterday"
-          />
-          <MetricCard 
-            title="This Month" 
-            value={thisMonth} 
-            icon={<Calendar className="w-6 h-6 text-cyan-400" />} 
-            description="Unique devices this month"
-          />
-        </div>
-
-        {/* Custom Range Filter */}
-        <Card className="bg-zinc-900/50 border-white/5 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-xl text-white">
-              <BarChart3 className="w-5 h-5 text-pink-400" />
-              Custom Time Period Analysis
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col md:flex-row items-end gap-6">
-              <div className="w-full md:w-auto flex-1 max-w-sm space-y-2">
-                <label className="text-sm text-gray-400 font-medium">Start Date</label>
-                <div className="flex relative">
-                  <Input 
-                    type="date" 
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="bg-black/50 border-white/10 text-white focus:border-pink-500/50"
-                  />
-                </div>
-              </div>
-              
-              <div className="w-full md:w-auto flex-1 max-w-sm space-y-2">
-                <label className="text-sm text-gray-400 font-medium">End Date</label>
-                <div className="flex relative">
-                  <Input 
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)} 
-                    className="bg-black/50 border-white/10 text-white focus:border-pink-500/50"
-                  />
-                </div>
-              </div>
-
-              <Button 
-                onClick={handleCustomRangeQuery}
-                className="w-full md:w-auto bg-gradient-to-r from-cyan-600 to-pink-600 hover:from-cyan-500 hover:to-pink-500 text-white shadow-lg shadow-pink-500/20"
-              >
-                Analyze Period
-              </Button>
-            </div>
-
-            {customRangeCount !== null && (
-              <div className="mt-8 p-6 rounded-2xl bg-black/40 border border-white/5 flex items-center gap-6">
-                <div className="h-16 w-16 rounded-full bg-gradient-to-br from-cyan-500/20 to-pink-500/20 flex items-center justify-center border border-white/10">
-                  <TrendingUp className="w-8 h-8 text-pink-400" />
-                </div>
-                <div>
-                  <p className="text-gray-400 font-medium text-sm">Unique Users in Period</p>
-                  <p className="text-4xl font-bold mt-1 text-white">
-                    {customRangeCount.toLocaleString()}
-                  </p>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-      </div>
-    </div>
-  );
-};
-
-interface MetricCardProps {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  description: string;
-  isLive?: boolean;
+function entryName({ path, title }: Entry) {
+  const [,section,kind,id,season,episode] = path.split('/');
+  const suffix = episode ? ' · Сезон ' + season + ', серия ' + episode : '';
+  if (section === 'watch') return (title || (kind === 'movie' ? 'Фильм ' : 'Сериал ') + id) + suffix;
+  return title || sections[path] || path;
 }
 
-const MetricCard = ({ title, value, icon, description, isLive }: MetricCardProps) => (
-  <Card className="bg-zinc-900/50 border-white/5 backdrop-blur-sm relative overflow-hidden group">
-    <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
-    <CardContent className="p-6">
-      <div className="flex justify-between items-start">
-        <div className="space-y-2">
-          <p className="text-gray-400 font-medium text-sm">{title}</p>
-          <div className="flex items-center gap-3">
-            <h3 className="text-4xl font-black tracking-tight text-white">
-              {value.toLocaleString()}
-            </h3>
-            {isLive && (
-              <span className="flex h-3 w-3 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-gray-500/80 mt-2 font-medium">
-            {description}
-          </p>
-        </div>
-        <div className="p-3 bg-black/40 rounded-xl border border-white/5">
-          {icon}
-        </div>
-      </div>
-    </CardContent>
-  </Card>
-);
+function Entries({ entries, playback = false }: { entries: Entry[]; playback?: boolean }) {
+  return <section className="min-w-0">
+    <h3 className="mb-2 text-sm font-bold">{playback ? 'Смотрели' : 'Открывали страницы'}</h3>
+    {!entries.length && <p className="text-sm text-zinc-400">{playback ? 'Нет данных от плеера' : 'Нет записей за сегодня'}</p>}
+    <ol className="max-h-72 overflow-y-auto">
+      {entries.map(item => <li key={item.path} className="flex items-baseline gap-3 py-1.5 text-sm">
+        <time className="text-xs text-zinc-400" dateTime={item.at}>{time(item.at)}</time>
+        <Link className="min-w-0 break-words hover:underline" to={item.path}>
+          {!playback && item.path.startsWith('/watch/') && <span className="text-zinc-400">Плеер · </span>}
+          {entryName(item)}
+          {!playback && item.title && <span className="block text-xs text-zinc-500">{item.path}</span>}
+        </Link>
+        {(item.hits ?? 0) > 1 && <span className="ml-auto text-xs text-zinc-400">×{item.hits}</span>}
+      </li>)}
+    </ol>
+  </section>;
+}
 
-export default AdminDashboard;
+function VisitorRow({ visitor: v }: { visitor: Visitor }) {
+  const name = v.name || v.username || (v.id ? 'Пользователь ' : 'Гость ') + v.key.slice(2, 8);
+  return <details className="group border-t border-white/15">
+    <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-3 py-4 hover:bg-white/5 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_9rem_auto] sm:px-5 [&::-webkit-details-marker]:hidden">
+      <span className="min-w-0 truncate font-bold">
+        {name}{v.name && v.username && <small className="ml-2 font-normal text-zinc-400">@{v.username}</small>}
+      </span>
+      <span className={v.online ? 'text-sm text-[#00E676]' : 'text-sm text-zinc-400'}>
+        {v.online ? 'В сети' : time(v.lastSeen)}
+      </span>
+      <span className="col-start-1 row-start-2 text-xs text-zinc-400 sm:col-auto sm:row-auto">Страниц {v.pages.length}</span>
+      <span className="col-start-2 row-start-2 flex items-center gap-1.5 text-xs text-zinc-300 sm:col-auto sm:row-auto">
+        <Film size={14}/>Просмотров {v.plays.length}
+      </span>
+      <ChevronDown size={17} className="col-start-3 row-start-1 text-zinc-400 group-open:rotate-180 sm:col-auto sm:row-auto" />
+    </summary>
+    <div className="bg-white/[.035] px-3 py-4 sm:px-5">
+      {v.id && <Link to={'/profile/' + v.id} className="mb-4 inline-block text-sm underline underline-offset-4">Открыть профиль</Link>}
+      <div className="grid gap-5 md:grid-cols-2">
+        <Entries entries={v.pages}/><Entries entries={v.plays} playback/>
+      </div>
+    </div>
+  </details>;
+}
+
+export default function AdminDashboard() {
+  const { adminId, loading } = useAdminAccess();
+  if (!adminId) return <p className="p-8">{loading ? 'Проверка доступа…' : 'Доступ только для администратора'}</p>;
+  return <AdminContent key={adminId} adminId={adminId}/>;
+}
+
+function AdminContent({ adminId }: { adminId: string }) {
+  const [search, setSearch] = useState('');
+  const [term, setTerm] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [offset, setOffset] = useState(0);
+  const [range, setRange] = useState(() => ({
+    start: day.format(Date.now() - 6 * 86400000), end: day.format(Date.now()),
+  }));
+  const [draft, setDraft] = useState(range);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => { setTerm(search.trim().replace(/^@/, '')); setOffset(0); }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [search]);
+
+  const { data, isError, isFetching, refetch } = useQuery({
+    queryKey: ['admin-activity', adminId, range, offset, filter, term],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_site_activity', {
+        p_start: range.start, p_end: range.end, p_offset: offset, p_filter: filter, p_search: term,
+      });
+      if (error) throw error;
+      return data as Stats;
+    },
+    gcTime: 0, retry: false, refetchInterval: 30000,
+  });
+  useEffect(() => {
+    if (offset && data && offset >= data.total) setOffset(0);
+  }, [offset, data]);
+
+  const metrics = [
+    ['В сети', data?.online, data?.onlineGuests],
+    ['Сегодня', data?.today, data?.guests],
+    ['Вчера', data?.yesterday, data?.yesterdayGuests],
+    ['За месяц', data?.month, data?.monthGuests],
+  ] as const;
+
+  return <div className="min-h-screen bg-[#0B0C0A] px-3 py-6 text-white md:p-10">
+    <div className="mx-auto max-w-6xl space-y-8">
+      <div className="space-y-6 tabular-nums" style={{ fontFamily: '"JetBrains Mono", monospace' }}>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Посещаемость</h1>
+            <p className="mt-2 text-xs text-zinc-400">Казахстан · UTC+5 · Обновление каждые 30 секунд</p>
+          </div>
+          <button className={control + ' flex items-center gap-2'} onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw size={15} className={isFetching ? 'animate-spin' : ''}/>Обновить
+          </button>
+        </header>
+        {isError ? <p role="alert">Статистика недоступна. Проверьте права доступа и повторите запрос.</p> : <>
+          <div className="grid grid-cols-2 border-l border-t border-white/20 md:grid-cols-4">
+            {metrics.map(([label, count, guests], i) => <div key={label} className="border-b border-r border-white/20 p-3 md:p-5">
+              <div className="text-sm text-zinc-300">{label}</div>
+              <div className={'my-2 text-4xl font-bold ' + (i === 0 ? 'text-[#00E676]' : '')}>{count ?? '…'}</div>
+              <div className="text-xs text-zinc-400">Аккаунты · Гости +{guests ?? '…'}</div>
+            </div>)}
+          </div>
+        </>}
+        <section>
+          <h2 className="mb-2 text-xl font-bold">Посетители сегодня {data && !isError && <span className="text-sm font-normal text-zinc-400">{data.day.split('-').reverse().join('.')}</span>}</h2>
+          <p className="mb-4 max-w-3xl text-xs leading-5 text-zinc-400">
+            В сети — активные за последние 2 минуты. Аккаунты считаются один раз, гости — по браузерам.
+            В просмотры попадают фильмы и серии, если плеер передал прогресс. Время рядом со страницей показывает последнее открытие.
+          </p>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1">
+              {Object.entries(filters).map(([id, label]) => <button key={id} aria-pressed={filter === id}
+                className={control + ' aria-pressed:border-[#00E676] aria-pressed:text-[#00E676]'}
+                onClick={() => { setFilter(id); setOffset(0); }}>{label}</button>)}
+            </div>
+            <label className="relative block w-full sm:w-auto">
+              <Search size={16} className="absolute left-3 top-3 text-zinc-400"/>
+              <input className={field + ' w-full pl-9'} type="search" aria-label="Поиск по имени или нику"
+                placeholder="Имя или ник" value={search} onChange={e => setSearch(e.target.value)}/>
+            </label>
+          </div>
+          {!isError && (!data ? <p role="status">Загрузка…</p> : <>
+            <div className="border-b border-white/15">
+              {data.visitors.map(v => <VisitorRow key={v.key} visitor={v}/>)}
+              {!data.total && <p className="py-6 text-sm text-zinc-400">По этим условиям посетителей нет.</p>}
+            </div>
+            {data.total > 30 && <div className="mt-3 flex items-center justify-end gap-3 text-sm">
+              {offset+1}–{offset+data.visitors.length} из {data.total}
+              <button aria-label="Назад" className={control} disabled={!offset} onClick={() => setOffset(offset-30)}><ChevronLeft size={16}/></button>
+              <button aria-label="Далее" className={control} disabled={offset+30 >= data.total} onClick={() => setOffset(offset+30)}><ChevronRight size={16}/></button>
+            </div>}
+          </>)}
+        </section>
+        <form className="flex flex-wrap items-end gap-3 border-t border-white/20 pt-5"
+          onSubmit={e => { e.preventDefault(); setRange(draft); }}>
+          <h2 className="w-full text-lg font-bold">Уникальные посетители за период</h2>
+          <label className="grid gap-1 text-xs">С<input className={field} required type="date" max={draft.end} value={draft.start}
+            onChange={e => setDraft({...draft,start:e.target.value})}/></label>
+          <label className="grid gap-1 text-xs">По<input className={field} required type="date" min={draft.start} value={draft.end}
+            onChange={e => setDraft({...draft,end:e.target.value})}/></label>
+          <button className={control}>Показать</button>
+          {data && !isError && draft.start === range.start && draft.end === range.end &&
+            <output className="py-2 text-sm">Аккаунты и гости · {data.range}</output>}
+        </form>
+      </div>
+      <MusicAccessAdmin/>
+      <AccountModeration/>
+    </div>
+  </div>;
+}

@@ -208,7 +208,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
   const [resolvedUserId, setResolvedUserId] = useState<string | null>(initialResolvedId);
 
   const [profile, setProfile] = useState<Profile | null>(() => (rawIdentifier ? profileCache.get(rawIdentifier) || null : null));
-  const { online: isOnline } = useUserOnline(profile?.id);
+  const { online: isOnline, label: presenceLabel } = useUserOnline(profile?.id);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isFriend, setIsFriend] = useState(false);
@@ -682,7 +682,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
 
   // Состояния загрузки
   if (loading || profile?.id) {
-    return <ProfileStudio row={loading ? null : profile} viewerId={currentUserId} />;
+    return <ProfileStudio online={isOnline} presenceLabel={presenceLabel} row={loading ? null : profile} viewerId={currentUserId} />;
   }
 
   if (!profile && !loading) {
@@ -819,7 +819,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
                     </Avatar>
                   </div>
                   <span
-                    title={isOnline ? 'В сети' : 'Не в сети'}
+                    title={presenceLabel}
                     className={`rxp-status ${isOnline ? 'bg-green-400 text-green-400' : 'bg-gray-500 text-gray-500'}`}
                   />
                 </div>

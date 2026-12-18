@@ -1,76 +1,81 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { v4 as uuidv4 } from 'uuid';
+import { v4 as uuid, validate } from 'uuid';
+import { useAppContext } from '@/context/AppContext';
 import supabase from '@/lib/supabase';
 
-// Helper to get or create a session ID stored in localStorage.
-// This allows tracking a unique device across multiple days.
-const getOrCreateSessionId = () => {
-  let sessionId = localStorage.getItem('analytics_session_id');
-  if (!sessionId) {
-    sessionId = uuidv4();
-    localStorage.setItem('analytics_session_id', sessionId);
+let guest: string;
+function guestId() {
+  if (guest) return guest;
+  try {
+    const previous = localStorage.getItem('analytics_session_id');
+    if (previous && validate(previous)) return guest = previous;
+    guest = uuid();
+    localStorage.setItem('analytics_session_id', guest);
+  } catch {
+    guest ||= uuid();
   }
-  return sessionId;
-};
+  return guest;
+}
 
-export const useAnalytics = () => {
-  const location = useLocation();
-  const sessionId = getOrCreateSessionId();
-  // Using a ref to prevent unnecessary re-renders or tight loops on route changes
-  const lastTrackedPath = useRef<string | null>(null);
+// Never send search strings, recovery links, invitation codes or workspace identifiers.
+function publicPath(path: string) {
+  if (/^\/(?:auth|workspace|workspace-auth|qr-auth|qr-scan|download)(?:\/|$)/i.test(path)) return '';
+  if (path.length > 180 || !/^\/[\p{L}\p{N}_.@%/-]*$/u.test(path) || path.includes('//')) return '';
+  return path.replace(/\/$/, '') || '/';
+}
 
+async function record(path: string, event: 'open' | 'ping' | 'play', title?: string) {
+  try {
+    const { error } = await supabase.rpc('record_site_activity', {
+      p_guest: guestId(), p_path: path, p_event: event, p_title: title || null,
+    });
+    if (error) console.warn('Не удалось записать активность', error.code);
+  } catch {
+    // A failed analytics request should never interrupt navigation or playback.
+  }
+}
+
+export function useAnalytics() {
+  const { pathname } = useLocation();
+  const { loading, user } = useAppContext();
+  const previous = useRef<string>();
   useEffect(() => {
-    const trackPresence = async () => {
-      try {
-        // Only track if Supabase is initialized
-        if (!supabase) return;
-        
-        // Get the current user if logged in, to attach their ID to the visit
-        const { data: authData } = await supabase.auth.getUser();
-        const userId = authData?.user?.id || null;
-
-        // Current date string in YYYY-MM-DD
-        const today = new Date().toISOString().split('T')[0];
-
-        // Upsert analytics event
-        // This relies on the unique constraint (visit_date, session_id)
-        const { error } = await supabase
-          .from('daily_visits')
-          .upsert(
-            {
-              visit_date: today,
-              session_id: sessionId,
-              user_id: userId,
-              last_seen: new Date().toISOString(),
-              // Note: page_views will default to 1 on insert, 
-              // we don't increment it dynamically here because standard Supabase upsert from client 
-              // overrides the row rather than evaluating `page_views = page_views + 1`. 
-              // A tracking heartbeat is enough to update `last_seen` for online presence.
-            },
-            { onConflict: 'visit_date,session_id' }
-          );
-
-        if (error) {
-          console.error('Analytics tracking error:', error.message);
-        }
-      } catch (err) {
-         // Silently fail to not disrupt user experience
-         console.error('Failed to track analytics:', err);
-      }
-    };
-
-    // Track on route change if it's a new path
-    if (lastTrackedPath.current !== location.pathname) {
-      lastTrackedPath.current = location.pathname;
-      trackPresence();
+    if (loading) return;
+    const path = publicPath(pathname);
+    const key = (user?.id ?? 'guest') + ':' + pathname;
+    function report() {
+      if (document.visibilityState !== 'visible') return;
+      void record(path, previous.current === key ? 'ping' : 'open');
+      previous.current = key;
     }
+    report();
+    const timer = window.setInterval(report, 45000);
+    document.addEventListener('visibilitychange', report);
+    window.addEventListener('online', report);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', report);
+      window.removeEventListener('online', report);
+    };
+  }, [pathname, loading, user?.id]);
+}
 
-    // Ping every 1 minute to keep "Online Now" accurate for active users
-    const interval = setInterval(() => {
-      trackPresence();
-    }, 60000); 
+// Only use titles provided by the catalogue. A late title is not a second visit.
+export function useActivityTitle(title?: string) {
+  const { pathname } = useLocation();
+  const { loading, user } = useAppContext();
+  useEffect(() => {
+    if (loading || !title) return;
+    function update() {
+      if (document.visibilityState === 'visible') void record(publicPath(pathname), 'ping', title);
+    }
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [pathname, title, loading, user?.id]);
+}
 
-    return () => clearInterval(interval);
-  }, [location.pathname, sessionId]);
-};
+export function recordPlayback(path: string, title?: string) {
+  void record(path, 'play', title);
+}

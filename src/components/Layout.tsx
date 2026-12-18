@@ -1,3 +1,4 @@
+import { useAdminAccess } from "@/hooks/useAdminAccess";
 import {useMusicAccess} from "@/components/MusicAccess";
 import { siteLogo } from "@/brand";
 import { Suspense } from "react";
@@ -35,6 +36,7 @@ import {
 import { Layers } from "lucide-react";
 
 const Layout = () => {
+  const { adminId } = useAdminAccess();
   const { isDark, toggleTheme } = useTheme();
   const { isBetaEnabled } = useBeta();
   const { owner: premiumOwner } = useCanWatchPremium();
@@ -393,6 +395,9 @@ const Layout = () => {
                         Друзья
                       </Link>
                     </DropdownMenuItem>
+                    {adminId && (
+                      <DropdownMenuItem asChild><Link to="/admin">Админка</Link></DropdownMenuItem>
+                    )}
                     <DropdownMenuItem asChild>
                       <Link to="/settings">
                         Settings
@@ -564,6 +569,9 @@ const Layout = () => {
                             </span>
                           </Link>
                         </DropdownMenuItem>
+                      )}
+                      {adminId && (
+                        <DropdownMenuItem asChild><Link to="/admin">Админка</Link></DropdownMenuItem>
                       )}
                       <DropdownMenuItem asChild>
                         <Link to="/settings">

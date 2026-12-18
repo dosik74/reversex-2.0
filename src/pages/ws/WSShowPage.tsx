@@ -1,3 +1,4 @@
+import { useActivityTitle } from '@/hooks/useAnalytics';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Play, ArrowLeft, Info } from 'lucide-react';
@@ -14,6 +15,7 @@ export default function WSShowPage() {
 
 function ShowPage({ id }: { id?: string }) {
   const show = showsData.find(s => s.id === Number(id));
+  useActivityTitle(show?.title);
   const { posterUrl, backdropUrl, overview, rating, tmdbId, year, loading } = useTMDB(show?.title || '');
 
   if (!show) {

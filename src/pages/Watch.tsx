@@ -1,3 +1,4 @@
+import { useActivityTitle } from '@/hooks/useAnalytics';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -172,6 +173,7 @@ export default function Watch({ mediaType }: WatchProps) {
   };
 
   const details = detailsQuery.data;
+  useActivityTitle(details?.title);
   const releaseYear = details?.release_date
     ? String(new Date(details.release_date).getFullYear())
     : '';

@@ -1,3 +1,4 @@
+import { useActivityTitle } from '@/hooks/useAnalytics';
 import { bookmarkGenres } from '@/utils/animeGenre';
 import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
@@ -65,6 +66,7 @@ interface SimilarMovie {
 const MovieDetail = () => {
   const { id } = useParams<{ id: string }>();
   const [movie, setMovie] = useState<MovieDetails | null>(null);
+  useActivityTitle(movie?.id === Number(id) ? movie.title : undefined);
   const [videos, setVideos] = useState<Video[]>([]);
   const [cast, setCast] = useState<Cast[]>([]);
   const [crew, setCrew] = useState<Crew[]>([]);

@@ -20,6 +20,7 @@
     "cap:open": "capacitor open android",
     "test:music": "node tests/music.mjs && node tests/music-youtube.mjs",
     "test:music:coverage": "node tests/music-coverage.mjs",
+    "test:activity": "node tests/activity.mjs",
     "test:lists": "node tests/custom-lists.mjs"
   },
   "dependencies": {
