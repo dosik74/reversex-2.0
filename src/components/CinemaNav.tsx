@@ -13,12 +13,13 @@ const TABS: { key: CinemaSection; label: string; path: string }[] = [
  * Общая навигация «Кинотеатр»: сегмент-контроль в стеклянной пилюле.
  * Один тёплый акцент на активном табе, остальное — тихо.
  */
-export default function CinemaNav({ active }: { active: CinemaSection }) {
+export default function CinemaNav({ active, onQuickPick }: { active: CinemaSection; onQuickPick?: () => void }) {
+  const style = "inline-flex items-center gap-2 shrink-0 px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-bold bg-amber-300 text-black hover:bg-amber-200 transition-colors";
+  const label = <><Layers size={17}/> Быстрый разбор</>;
   return (
     <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
-      <Link to="/quick-pick" className="inline-flex items-center gap-2 shrink-0 px-3 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-bold bg-amber-300 text-black hover:bg-amber-200 transition-colors">
-        <Layers size={17}/> Быстрый разбор
-      </Link>
+      {onQuickPick ? <button className={style} onClick={onQuickPick}>{label}</button> :
+        <Link to="/quick-pick" className={style}>{label}</Link>}
 
       <nav
         aria-label="Разделы кинотеатра"

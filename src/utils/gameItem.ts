@@ -5,6 +5,7 @@ export interface GameItem {
   name: string;
   background_image?: string;
   rating?: number;
+  ratings_count?: number;
   released?: string;
   genres?: { name: string }[];
   parent_platforms?: { platform: {name:string} }[];
