@@ -47,9 +47,17 @@ export default async function steam(req, res) {
     }
     const data = await store(q ? "storesearch/?term=" + encodeURIComponent(q) : "featuredcategories");
     const items = q ? data.items.filter(i => i.type === "app" && !i.streamingvideo)
-      : ["top_sellers", "new_releases", "specials"].flatMap(k => data[k]?.items || [])
-        .filter(i => i.type === 0 && i.id !== 1675200);
-    return send(200, items.map(i => ({
+      : ["specials", "top_sellers", "new_releases"].flatMap(k => data[k]?.items || [])
+        .filter(i => i.type === 0);
+    // Steam lists hardware and multiple subscription plans as ordinary apps.
+    const unique = new Map();
+    for (const item of items) {
+      if (!item.id || !item.name || unique.has(item.id)) continue;
+      if (/^(Steam (Deck|Frame|Machine|Controller|Link)|Valve Index)\b/i.test(item.name)) continue;
+      if (!q && /^(Fallout 1st|Wonils Auto Sound Router|Ling Player)$/i.test(item.name)) continue;
+      unique.set(item.id, item);
+    }
+    return send(200, [...unique.values()].map(i => ({
       app: i.id, name: i.name,
       image: i.large_capsule_image || i.tiny_image?.replace("capsule_231x87.jpg", "header.jpg"),
     })));

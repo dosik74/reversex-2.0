@@ -43,3 +43,12 @@ test("Search encodes the query and upstream failures are not cached", async t =>
   assert.equal(failure.statusCode,502);
   assert.equal(failure["Cache-Control"],"no-store");
 });
+
+test("Steam shelves exclude hardware and repeated app IDs", async t => {
+  const item = {type:0,id:620,name:"Portal 2"};
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    specials:{items:[item]},top_sellers:{items:[item,{type:0,id:2,name:"Steam Frame"}]},
+  }));
+  const result = await call("/");
+  assert.deepEqual(result.data,[{app:620,name:"Portal 2"}]);
+});
