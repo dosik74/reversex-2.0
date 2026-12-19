@@ -25,3 +25,4 @@ api/*
 !api/_music/
 !api/_music/lyrics.js
 !api/_music/youtube.js
+!public/games-embers.mp4
