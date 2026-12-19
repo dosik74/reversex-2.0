@@ -99,3 +99,13 @@
 .pp .pp-canvas .pp-band [data-poster-block] { pointer-events:auto; }
 .pp .pp-tabs button { overflow-wrap:anywhere; }
 .pp .pp-canvas [data-poster-block] :is(input,select) { pointer-events:none; }
+
+.pe .pe-text { display:grid; gap:5px; }
+.pe textarea, .pe input[type="number"] { background:#303030; color:white; border-radius:5px; padding:8px; min-width:0; }
+.pe textarea { width:100%; resize:vertical; font:500 16px/1.35 Arial,sans-serif; }
+.pe input[type="number"] { width:72px; }
+.pe .pe-themes { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:7px; }
+.pe .pe-themes button { border:1px solid #ffffff40; padding:0; }
+.pe .pe-themes i { width:15px; height:15px; border-radius:50%; }
+.pe .pe-themes button[aria-pressed="true"] { outline:2px solid #ff6521; outline-offset:1px; }
+.pp-canvas .pp-tabs button, .pp-canvas .pp-filters button { white-space:pre-wrap; }

@@ -6,7 +6,7 @@ div:has(> main .pp) > nav > div > div { border: 0; box-shadow: none; background:
   --ink: #090909;
   --orange: #ff4f00;
   --line: #dcdcdc;
-  background: #fff;
+  background: var(--paper, #fff);
   color: var(--ink);
   color-scheme: light;
   min-height: 100vh;
@@ -104,9 +104,11 @@ div:has(> main .pp) > nav > div > div { border: 0; box-shadow: none; background:
   padding-right: .055em;
   animation: pp-title .78s cubic-bezier(.16,1,.3,1) both;
 }
-.pp-name span { display: block; margin-left: -.035em; letter-spacing: -.045em; }
+.pp-name span { display: block; margin-left: -.035em; }
+.pp-name span, .pp-layer, .pp-band dt, .pp-tabs button, .pp-filters button, .pp-more, .pp-all { white-space: pre-wrap; }
+.pp[data-editing="true"] .pp-name { min-height: 1em; }
 .pp-name:hover span {
-  background: linear-gradient(105deg, var(--ink) 42%, var(--orange) 49%, var(--orange) 51%, var(--ink) 58%) 100% 50% / 300% 100%;
+  background: linear-gradient(105deg, currentColor 42%, var(--orange) 49%, var(--orange) 51%, currentColor 58%) 100% 50% / 300% 100%;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: pp-swipe .85s ease-in-out;
@@ -319,3 +321,18 @@ div:has(> main .pp) > nav > div > div { border: 0; box-shadow: none; background:
 @media (prefers-reduced-motion: reduce) {
   .pp *, .pp *::before { animation: none !important; transition: none !important; }
 }
+
+.pp[data-dark="true"] .pp-canvas {
+  color: #f6f6fa;
+  --line: #ffffff40;
+  color-scheme: dark;
+}
+.pp[data-dark="true"] .pp-tabs button { color: #c3c3ce; }
+.pp[data-dark="true"] .pp-tabs button:is(:hover,[aria-pressed="true"]) { color: white; }
+.pp[data-dark="true"] :is(.pp-card small,.pp-comments time,.pp-search input::placeholder,.pp-comments input::placeholder) { color:#c3c3ce; }
+.pp[data-dark="true"] .pp-filters button[aria-pressed="true"] { color: #090909; background: var(--orange); }
+.pp[data-dark="true"] :is(.pp-card strong,.pp-card b,.pp-card span,.pp-stack,.pp-fallback) { color:#090909; }
+.pp[data-dark="true"] .pp-actions > :not(.pp-primary) { color:#090909; }
+.pp[data-dark="true"] .pp-actions .pp-primary { background:var(--orange); color:#090909; }
+.pp[data-dark="true"] .pp-comments input::placeholder, .pp[data-dark="true"] .pp-search input::placeholder { color:#c3c3ce; }
+.pp[data-dark="true"] .pp-inputs label, .pp[data-dark="true"] .pp-filters button { border-color:#ffffff60; }

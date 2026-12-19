@@ -41,9 +41,10 @@ function DisplayName({ name, block, font }: { name: string; block: ReturnType<Re
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const el = heading.current!;
+    if (block.style.fontSize) return;
     const text = el.firstElementChild as HTMLElement;
     const fit = () => {
-      text.style.whiteSpace = "nowrap";
+      text.style.whiteSpace = "pre";
       text.style.width = "max-content";
       text.style.fontSize = "100px";
       const fitSize = Math.floor(el.clientWidth * 98 / Math.max(text.scrollWidth, 1));
@@ -58,7 +59,7 @@ function DisplayName({ name, block, font }: { name: string; block: ReturnType<Re
     let active = true;
     document.fonts.ready.then(() => { if (active) fit(); });
     return () => { active = false; observer.disconnect(); };
-  }, [name, font]);
+  }, [name, font, block.style.fontSize, block.style.fontWeight, block.style.letterSpacing, block.style.textTransform]);
   return <h1 {...block} ref={heading} className="pp-name"><span>{name}</span></h1>;
 }
 
@@ -215,11 +216,11 @@ function Collection(props: Props & { editor: Editor }) {
 export default function ProfilePoster(props: Props) {
   const { profile: p, presence, online, viewerId, actions, edit } = props;
   const own = viewerId === p.id;
-  const editor = usePosterEditor(props.controls);
+  const editor = usePosterEditor(props.controls, p);
   const { layout, panel, block, layers } = editor;
   const avatar = layout.avatar ?? p.avatar_url;
   const editing = props.controls.editing;
-  const bio = layout.description?.trim() || p.bio;
+  const bio = layout.description ?? p.bio;
   const paper = /^#[a-f0-9]{6}$/i.test(layout.paper || "") ? layout.paper! : "#ffffff";
   const rgb = [1,3,5].map(i => parseInt(paper.slice(i,i+2),16));
   const dark = rgb[0]*.299 + rgb[1]*.587 + rgb[2]*.114 < 125;
@@ -244,11 +245,11 @@ export default function ProfilePoster(props: Props) {
     { label: "Друзья", value: p.friendsCount, Icon: UserPlus },
   ];
   return <MotionConfig reducedMotion="user"><div className="pp" data-static={editing || layout.still} data-editing={editing} data-dark={dark}
-    style={{"--orange": layout.accent, "--poster-font": layout.font} as React.CSSProperties}>
+    style={{"--paper":paper, "--orange": layout.accent, "--poster-font": layout.font} as React.CSSProperties}>
     {panel}
     {people && <ProfilePeople id={p.id} list={people} close={() => setPeople(null)}/> }
     <div className="pp-canvas">
-    <div style={{backgroundColor: paper}}>
+    <div>
     <header className="pp-hero pp-width" onPointerMove={e => {
       if (editing || layout.still || reduced || e.pointerType !== "mouse") return;
       const {x, width} = e.currentTarget.getBoundingClientRect();
@@ -272,7 +273,7 @@ export default function ProfilePoster(props: Props) {
           <span {...block("presence")} className="pp-presence" data-online={online}>{presence}</span>
         </div>
       </div>
-      <DisplayName name={layout.title?.trim() || p.display_name} block={block("name")} font={layout.font}/>
+      <DisplayName name={layout.title ?? p.display_name} block={block("name")} font={layout.name?.fontFamily || layout.font}/>
       {bio && <p className="pp-bio" {...block("bio")}>{bio}</p>}
       <div className="pp-actions" {...block("actions")}>
         {own ? <>
