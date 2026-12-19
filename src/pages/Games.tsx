@@ -1,371 +1,193 @@
-import { useState, useEffect, useMemo, useRef } from "react";
-import GameCard from "@/components/GameCard";
-import CatalogHeader from "@/components/CatalogHeader";
-import CatalogFilterBar from "@/components/CatalogFilterBar";
-import CinemaNav from "@/components/CinemaNav";
-import PosterRow from "@/components/PosterRow";
-import { SortOption } from "@/components/MovieSortFilter";
-import { claimExclusive } from "@/utils/dedupe";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Gamepad2, Search, Shuffle, Star, Trophy, X } from "lucide-react";
+import { gameStatuses, type GameItem } from "@/utils/gameItem";
+import { GameSave, GameTop } from "@/components/GameActions";
+import { useBookmarks } from "@/context/BookmarkContext";
+import { gameGenreRu, RAWG_API_KEY } from "@/utils/rawgApi";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
-import { useTranslation } from "react-i18next";
-import { fetchRawg, gameGenreRu, RAWG_API_KEY } from "@/utils/rawgApi";
+import "./games.css";
 
-interface Game {
-  id: number;
-  title: string;
-  year: string;
-  rating: number;
-  ratingsCount?: number;
-  poster: string;
-  description: string;
-  genres?: string[];
+const genres = {4:"Экшен",3:"Приключения",5:"РПГ",2:"Шутеры",10:"Стратегии",14:"Симуляторы",1:"Гонки",15:"Спорт",7:"Головоломки",6:"Файтинги",51:"Инди"};
+const platforms = {1:"PC",2:"PlayStation",3:"Xbox",7:"Nintendo",4:"iOS",8:"Android"};
+const tabs = ["Популярные","Высокие оценки","Новинки","Мои игры"];
+const featuredIds = [28,3328,4200,3498,58175];
+
+function artwork(src?:string, wide=false) {
+  return src?.replace("/media/games/",wide?"/media/resize/1280/-/games/":"/media/resize/640/-/games/");
 }
 
-/** Одна игра — одна карточка: склеиваем дубли по id (RAWG отдаёт повторы между страницами) */
-const dedupeGames = (games: Game[]): Game[] => {
-  const map = new Map<number, Game>();
-  for (const g of games) {
-    if (!map.has(g.id)) map.set(g.id, g);
+function Picture({game,wide=false}:{game:GameItem;wide?:boolean}) {
+  return game.background_image ? <img key={game.background_image} src={artwork(game.background_image,wide)}
+    loading={wide?"eager":"lazy"} fetchPriority={wide?"high":"auto"} alt="" onError={e=>{
+      if (e.currentTarget.src!==game.background_image) e.currentTarget.src=game.background_image!;
+      else e.currentTarget.hidden=true;
+    }}/> : <Gamepad2 size={48}/>;
+}
+
+function facts(game:GameItem) {
+  return [game.released?.slice(0,4), ...(game.genres??[]).slice(0,2).map(g=>gameGenreRu(g.name))].filter(Boolean).join(" · ");
+}
+
+type Page = { results: GameItem[]; more: boolean };
+async function getGames(params:string, page:number, signal:AbortSignal): Promise<Page> {
+  const cacheKey = "rx:games:popular:v1";
+  const firstPage = page===1 && params==="page_size=40&ordering=-added";
+  if (firstPage) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+      if (saved?.expires>Date.now() && Array.isArray(saved.data?.results)) return saved.data;
+    } catch { /* Storage is optional. */ }
   }
-  return [...map.values()];
-};
-
-const GAMES_PER_PAGE = 20;
-
-const GAME_GENRES = [
-  "Action",
-  "Adventure",
-  "RPG",
-  "Strategy",
-  "Simulation",
-  "Sports",
-  "Racing",
-  "Puzzle",
-  "Shooter",
-  "Fighting",
-  "Indie",
-  "Horror",
-];
-
-// In-memory cache for Games page across navigation
-let gamesMemoryCache: Game[] | null = null;
-
-const Games = () => {
-  const { t } = useTranslation();
-  const observerTarget = useRef<HTMLDivElement>(null);
-  
-  const [allGames, setAllGamesState] = useState<Game[]>(() => gamesMemoryCache || []);
-  const [displayGames, setDisplayGames] = useState<Game[]>([]);
-  const [preview, setPreview] = useState<{query:string; items:Game[]; error?:boolean} | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
-  const [loading, setLoading] = useState(() => !gamesMemoryCache || gamesMemoryCache.length === 0);
-
-  const setAllGames = (games: Game[]) => {
-    gamesMemoryCache = games;
-    setAllGamesState(games);
+  const url = new URL("https://api.rawg.io/api/games");
+  url.search = params;
+  url.searchParams.set("key",RAWG_API_KEY);
+  url.searchParams.set("page",String(page));
+  const res = await fetch(url,{signal});
+  if (!res.ok) throw Error("RAWG "+res.status);
+  const data = await res.json();
+  if (!Array.isArray(data.results)) throw Error("Нет каталога");
+  const result = {
+    results: data.results.map(({id,name,background_image,rating,released,genres,parent_platforms}:GameItem) =>
+      ({id,name,background_image,rating,released,genres,parent_platforms})),
+    more: !!data.next,
   };
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [sortBy, setSortBy] = useState<SortOption>('popularity');
+  if (firstPage && result.results.length) {
+    try { sessionStorage.setItem(cacheKey,JSON.stringify({expires:Date.now()+300000,data:result})); }
+    catch { /* Keep the in-memory query result. */ }
+  }
+  return result;
+}
 
-  // Restore scroll after content loads
-  useScrollRestore(!loading ? 0 : 50);
-
-  // Infinite scroll observer
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loading) {
-          loadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
-    }
-
-    return () => {
-      if (observerTarget.current) {
-        observer.unobserve(observerTarget.current);
-      }
-    };
-  }, [hasMore, loading, page]);
-
-  // Apply filters and sorting to all games
-  const filteredAndSortedGames = useMemo(() => {
-    let result = allGames;
-
-    // Apply genre filter
-    if (selectedGenres.length > 0) {
-      result = result.filter(game => {
-        return game.genres?.some(genre => selectedGenres.includes(genre));
-      });
-    }
-
-    // Apply sorting
-    result = [...result].sort((a, b) => {
-      switch (sortBy) {
-        case 'rating':
-          return b.rating - a.rating;
-        case 'title':
-          return a.title.localeCompare(b.title);
-        case 'year':
-          return parseInt(b.year) - parseInt(a.year);
-        case 'popularity':
-        default:
-          return b.rating - a.rating; // Default to rating for games
-      }
-    });
-
-    return result;
-  }, [allGames, selectedGenres, sortBy]);
-
-  // Initialize display when allGames loads (skip if grid already populated)
-  useEffect(() => {
-    if (allGames.length > 0 && displayGames.length === 0) {
-      setDisplayGames(filteredAndSortedGames.slice(0, GAMES_PER_PAGE));
-      setPage(1);
-      setHasMore(filteredAndSortedGames.length > GAMES_PER_PAGE);
-    }
-  }, [allGames.length]);
-
-  useEffect(() => {
-    if (gamesMemoryCache && gamesMemoryCache.length > 0) {
-      setLoading(false);
-      return;
-    }
-    fetchPopularGames();
-  }, []);
-
-  useEffect(() => {
-    if (searchQuery.trim()) {
-      let current = true;
-      const timer = window.setTimeout(() => performSearch(() => current), 180);
-      return () => { current = false; window.clearTimeout(timer); setLoading(false); };
-    } else {
-      setPreview(null);
-      // Apply filtered and sorted games when not searching
-      setDisplayGames(filteredAndSortedGames.slice(0, GAMES_PER_PAGE));
-      setPage(1);
-      setHasMore(filteredAndSortedGames.length > GAMES_PER_PAGE);
-    }
-  }, [searchQuery, selectedGenres, sortBy]);
-
-  const fetchPopularGames = async () => {
-    try {
-      setLoading(true);
-      // ordering=-added: реально популярные игры. -rating у RAWG забит
-      // ноунеймом с 5 голосами 5★ — отсюда «одинаковые» 4.8 у всех.
-      const byId = new Map<number, Game>();
-      const TOTAL_PAGES = 5; // 5 × 40 = 200 игр
-
-      // Загружаем страницы параллельно за ~400мс без задержек и дёрганья
-      const promises = Array.from({ length: TOTAL_PAGES }, (_, i) =>
-        fetchRawg(
-          `https://api.rawg.io/api/games?key=${RAWG_API_KEY}&page_size=40&page=${i + 1}&ordering=-added`
-        ).catch(() => null)
-      );
-
-      const results = await Promise.all(promises);
-
-      for (const data of results) {
-        if (!data?.results) continue;
-        for (const g of data.results) {
-          if (!g.background_image || byId.has(g.id)) continue;
-          byId.set(g.id, {
-            id: g.id,
-            title: g.name,
-            year: g.released?.split('-')[0] || 'Unknown',
-            rating: Math.round((g.rating || 0) * 10) / 10,
-            ratingsCount: g.ratings_count || 0,
-            poster: g.background_image,
-            description: g.description || '',
-            genres: g.genres?.map((genre: any) => genre.name) || []
-          });
-        }
-      }
-
-      setAllGames([...byId.values()]);
-    } catch (error) {
-      console.error('Error fetching games:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const performSearch = async (isCurrent: () => boolean) => {
-    try {
-      setLoading(true);
-      let url = `https://api.rawg.io/api/games?key=${RAWG_API_KEY}&page_size=40`;
-      
-      if (searchQuery.trim()) {
-        url += `&search=${encodeURIComponent(searchQuery)}`;
-      }
-      
-      if (selectedGenres.length > 0) {
-        const genreIds = selectedGenres.map(genre => {
-          const genreMap: { [key: string]: string } = {
-            "Action": "action",
-            "Adventure": "adventure",
-            "RPG": "roleplaying",
-            "Strategy": "strategy",
-            "Simulation": "simulation",
-            "Sports": "sports",
-            "Racing": "racing",
-            "Puzzle": "puzzle",
-            "Shooter": "shooter",
-            "Fighting": "fighting",
-            "Indie": "indie",
-            "Horror": "horror",
-          };
-          return genreMap[genre] || genre.toLowerCase();
-        }).join(',');
-        url += `&genres=${genreIds}`;
-      }
-
-      const data = await fetchRawg(url);
-
-      const transformedGames: Game[] = dedupeGames(data.results
-        .filter((g: any) => g.background_image)
-        .map((g: any) => ({
-          id: g.id,
-          title: g.name,
-          year: g.released?.split('-')[0] || 'Unknown',
-          rating: Math.round((g.rating || 0) * 10) / 10,
-          ratingsCount: g.ratings_count || 0,
-          poster: g.background_image,
-          description: g.description || '',
-          genres: g.genres?.map((genre: any) => genre.name) || []
-        })));
-
-      if (!isCurrent()) return;
-      setPreview({query:searchQuery, items:transformedGames.slice(0,5)});
-      setAllGames(transformedGames);
-      setDisplayGames(transformedGames.slice(0, GAMES_PER_PAGE));
-      setPage(1);
-      setHasMore(transformedGames.length > GAMES_PER_PAGE);
-    } catch (error) {
-      if (!isCurrent()) return;
-      setPreview({query:searchQuery, items:[], error:true});
-      console.error('Error searching games:', error);
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  };
-
-  const loadMore = () => {
-    const nextPage = page + 1;
-    const start = page * GAMES_PER_PAGE;
-    const end = start + GAMES_PER_PAGE;
-
-    const source = filteredAndSortedGames;
-    setDisplayGames((prev) => [...prev, ...source.slice(start, end)]);
-    setPage(nextPage);
-    setHasMore(end < source.length);
-  };
-
-  // Kinopoisk-style rows mode: no active filters/search
-  const rowsMode = !searchQuery.trim() && selectedGenres.length === 0;
-
-  // ── Эксклюзивные ряды одним проходом: каждая игра ровно в одном
-  // ряду — ни по id, ни по базе названия повторов нет ──
-  const rails = useMemo(() => {
-    const usedIds = new Set<number | string>();
-    const usedTitles = new Set<string>();
-    const idOf = (g: Game) => g.id;
-    const titleOf = (g: Game) => g.title;
-    const top = claimExclusive(allGames, 20, usedIds, usedTitles, idOf, titleOf);
-    const genres = GAME_GENRES.map((genre) => {
-      const items = claimExclusive(
-        allGames.filter((g) => g.genres?.some((x) => x.toLowerCase() === genre.toLowerCase())),
-        30, usedIds, usedTitles, idOf, titleOf,
-      );
-      return { id: genre, name: gameGenreRu(genre), items };
-    }).filter((r) => r.items.length >= 6);
-    return { top, genres };
-  }, [allGames]);
-  const { top: topGames, genres: genreRows } = rails;
-
-  const toggleGenre = (genre: string) => {
-    setSelectedGenres((prev) =>
-      prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre]
-    );
-  };
-
-  const clearFilters = () => {
-    setSearchQuery("");
-    setSelectedGenres([]);
-    fetchPopularGames();
-  };
-
-  return (
-    <div className="min-h-screen">
-      <div className="container mx-auto px-4 py-8">
-        <CinemaNav active="games" />
-        <CatalogHeader
-          scriptLabel="Кинотеатр"
-          title="Игры"
-          subtitle={`Лучшие игры · ${allGames.length} в каталоге`}
-          searchPlaceholder="Поиск игр..."
-          searchValue={searchQuery}
-          onSearchChange={setSearchQuery}
-          preview={preview?.query === searchQuery ? preview : undefined}
-          resultPath="/game/"
-          glow="from-amber-200 to-orange-500"
-          accent="text-amber-700 dark:text-amber-200/90"
-        >
-          <CatalogFilterBar
-            showStatus={false}
-            sortBy={sortBy}
-            onSortChange={setSortBy}
-            genreMode="multi"
-            multiOptions={GAME_GENRES.map((g) => ({ id: g, label: gameGenreRu(g) }))}
-            multiSelected={selectedGenres}
-            onToggleMultiGenre={toggleGenre}
-            onReset={() => {
-              setSelectedGenres([]);
-              setSortBy('popularity');
-            }}
-          />
-        </CatalogHeader>
-
-      {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7 gap-4">
-          {[...Array(20)].map((_, i) => (
-            <div key={i} className="aspect-[2/3] bg-muted animate-pulse rounded-lg" />
-          ))}
-        </div>
-      ) : rowsMode ? (
-        <>
-          <PosterRow title="Лучшие игры" items={topGames} render={(g) => <GameCard game={g} />} getKey={(g) => g.id} />
-          {genreRows.map((row) => (
-            <PosterRow key={row.id} title={row.name} items={row.items} render={(g) => <GameCard game={g} />} getKey={(g) => g.id} />
-          ))}
-        </>
-      ) : displayGames.length > 0 ? (
-        <>
-          <div id="catalog-search-results" tabIndex={-1} className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7 gap-4">
-            {displayGames.map((game) => (
-              <GameCard key={game.id} game={game} />
-            ))}
-          </div>
-
-          {/* Infinite Scroll Observer */}
-          <div ref={observerTarget} className="flex justify-center py-8">
-            {hasMore && <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-cyan-500" />}
-          </div>
-        </>
-      ) : (
-        <div className="text-center py-12">
-          <p className="text-muted-foreground">Игры не найдены</p>
-        </div>
-      )}
+function Showcase({games}:{games:GameItem[]}) {
+  const [index,setIndex] = useState(0);
+  const picks = [...new Set([...featuredIds.map(id=>games.find(g=>g.id===id)),...games])]
+    .filter((game): game is GameItem=>!!game?.background_image).slice(0,5);
+  if (!picks.length) return null;
+  const current = index % picks.length;
+  const game=picks[current];
+  return <section className="gx-show" aria-label="Выбор игры">
+    <div key={game.id} className="gx-back"><Picture game={game} wide/></div>
+    <div className="gx-copy">
+      <div className="gx-facts">{!!game.rating && <span><Star size={16} fill="currentColor"/>{game.rating.toFixed(2)} / 5</span>}{facts(game)}</div>
+      <h2 key={game.id}>{game.name}</h2>
+      <p>{game.parent_platforms?.map(p=>p.platform.name).join(" · ")}</p>
+      <div className="gx-actions">
+        <Link to={"/game/"+game.id}>Об игре <ArrowUpRight size={19}/></Link>
+        <GameTop game={game}/><GameSave game={game}/>
       </div>
     </div>
-  );
-};
+    {picks.length>1 && <div className="gx-slides">
+      <button aria-label="Предыдущая игра" onClick={()=>setIndex((current+picks.length-1)%picks.length)}><ChevronLeft/></button>
+      {picks.map((g,i)=><button key={g.id} aria-label={g.name} title={g.name} aria-pressed={i===current} onClick={()=>setIndex(i)}><Picture game={g}/></button>)}
+      <button aria-label="Следующая игра" onClick={()=>setIndex((current+1)%picks.length)}><ChevronRight/></button>
+    </div>}
+  </section>;
+}
 
-export default Games;
+function Tile({game}:{game:GameItem}) {
+  const {getBookmark}=useBookmarks();
+  const saved=getBookmark("game",String(game.id));
+  return <article className="gx-card">
+    <Link to={"/game/"+game.id}>
+      <div className="gx-photo"><Picture game={game}/>
+        {!!game.rating && <span title="Оценка RAWG из 5"><Star size={13} fill="currentColor"/>{game.rating.toFixed(2)}</span>}
+        {saved && <small><Check size={13}/>{gameStatuses[saved.status]}</small>}
+      </div>
+      <h3>{game.name}</h3><p>{facts(game)}</p>
+    </Link>
+    <div className="gx-buttons"><GameTop game={game} compact/><GameSave game={game} compact/></div>
+  </article>;
+}
+
+export default function Games() {
+  const {bookmarks,userId,loading}=useBookmarks();
+  const navigate=useNavigate();
+  const input=useRef<HTMLInputElement>(null);
+  const [term,setTerm]=useState("");
+  const [q,setQ]=useState("");
+  const [tab,setTab]=useState(0);
+  const [genre,setGenre]=useState("");
+  const [platform,setPlatform]=useState("");
+  const [status,setStatus]=useState("");
+  const mine=tab===3;
+  useEffect(()=>{
+    const timer=setTimeout(()=>setQ(term.trim()),250);
+    return ()=>clearTimeout(timer);
+  },[term]);
+  useEffect(()=>{
+    function focus(e:KeyboardEvent) {
+      if(e.key==="/" && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector("input:focus,textarea:focus,[contenteditable]:focus")) {
+        e.preventDefault();input.current?.focus();
+      }
+    }
+    window.addEventListener("keydown",focus);
+    return ()=>window.removeEventListener("keydown",focus);
+  },[]);
+  const params=new URLSearchParams({page_size:"40"});
+  if(q) params.set("search",q);
+  if(genre) params.set("genres",genre);
+  if(platform) params.set("parent_platforms",platform);
+  if(tab===1) { params.set("ordering","-metacritic"); params.set("metacritic","75,100"); }
+  else if(tab===2) {
+    params.set("dates","2000-01-01,"+new Date().toISOString().slice(0,10));
+    params.set("ordering","-released");
+  } else if(!q) params.set("ordering","-added");
+  const key=params.toString();
+  const catalog=useInfiniteQuery({
+    queryKey:["rawg-games",key], initialPageParam:1, enabled:!mine, staleTime:300000,
+    queryFn:({pageParam,signal})=>getGames(key,pageParam,signal),
+    getNextPageParam:(last,pages)=>last.more?pages.length+1:undefined,
+    retry:1, refetchOnWindowFocus:false,
+  });
+  const library=useMemo(()=>bookmarks.filter(b=>b.contentType==="game"),[bookmarks]);
+  const games=useMemo<GameItem[]>(()=>{
+    if(mine) return library.filter(b=>(!status||b.status===status)&&b.title.toLowerCase().includes(q.toLowerCase()))
+      .map(b=>({id:Number(b.contentId),name:b.title,background_image:b.posterUrl,released:b.releaseYear,
+        rating:b.externalRating, genres:b.genre?.split(",").map(name=>({name:name.trim()}))}));
+    return [...new Map(catalog.data?.pages.flatMap(p=>p.results).map(g=>[g.id,g])).values()];
+  },[catalog.data,mine,q,status,library]);
+  const waiting=mine?loading:catalog.isPending;
+  useScrollRestore(waiting?50:0);
+  const showcase=!mine && tab===0 && !q && !term.trim() && !genre && !platform;
+  function reset() {setTerm("");setQ("");setGenre("");setPlatform("");setStatus("");setTab(0);}
+  return <div className="gx">
+    <header className="gx-nav">
+      <h1>Игры</h1>
+      <label className="gx-search"><Search size={18}/>
+        <input ref={input} type="text" aria-label="Поиск игр" value={term} placeholder={mine?"Поиск в моих играх":"Поиск игр"} onChange={e=>setTerm(e.target.value)}
+          onKeyDown={e=>{if(e.key==="Escape")setTerm("");if(e.key==="Enter")setQ(term.trim());}}/>
+        {term?<button aria-label="Очистить" onClick={()=>setTerm("")}><X size={17}/></button>:<kbd>/</kbd>}
+      </label>
+      <button className="gx-random" disabled={!games.length} onClick={()=>navigate("/game/"+games[Math.floor(Math.random()*games.length)].id)}
+        aria-label="Случайная игра" title="Случайная игра"><Shuffle size={18}/><span>Случайная игра</span></button>
+      <Link className="gx-list" to={userId?"/top50?cat=game":"/auth"}><Trophy size={18}/>Мой Топ-50</Link>
+    </header>
+    {showcase && (waiting?<div className="gx-show gx-skeleton"/>:<Showcase games={games}/>)}
+    <div className="gx-tools">
+      <nav aria-label="Каталог игр">{tabs.map((name,i)=><button aria-pressed={i===tab} key={name}
+        onClick={()=>setTab(i)}>{name}{i===3&&userId&&<sup>{library.length}</sup>}</button>)}</nav>
+      {mine ? <select value={status} aria-label="Статус игры" onChange={e=>setStatus(e.target.value)}>
+        <option value="">Все статусы</option>{Object.entries(gameStatuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}
+      </select> : <div>
+        <select value={platform} aria-label="Платформа" onChange={e=>setPlatform(e.target.value)}>
+          <option value="">Все платформы</option>{Object.entries(platforms).map(([v,label])=><option key={v} value={v}>{label}</option>)}
+        </select>
+        <select value={genre} aria-label="Жанр" onChange={e=>setGenre(e.target.value)}>
+          <option value="">Все жанры</option>{Object.entries(genres).map(([v,label])=><option key={v} value={v}>{label}</option>)}
+        </select>
+      </div>}
+    </div>
+    <div className="gx-grid" aria-busy={waiting}>
+      {waiting ? Array.from({length:8},(_,i)=><div key={i} className="gx-skeleton"/>):games.map(game=><Tile key={game.id} game={game}/>)}
+    </div>
+    <div className="gx-footer">
+      {!mine && catalog.isError ? <><p>Не удалось загрузить игры</p><button onClick={()=>catalog.data?catalog.fetchNextPage():catalog.refetch()}>Повторить</button></> :
+      !waiting && !games.length ? mine && !userId ? <Link to="/auth">Войти, чтобы видеть свои игры</Link> :
+      <><p>{mine&&!library.length?"Здесь появятся игры из закладок":"Игры не найдены"}</p><button onClick={reset}>К каталогу</button></> :
+      !mine && catalog.hasNextPage && <button disabled={catalog.isFetchingNextPage} onClick={()=>catalog.fetchNextPage()}>{catalog.isFetchingNextPage?"Загрузка…":"Показать ещё"}</button>}
+      <a href="https://rawg.io/" target="_blank" rel="noreferrer">Данные и изображения RAWG</a>
+    </div>
+  </div>;
+}

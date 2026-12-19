@@ -1,3 +1,4 @@
+import { orderedGames } from "@/utils/gameTop";
 import { ChoiceMenu } from "@/components/ui/ChoiceMenu";
 import { ArrowDownAZ as SortName, Clock3 as SortDate, ListOrdered as SortRank, Gauge as SortRating } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -128,7 +129,6 @@ function PosterWithPlaceholder({
   src?: string | null;
   alt: string;
   className?: string;
-  icon?: any;
 }) {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>(src ? 'loading' : 'error');
 
@@ -488,7 +488,9 @@ export default function Top50() {
       // Merge customization.top50 entries (allows full support for Дорамы, Музыка, Сериалы, Аниме, etc.)
       for (const catDef of CATEGORIES) {
         const key = catDef.key;
-        const customList = Array.isArray(customTop50[key]) ? customTop50[key]! : [];
+        const saved = Array.isArray(customTop50[key]) ? customTop50[key]! : [];
+        const customList = key === "game" && !listsRes.error && !("error" in itemsRes && itemsRes.error)
+          ? orderedGames(saved, next[key]) : saved;
         if (customList.length > 0) {
           // Use explicit custom list ordering while keeping ratings fresh
           const existingDbByItem = new Map(next[key].map((e) => [e.itemId, e]));
@@ -690,6 +692,7 @@ export default function Top50() {
         }
       }
 
+      if (activeCategory === "game" && !dbRowId) throw Error("Game was not saved");
       const newEntry: Top50Entry = {
         uid: dbRowId ? `db:${dbRowId}` : `custom:${activeCategory}:${cand.id}`,
         dbRowId,
@@ -717,7 +720,9 @@ export default function Top50() {
     if (!isOwn) return;
     const current = byCategory[activeCategory] || [];
     if (entry.dbRowId) {
-      await supabase.from('top_list_items').delete().eq('id', entry.dbRowId);
+      const {error} = await supabase.from('top_list_items').delete().eq('id', entry.dbRowId);
+      if (error) { toast.error("Не удалось убрать из Топ-50"); return; }
+      void refreshBookmarks();
     }
     await persistCategory(
       activeCategory,
@@ -1324,7 +1329,6 @@ export default function Top50() {
                         <PosterWithPlaceholder
                           src={cand.posterUrl}
                           alt={cand.title}
-                          icon={currentCatMeta.icon}
                         />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -1366,7 +1370,6 @@ export default function Top50() {
                       <PosterWithPlaceholder
                         src={cand.posterUrl}
                         alt={cand.title}
-                        icon={currentCatMeta.icon}
                       />
                     </div>
                     <div className="min-w-0 flex-1">

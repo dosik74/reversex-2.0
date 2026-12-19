@@ -367,15 +367,26 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
     [bookmarks]
   );
 
+  const pendingLists = useRef(new Set<string>());
   const toggleTop50: BookmarkContextValue['toggleTop50'] = useCallback(
     (mediaType, item) => {
       if (!userId) {
         toast.error('Требуется вход');
         return;
       }
+      const lock = userId + ":" + mediaType;
+      if (pendingLists.current.has(lock)) {
+        toast.info("Предыдущее изменение ещё сохраняется");
+        return;
+      }
       const currentList = top50[mediaType];
       const existingItem = currentList?.get(String(item.id));
 
+      if (!existingItem && (currentList?.size ?? 0) >= 50) {
+        toast.error("В Топ-50 уже 50 позиций. Сначала уберите одну из них.");
+        return;
+      }
+      pendingLists.current.add(lock);
       // Optimistic remove
       if (existingItem) {
         setTop50((prev) => {
@@ -391,6 +402,8 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
           .eq('top_list_id', existingItem.listId)
           .eq('item_id', String(item.id))
           .then(({ error }) => {
+            pendingLists.current.delete(lock);
+            if (owner.current !== userId) return;
             if (error) {
               console.error('Top50 remove error:', error);
               toast.error('Не удалось убрать из Топ-50');
@@ -411,12 +424,13 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
         listId = knownLists[0]?.listId;
 
         if (!listId) {
-          const { data: found } = await supabase
+          const { data: found, error: lookupError } = await supabase
             .from('top_lists')
             .select('id')
             .eq('user_id', userId)
             .eq('media_type', mediaType)
-            .maybeSingle();
+            .order('created_at').limit(1).maybeSingle();
+          if (lookupError) throw lookupError;
           listId = found?.id;
           if (!listId) {
             const titles: Record<string, string> = {
@@ -435,13 +449,19 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        const { data: maxRank } = await supabase
-          .from('top_list_items')
-          .select('rank')
-          .eq('top_list_id', listId)
-          .order('rank', { ascending: false })
-          .limit(1);
-        const nextRank = ((maxRank?.[0]?.rank as number) || 0) + 1;
+        const { data: rows, error: rankError } = await supabase
+          .from('top_list_items').select('rank,item_id').eq('top_list_id', listId);
+        if (rankError) throw rankError;
+        if (rows.some(row => String(row.item_id) === String(item.id)) || rows.length >= 50) {
+          await loadAll(userId, true);
+          return false;
+        }
+        const ranks = new Set<number>(rows.map(row => Number(row.rank)));
+        let nextRank = Math.max(0, ...ranks) + 1;
+        if (nextRank > 50) {
+          nextRank = 1;
+          while (ranks.has(nextRank)) nextRank++;
+        }
 
         const { data: inserted, error } = await supabase
           .from('top_list_items')
@@ -455,6 +475,7 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
           .select()
           .single();
         if (error) throw error;
+        if (owner.current !== userId) return false;
 
         setTop50((prev) => {
           const copy = { ...prev };
@@ -463,7 +484,7 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
           copy[mediaType] = m;
           return copy;
         });
-        return inserted;
+        return !!inserted;
       };
 
       // Optimistic UI immediately
@@ -476,8 +497,14 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
       });
 
       ensureAndAdd()
-        .then(() => toast.success('Добавлено в Топ-50'))
+        .then(added => {
+          if (owner.current === userId) {
+            if (added) toast.success('Добавлено в Топ-50');
+            else toast.info("Проверьте обновлённый список Топ-50");
+          }
+        })
         .catch((err) => {
+          if (owner.current !== userId) return;
           console.error('Top50 add error:', err);
           setTop50((prev) => {
             const copy = { ...prev };
@@ -487,7 +514,7 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
             return copy;
           });
           toast.error('Не удалось добавить в Топ-50');
-        });
+        }).finally(() => pendingLists.current.delete(lock));
     },
     [userId, top50, loadAll]
   );

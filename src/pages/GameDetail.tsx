@@ -1,3 +1,5 @@
+import { GameTop } from "@/components/GameActions";
+import "./games.css";
 import { Score } from "@/components/ui/Score";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
@@ -130,8 +132,9 @@ const GameDetail = () => {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-background via-background/55 to-transparent" />
           <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6">
-            <h1 className="text-3xl sm:text-5xl md:text-7xl font-script font-bold text-white mb-4 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] leading-[1.15] break-words">{game.name}</h1>
+            <h1 className="text-3xl sm:text-5xl md:text-7xl font-black tracking-tight text-white mb-4 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] leading-[1.15] break-words">{game.name}</h1>
             <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+              <GameTop game={game}/>
               <ContentActionsButton
                 contentId={game.id.toString()}
                 contentType="game"
