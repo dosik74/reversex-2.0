@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback, useMemo, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import supabase from '@/lib/supabase';
 import { ContentBookmark, ContentStatus, ContentType } from '@/types/anime';
@@ -95,17 +95,16 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
   const [top50, setTop50] = useState<Record<string, Map<string, Top50Item>>>({});
   const [loading, setLoading] = useState(true);
 
-  const loadAll = useCallback(async (uid: string) => {
-    setLoading(true);
+  const owner = useRef<string | null>(null);
+  const loadAll = useCallback(async (uid: string, background = false) => {
+    if (!background) setLoading(true);
     try {
       const [loaded, listsRes] = await Promise.all([
         loadCollection(uid),
         supabase.from('top_lists').select('id, media_type').eq('user_id', uid),
       ]);
+      if (uid !== owner.current) return;
       setBookmarks(loaded);
-      try {
-        localStorage.setItem(`rx_public_bookmarks_${uid}`, JSON.stringify(loaded));
-      } catch {}
 
       const map: Record<string, Map<string, Top50Item>> = {};
       const lists = listsRes.data || [];
@@ -125,48 +124,42 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
           }
         }
       }
-      setTop50(map);
+      if (uid === owner.current) setTop50(map);
     } catch (e) {
       console.error('BookmarkContext load error:', e);
     } finally {
-      setLoading(false);
+      if (uid === owner.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!mounted) return;
-      const uid = data.user?.id || null;
+    let previous: string | null | undefined;
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const uid = session?.user.id ?? null;
+      if (uid === previous) return;
+      previous = uid;
+      owner.current = uid;
       setUserId(uid);
+      setBookmarks([]);
+      setTop50({});
+      setLoading(!!uid);
       if (uid) {
+        let restored = false;
         try {
           const cached = localStorage.getItem(`rx_public_bookmarks_${uid}`);
           if (cached) {
             const parsed = JSON.parse(cached);
             if (Array.isArray(parsed) && parsed.length > 0) {
+              restored = true;
               setBookmarks(parsed);
               setLoading(false);
             }
           }
         } catch {}
-        loadAll(uid);
-      } else {
-        setLoading(false);
-      }
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      const uid = session?.user?.id || null;
-      setUserId(uid);
-      if (uid) loadAll(uid);
-      else {
-        setBookmarks([]);
-        setTop50({});
-        setLoading(false);
+        void loadAll(uid, restored);
       }
     });
     return () => {
-      mounted = false;
       sub?.subscription?.unsubscribe();
     };
   }, [loadAll]);

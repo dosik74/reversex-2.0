@@ -1,3 +1,5 @@
+import { RESERVED_SLUGS } from "@/lib/profileSlugs";
+import { useAppContext } from "@/context/AppContext";
 // src/pages/Profile.tsx
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -178,13 +180,7 @@ const IconChip = ({ icon: Icon, solid = false, className = "" }: { icon: any; so
   </span>
 );
 
-const RESERVED_SLUGS = new Set([
-  'movies', 'explore-movies', 'movie', 'series', 'watch', 'person', 'company', 'studio',
-  'ws', 'recommendations', 'tier-lists', 'profile', 'id', 'bookmarks', 'qr-scan',
-  'settings', 'games', 'game', 'music', 'books', 'tusau', 'admin', 'auth',
-  'qr-auth', 'br', 'br-batyrhan', 'tasks', 'workspace', 'workspace-auth',
-  'download', 'youtube-downloader', 'de', 'api', 'assets', 'not-found'
-]);
+
 
 // Модульный кэш данных профилей (Stale-While-Revalidate)
 // Гарантирует моментальный рендер при навигации «Назад», исключает схлопывание высоты DOM и сброс скролла
@@ -209,12 +205,12 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
 
   const [profile, setProfile] = useState<Profile | null>(() => (rawIdentifier ? profileCache.get(rawIdentifier) || null : null));
   const { online: isOnline, label: presenceLabel } = useUserOnline(profile?.id);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const currentUserId = useAppContext().user?.id ?? null;
   const [isFollowing, setIsFollowing] = useState(false);
   const [isFriend, setIsFriend] = useState(false);
   const [friendshipStatus, setFriendshipStatus] = useState<string | null>(null);
   const [stats, setStats] = useState(() => (rawIdentifier && profileStatsCache.get(rawIdentifier)) || { movies: 0, followers: 0, following: 0, comments: 0 });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedProfile);
   const [showEditor, setShowEditor] = useState(false);
   const [showChat, setShowChat] = useState(false);
   const [studioMode, setStudioMode] = useState(true);
@@ -238,9 +234,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
   const [error, setError] = useState<string | null>(null);
 
   // Загрузка данных
-  useEffect(() => {
-    getCurrentUser();
-  }, []);
+
 
   useEffect(() => {
     if (rawIdentifier && !isReserved) {
@@ -291,15 +285,6 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
   }, [currentUserId, resolvedUserId, profile?.id]);
 
   // Функции работы с данными
-  const getCurrentUser = async () => {
-    try {
-      const { data } = await supabase.auth.getUser();
-      setCurrentUserId(data.user?.id || null);
-    } catch (e) {
-      setCurrentUserId(null);
-    }
-  };
-
   const fetchProfile = async () => {
     if (!rawIdentifier || isReserved) {
       setError("Профиль не найден");
@@ -326,7 +311,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
           query = query.or(`username.ilike.${rawIdentifier},custom_slug.eq.${rawIdentifier}`);
         }
 
-        const { data, error: dbError } = await query.maybeSingle();
+        const { data, error: dbError } = await query.abortSignal(controller.signal).maybeSingle();
 
         clearTimeout(timeoutId);
 
@@ -360,12 +345,7 @@ const ProfilePage = ({ rawIdentifier }: { rawIdentifier: string }) => {
             }
           }
 
-          fetchStats(realUid);
-          fetchComments(realUid);
-          if (currentUserId && currentUserId !== realUid) {
-            checkFollowStatus(realUid);
-            checkFriendshipStatus(realUid);
-          }
+          // ProfileStudio loads the collection and counts. Follow state is keyed by both ids above.
         }
       } catch (err) {
         clearTimeout(timeoutId);

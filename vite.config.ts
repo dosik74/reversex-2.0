@@ -1,3 +1,4 @@
+import { RESERVED_SLUGS } from "./src/lib/profileSlugs";
 import music from "./api/music.js";
 import wallpapers from "./api/wallpapers.js";
 import { siteLogo } from "./src/brand";
@@ -20,6 +21,32 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [{
+    name: "initial-route-preload",
+    apply: "build",
+    transformIndexHtml(html, { bundle }) {
+      const routes: Record<string, string> = {};
+      for (const file of Object.values(bundle ?? {})) {
+        if (file.type !== "chunk" || !file.isDynamicEntry) continue;
+        const page = file.facadeModuleId?.split("/pages/")[1]?.replace(/\.tsx$/, "");
+        if (page && ["Index","Profile","Movies","Series","Games","BookmarksNew","Rated","MovieDetail","SeriesDetail"].includes(page))
+          routes[page] = "/" + file.fileName;
+      }
+      return html.replace("</head>", `<script>
+        (() => {
+          const [,root,id,action] = location.pathname.split("/");
+          const page = ({"":"Index",movies:"Movies",movie:"MovieDetail",series:id?"SeriesDetail":"Series",
+            games:"Games",bookmarks:"BookmarksNew",rated:"Rated",profile:action?"":"Profile",id:"Profile"})[root] ?? (!id && !${JSON.stringify([...RESERVED_SLUGS,"top50","friends","lists","player","history","quick-pick"])}.includes(root.toLowerCase()) ? "Profile" : "");
+          const href = ${JSON.stringify(routes)}[page];
+          if (!href) return;
+          const link = document.createElement("link");
+          link.rel = "modulepreload";
+          link.crossOrigin = "";
+          link.href = href;
+          document.head.append(link);
+        })();
+      </script></head>`);
+    },
+  }, {
     name: "site-logo",
     transformIndexHtml: { order: "pre", handler(html) {
       return html.replaceAll("%SITE_LOGO%", siteLogo);

@@ -62,13 +62,14 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
   const lastPlay = useRef({ key: "", at: 0 });
   const lastRemoteSyncRef = useRef<Record<string, number>>({});
 
+  const owner = useRef<string | null>(null);
   const syncForUser = useCallback(async (uid: string | null) => {
+    owner.current = uid;
     setUserId(uid);
     const local = readLocalProgressMap(uid);
     setProgressMap(local);
+    setLoadingHistory(!!uid);
     if (!uid) return;
-
-    setLoadingHistory(true);
     try {
       const { data } = await supabase
         .from('playback_history')
@@ -77,7 +78,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
         .order('updated_at', { ascending: false })
         .limit(300);
 
-      if (!Array.isArray(data) || data.length === 0) return;
+      if (uid !== owner.current || !Array.isArray(data) || data.length === 0) return;
 
       setProgressMap((prev) => {
         const next = { ...prev };
@@ -106,20 +107,22 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
     } catch {
       // ignore if user does not have premium playback_history access
     } finally {
-      setLoadingHistory(false);
+      if (uid === owner.current) setLoadingHistory(false);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) void syncForUser(data.session?.user.id ?? null);
-    });
+    let previous: string | null | undefined;
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) void syncForUser(session?.user.id ?? null);
+      const id = session?.user.id ?? null;
+      if (active && previous !== id) {
+        previous = id;
+        void syncForUser(id);
+      }
     });
 
     return () => {

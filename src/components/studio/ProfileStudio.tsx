@@ -1,3 +1,4 @@
+import "./fonts";
 import type { PosterLayout } from "./PosterEditor";
 import { profileView, type ProfileView } from "./profileView";
 import ProfilePoster, { type ProfileActions } from "./ProfilePoster";
@@ -129,6 +130,17 @@ function getMediaPath(contentType?: string, id?: string): string {
   return `/movie/${id}`;
 }
 
+function profileHeader(row: ProfileRow): StudioProfile {
+  return {
+    id: row.id, username: row.username || "user",
+    display_name: row.display_name || row.username || "USER",
+    avatar_url: row.avatar_url || "", bio: row.about_me || row.bio || "",
+    level: row.level ?? 1, xp: row.xp ?? 0,
+    stats: { bookmarks: 0, followers: 0, following: 0, comments: 0, rated: 0 },
+    statusCounts: {}, friendsCount: 0, media: [], rated: [], titleComments: [], wallComments: [], topLists: [],
+  };
+}
+
 async function loadProfile(row: ProfileRow): Promise<StudioProfile> {
   const userId = row.id;
   const [bm, friends, followers, following, titleCommentsRes, wallCommentsRes, lists, ratedItems] = await Promise.all([
@@ -218,13 +230,7 @@ async function loadProfile(row: ProfileRow): Promise<StudioProfile> {
     .sort((a, b) => b.userRating - a.userRating);
 
   return {
-    id: userId,
-    username: row.username || "user",
-    display_name: row.display_name || row.username || "USER",
-    avatar_url: row.avatar_url || "",
-    bio: row.about_me || row.bio || "",
-    level: row.level ?? 1,
-    xp: row.xp ?? 0,
+    ...profileHeader(row),
     stats: {
       bookmarks: bm.count ?? bmRows.length,
       followers: followers.count || 0,
@@ -975,7 +981,11 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
     toast.success(isMobile ? "Мобильный профиль сброшен" : "Десктопный профиль сброшен");
   };
 
-  if (loading) {
+  const preference = row?.customization?.profileView?.[device];
+  const earlyPoster = loading && row && (preference === "poster" ||
+    (!preference && !row.customization?.studio && !row.background_url));
+  const visibleProfile = earlyPoster ? profileHeader(row) : data.profile;
+  if (loading && !earlyPoster) {
     return <div className="studio-loading" role="status" aria-label="Загрузка профиля"><Loader2 aria-hidden="true" /></div>;
   }
 
@@ -1028,19 +1038,19 @@ const ProfileStudio = ({ row, viewerId, online, presenceLabel, actions }: Props)
   };
 
   const editingPoster = isOwn && !!posterDevice;
-  if ((view === "poster" || editingPoster) && data.profile && !editing) {
+  if ((earlyPoster || view === "poster" || editingPoster) && visibleProfile && !editing) {
     const target = editingPoster ? posterDevice! : device;
     return <ProfilePoster key={target + (editingPoster ? "-edit" : "-view")} controls={{
       editing: editingPoster, mobile: target === "mobile",
       saved: posters[target] ?? row?.customization?.posterLayouts?.[target] ?? {},
-      avatarUrl: data.profile.avatar_url || "",
+      avatarUrl: visibleProfile.avatar_url || "",
       save: savePoster, upload: file => {
         if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("Выберите PNG, JPEG, WebP или GIF");
         return uploadFile(file);
       },
       cancel: () => setPosterDevice(null),
       legacy: () => { setPosterDevice(null); setEditing(true); window.scrollTo(0,0); },
-    }} profile={data.profile} presence={presenceLabel} online={online} viewerId={viewerId}
+    }} pending={loading} profile={visibleProfile} presence={presenceLabel} online={online} viewerId={viewerId}
       actions={actions} edit={editPoster}
       wall={wallComments} draft={wallInput} setDraft={setWallInput} posting={postingWall}
       post={handlePostWallComment} remove={handleDeleteWallComment} />;

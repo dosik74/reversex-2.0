@@ -18,6 +18,7 @@ export interface ProfileActions {
 }
 
 interface Props {
+  pending: boolean;
   profile: StudioProfile;
   presence: string;
   online: boolean;
@@ -288,6 +289,7 @@ export default function ProfilePoster(props: Props) {
         {layout[key]?.image ? <img src={layout[key].image} alt=""/> : layout[key]?.caption}
       </div>)}
     </header></div>
+    {props.pending ? <div className="pp-wait" role="status" aria-label="Загрузка коллекции"/> : <>
     {!layout.hideStats && <div {...block("band")} className="pp-band">
       <dl className="pp-width">{stats.map(({label, value, Icon}, i) => {
         const key = (["bookmarks","ratings","followers","following","friends"] as const)[i];
@@ -303,6 +305,7 @@ export default function ProfilePoster(props: Props) {
       })}</dl>
     </div>}
     <Collection {...props} editor={editor}/>
+    </>}
     </div>
     {own && !editing && layout.actions && <button className="pp-reopen" onClick={edit}><LayoutTemplate size={16}/> Конструктор</button>}
   </div></MotionConfig>;

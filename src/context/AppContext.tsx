@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import supabase from "@/utils/supabase";
 import { PROFILE_UPDATED_EVENT, type ProfileUpdatedDetail } from "@/lib/avatarUpload";
 
@@ -32,24 +32,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const activeUser = useRef<string>();
   useEffect(() => {
-    // Check existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setUser({
-          id: session.user.id,
-          email: session.user.email || "",
-        });
-        fetchProfile(session.user.id);
-      } else {
-        setLoading(false);
-      }
-    });
-
-    // Subscribe to auth changes
+    // Supabase emits INITIAL_SESSION, including when signed out.
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
+        if (session && activeUser.current === session.user.id && _event !== "USER_UPDATED") return;
+        activeUser.current = session?.user.id;
         if (session?.user) {
+          setProfile(prev => prev?.id === session.user.id ? prev : null);
           setUser({
             id: session.user.id,
             email: session.user.email || "",
@@ -104,13 +95,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         .eq("id", userId)
         .single();
 
-      if (data) {
+      if (data && userId === activeUser.current) {
         setProfile(data);
       }
     } catch (error) {
       console.error("Error fetching profile:", error);
     } finally {
-      setLoading(false);
+      if (userId === activeUser.current) setLoading(false);
     }
   };
 

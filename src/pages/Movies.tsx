@@ -89,12 +89,14 @@ const Movies = () => {
       setLoading(false);
       return;
     }
+    let active = true;
     if (tab === 'trending') {
-      fetchPopularMovies();
+      void fetchPopularMovies(() => active);
     } else {
       fetchAllTop1000Movies();
     }
     setSearchQuery("");
+    return () => { active = false; };
   }, [tab]);
 
   // Apply filters and sorting to all movies
@@ -168,16 +170,16 @@ const Movies = () => {
     }
   }, [searchQuery, selectedCategory, sortBy, genreFilter]);
 
-  const fetchPopularMovies = async () => {
+  const fetchPopularMovies = async (active: () => boolean) => {
     try {
       setLoading(true);
       const all: Movie[] = [];
       const seen = new Set<number>();
 
-      // Загружаем тренды дня + первые 6 страниц каталога параллельно (120 фильмов)
+      // Only the first two pages and the hero are needed for first paint.
       const [trendingRes, ...pageResults] = await Promise.allSettled([
         getTrendingMovies('day'),
-        ...Array.from({ length: 6 }, (_, i) => getPopularMovies(i + 1))
+        ...Array.from({ length: 2 }, (_, i) => getPopularMovies(i + 1))
       ]);
 
       let trendingList: Movie[] = [];
@@ -197,67 +199,48 @@ const Movies = () => {
           }));
       }
 
-      for (const res of pageResults) {
-        if (res.status === 'fulfilled' && res.value?.movies) {
-          const transformedMovies: Movie[] = res.value.movies
-            .filter(m => m.poster_path && !seen.has(m.id))
-            .map(m => ({
-              id: m.id,
-              title: m.title,
-              year: m.release_date?.split('-')[0] || 'Unknown',
-              rating: Math.round(m.vote_average * 10) / 10,
-              votes: m.vote_count || 0,
-              poster: `https://image.tmdb.org/t/p/w342${m.poster_path}`,
-              backdrop: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : undefined,
-              description: m.overview || '',
-              genre_ids: m.genre_ids || []
-            }));
-          transformedMovies.forEach(m => seen.add(m.id));
-          all.push(...transformedMovies);
+      if (!active()) return;
+      const append = (pages: typeof pageResults) => {
+        for (const res of pages) {
+          if (res.status === 'fulfilled' && res.value?.movies) {
+            const transformedMovies: Movie[] = res.value.movies
+              .filter(m => m.poster_path && !seen.has(m.id))
+              .map(m => ({
+                id: m.id,
+                title: m.title,
+                year: m.release_date?.split('-')[0] || 'Unknown',
+                rating: Math.round(m.vote_average * 10) / 10,
+                votes: m.vote_count || 0,
+                poster: `https://image.tmdb.org/t/p/w342${m.poster_path}`,
+                backdrop: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : undefined,
+                description: m.overview || '',
+                genre_ids: m.genre_ids || []
+              }));
+            transformedMovies.forEach(m => seen.add(m.id));
+            all.push(...transformedMovies);
+          }
         }
-      }
-
+      };
+      append(pageResults);
       setTrendingMovies(trendingList);
-      // Выводим стабильную коллекцию за один раз: Топ-10 и ряды больше не прыгают
-      setAllMovies([...all]);
+      setAllMoviesState([...all]);
       setLoading(false);
 
-      // Фоновая тихая догрузка страниц 7–16 единым пакетом
-      setTimeout(async () => {
-        try {
-          const bgPromises = Array.from({ length: 10 }, (_, i) => getPopularMovies(i + 7));
-          const bgResults = await Promise.allSettled(bgPromises);
-          const bgMovies: Movie[] = [];
-          for (const res of bgResults) {
-            if (res.status === 'fulfilled' && res.value?.movies) {
-              const transformed = res.value.movies
-                .filter(m => m.poster_path && !seen.has(m.id))
-                .map(m => ({
-                  id: m.id,
-                  title: m.title,
-                  year: m.release_date?.split('-')[0] || 'Unknown',
-                  rating: Math.round(m.vote_average * 10) / 10,
-                  votes: m.vote_count || 0,
-                  poster: `https://image.tmdb.org/t/p/w342${m.poster_path}`,
-                  backdrop: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : undefined,
-                  description: m.overview || '',
-                  genre_ids: m.genre_ids || []
-                }));
-              transformed.forEach(m => seen.add(m.id));
-              bgMovies.push(...transformed);
-            }
-          }
-          if (bgMovies.length > 0) {
-            all.push(...bgMovies);
-            setAllMovies([...all]);
-          }
-        } catch {}
-      }, 1500);
+      // Do not leave a partial catalogue in the module cache after navigating away.
+      await new Promise(resolve => setTimeout(resolve, 300));
+      for (const first of [3, 7, 11, 15]) {
+        if (!active()) return;
+        const pages = await Promise.allSettled(Array.from({length: Math.min(4, 17-first)},
+          (_, i) => getPopularMovies(first+i)));
+        if (!active()) return;
+        append(pages);
+        if (first === 3) setAllMoviesState([...all]);
+      }
+      setAllMovies([...all]);
 
     } catch (error) {
       console.error('Error fetching movies:', error);
-    } finally {
-      setLoading(false);
+      if (active()) setLoading(false);
     }
   };
 

@@ -17,7 +17,7 @@ import BetaRouteGuard from "./components/BetaRouteGuard";
 
 import RouteLoader from "./components/RouteLoader";
 import Layout from "./components/Layout";
-import Index from "./pages/Index";
+const Index = lazy(() => import("./pages/Index"));
 import ScrollRestoration from "./components/ScrollRestoration";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { AppProvider } from "@/context/AppContext";

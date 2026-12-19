@@ -336,3 +336,5 @@ div:has(> main .pp) > nav > div > div { border: 0; box-shadow: none; background:
 .pp[data-dark="true"] .pp-actions .pp-primary { background:var(--orange); color:#090909; }
 .pp[data-dark="true"] .pp-comments input::placeholder, .pp[data-dark="true"] .pp-search input::placeholder { color:#c3c3ce; }
 .pp[data-dark="true"] .pp-inputs label, .pp[data-dark="true"] .pp-filters button { border-color:#ffffff60; }
+
+.pp-wait { height:clamp(104px, 8vw, 152px); background:var(--ink); }

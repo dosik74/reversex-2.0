@@ -1,3 +1,4 @@
+import { catalogFetch } from "./catalogFetch";
 import { isAnime } from './animeGenre';
 // TMDB API configuration
 export const TMDB_API_KEY = 'a981b3ba0b345f578fb917ee74a90bf3';
@@ -58,7 +59,7 @@ export const fetchMoviesByGenre = async (
   page: number = 1
 ): Promise<{ movies: TMDBMovieResponse['results']; totalPages: number }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/discover/movie?with_genres=${genreId}&sort_by=${sortBy}&page=${page}&language=ru-RU`,
       { headers }
     );
@@ -86,7 +87,7 @@ export const searchMovies = async (
   page: number = 1
 ): Promise<{ movies: TMDBMovieResponse['results']; totalPages: number }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/search/movie?query=${encodeURIComponent(query)}&page=${page}&language=ru-RU`,
       { headers }
     );
@@ -156,7 +157,7 @@ export const formatMoney = (value?: number): string => {
  */
 export const getMovieDetails = async (movieId: number, language: string = 'ru-RU'): Promise<TMDBMovie> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/${movieId}?language=${language}`,
       { headers }
     );
@@ -180,7 +181,7 @@ export const getPopularMovies = async (
   page: number = 1
 ): Promise<{ movies: TMDBMovieResponse['results']; totalPages: number }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/popular?page=${page}&language=ru-RU`,
       { headers }
     );
@@ -207,7 +208,7 @@ export const getTopRatedMovies = async (
   page: number = 1
 ): Promise<{ movies: TMDBMovieResponse['results']; totalPages: number }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/top_rated?page=${page}&language=ru-RU`,
       { headers }
     );
@@ -242,7 +243,7 @@ export const getMoviePosterUrl = (posterPath: string | null, size: 'w342' | 'w50
  */
 export const getGenres = async (): Promise<Array<{ id: number; name: string }>> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/genre/movie/list?language=ru-RU`,
       { headers }
     );
@@ -270,7 +271,7 @@ export const getMovieVideos = async (movieId: number): Promise<Array<{
   type: string;
 }>> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/${movieId}/videos?language=ru-RU`,
       { headers }
     );
@@ -295,7 +296,7 @@ export const getMovieCredits = async (movieId: number): Promise<{
   crew: Array<{ id: number; name: string; job: string; profile_path: string | null }>;
 }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/${movieId}/credits`,
       { headers }
     );
@@ -320,7 +321,7 @@ export const getMovieCredits = async (movieId: number): Promise<{
  */
 export const getSimilarMovies = async (movieId: number): Promise<{ movies: TMDBMovieResponse['results']; }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/${movieId}/similar?language=ru-RU`,
       { headers }
     );
@@ -344,7 +345,7 @@ export const getSimilarMovies = async (movieId: number): Promise<{ movies: TMDBM
  */
 export const getTrendingSeries = async (timeWindow: 'day' | 'week' = 'day'): Promise<TMDBMovieResponse> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/trending/tv/${timeWindow}?language=ru-RU`,
       { headers }
     );
@@ -364,7 +365,7 @@ export const getTrendingSeries = async (timeWindow: 'day' | 'week' = 'day'): Pro
  */
 export const getTrendingMovies = async (timeWindow: 'day' | 'week' = 'day'): Promise<TMDBMovieResponse> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/trending/movie/${timeWindow}?language=ru-RU`,
       { headers }
     );
@@ -384,7 +385,7 @@ export const getTrendingMovies = async (timeWindow: 'day' | 'week' = 'day'): Pro
  */
 export const getPopularSeries = async (page: number = 1): Promise<TMDBMovieResponse> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/tv/popular?language=ru-RU&page=${page}`,
       { headers }
     );
@@ -406,7 +407,7 @@ export const getPopularSeries = async (page: number = 1): Promise<TMDBMovieRespo
  */
 export const searchSeries = async (query: string, page: number = 1): Promise<TMDBMovieResponse> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/search/tv?query=${encodeURIComponent(query)}&language=ru-RU&page=${page}`,
       { headers }
     );
@@ -428,7 +429,7 @@ export const searchSeries = async (query: string, page: number = 1): Promise<TMD
  */
 export const getSeriesDetails = async (seriesId: number, language: string = 'ru-RU'): Promise<TMDBMovie> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/tv/${seriesId}?language=${language}`,
       { headers }
     );
@@ -474,7 +475,7 @@ export const getSeriesVideos = async (seriesId: number): Promise<Array<{
   type: string;
 }>> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/tv/${seriesId}/videos?language=ru-RU`,
       { headers }
     );
@@ -499,7 +500,7 @@ export const getSeriesCredits = async (seriesId: number): Promise<{
   crew: Array<{ id: number; name: string; job: string; profile_path: string | null; }>;
 }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/tv/${seriesId}/credits?language=ru-RU`,
       { headers }
     );
@@ -524,7 +525,7 @@ export const getSeriesCredits = async (seriesId: number): Promise<{
  */
 export const getSimilarSeries = async (seriesId: number): Promise<{ series: TMDBMovieResponse['results']; }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/tv/${seriesId}/similar?language=ru-RU`,
       { headers }
     );
@@ -566,7 +567,7 @@ export const normalizeTvItem = (s: any): TMDBMovieResponse['results'][number] =>
  */
 export const getMovieRecommendations = async (movieId: number): Promise<{ movies: TMDBMovieResponse['results']; }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/movie/${movieId}/recommendations?language=ru-RU`,
       { headers }
     );
@@ -581,7 +582,7 @@ export const getMovieRecommendations = async (movieId: number): Promise<{ movies
 
 export const getSeriesRecommendations = async (seriesId: number): Promise<{ series: TMDBMovieResponse['results']; }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/tv/${seriesId}/recommendations?language=ru-RU`,
       { headers }
     );
@@ -599,7 +600,7 @@ export const getSeriesRecommendations = async (seriesId: number): Promise<{ seri
  */
 export const discoverMoviesByGenres = async (genreIds: number[]): Promise<TMDBMovieResponse['results']> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/discover/movie?with_genres=${genreIds.join(',')}&sort_by=vote_count.desc&vote_count.gte=25&page=1&language=ru-RU`,
       { headers }
     );
@@ -614,7 +615,7 @@ export const discoverMoviesByGenres = async (genreIds: number[]): Promise<TMDBMo
 
 export const discoverSeriesByGenres = async (genreIds: number[]): Promise<TMDBMovieResponse['results']> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/discover/tv?with_genres=${genreIds.join(',')}&sort_by=vote_count.desc&vote_count.gte=15&page=1&language=ru-RU`,
       { headers }
     );
@@ -715,7 +716,7 @@ export interface TMDBCredit {
 }
 
 export const getPersonDetails = async (personId: number, language: string = 'ru-RU'): Promise<TMDBPerson> => {
-  const response = await fetch(
+  const response = await catalogFetch(
     `${TMDB_BASE_URL}/person/${personId}?language=${language}`,
     { headers }
   );
@@ -724,7 +725,7 @@ export const getPersonDetails = async (personId: number, language: string = 'ru-
 };
 
 export const getPersonMovieCredits = async (personId: number): Promise<{ cast: TMDBCredit[]; crew: TMDBCredit[] }> => {
-  const response = await fetch(
+  const response = await catalogFetch(
     `${TMDB_BASE_URL}/person/${personId}/movie_credits?language=ru-RU`,
     { headers }
   );
@@ -734,7 +735,7 @@ export const getPersonMovieCredits = async (personId: number): Promise<{ cast: T
 };
 
 export const getPersonTvCredits = async (personId: number): Promise<{ cast: TMDBCredit[]; crew: TMDBCredit[] }> => {
-  const response = await fetch(
+  const response = await catalogFetch(
     `${TMDB_BASE_URL}/person/${personId}/tv_credits?language=ru-RU`,
     { headers }
   );
@@ -756,7 +757,7 @@ export interface TMDBCompany {
 }
 
 export const getCompanyDetails = async (companyId: number): Promise<TMDBCompany> => {
-  const response = await fetch(`${TMDB_BASE_URL}/company/${companyId}`, { headers });
+  const response = await catalogFetch(`${TMDB_BASE_URL}/company/${companyId}`, { headers });
   if (!response.ok) throw new Error(`TMDB API error: ${response.status}`);
   return response.json();
 };
@@ -765,7 +766,7 @@ export const getCompanyMovies = async (
   companyId: number,
   page: number = 1
 ): Promise<{ movies: TMDBMovieResponse['results']; totalPages: number }> => {
-  const response = await fetch(
+  const response = await catalogFetch(
     `${TMDB_BASE_URL}/discover/movie?with_companies=${companyId}&sort_by=popularity.desc&page=${page}&language=ru-RU`,
     { headers }
   );
@@ -803,7 +804,7 @@ export const searchPeople = async (
   page: number = 1
 ): Promise<{ results: TMDBPersonSearchResult[]; totalPages: number }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/search/person?query=${encodeURIComponent(query)}&page=${page}&language=ru-RU`,
       { headers }
     );
@@ -824,7 +825,7 @@ export const searchCompanies = async (
   page: number = 1
 ): Promise<{ results: TMDBCompanySearchResult[]; totalPages: number }> => {
   try {
-    const response = await fetch(
+    const response = await catalogFetch(
       `${TMDB_BASE_URL}/search/company?query=${encodeURIComponent(query)}&page=${page}`,
       { headers }
     );
@@ -852,7 +853,7 @@ export async function discoverQuickPick(type: 'movie'|'tv', page:number, decade:
     params.set('with_original_language','ja');
     params.set('with_genres','16');
   }
-  const response = await fetch(TMDB_BASE_URL+'/discover/'+type+'?'+params,{headers,signal});
+  const response = await catalogFetch(TMDB_BASE_URL+'/discover/'+type+'?'+params,{headers,signal});
   if (!response.ok) throw Error('TMDB '+response.status);
   const data:TMDBMovieResponse = await response.json();
   return {pages:Math.min(data.total_pages,500), cards:data.results.flatMap(row=>{

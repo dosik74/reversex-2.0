@@ -128,7 +128,9 @@ const SeriesPage = () => {
       setLoading(false);
       return;
     }
-    fetchSeries();
+    let active = true;
+    void fetchSeries(() => active);
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -181,16 +183,16 @@ const SeriesPage = () => {
     }
   };
 
-  const fetchSeries = async () => {
+  const fetchSeries = async (active: () => boolean) => {
     try {
       setLoading(true);
       const all: Series[] = [];
       const seen = new Set<number>();
 
-      // Загружаем тренды дня + первые 6 страниц каталога параллельно (120 сериалов) без дёрганья
+      // Only the first two pages and the hero are needed for first paint.
       const [trendingRes, ...pageResults] = await Promise.allSettled([
         getTrendingSeries('day'),
-        ...Array.from({ length: 6 }, (_, i) => getPopularSeries(i + 1))
+        ...Array.from({ length: 2 }, (_, i) => getPopularSeries(i + 1))
       ]);
 
       let trendingList: Series[] = [];
@@ -209,64 +211,47 @@ const SeriesPage = () => {
           }));
       }
 
-      for (const res of pageResults) {
-        if (res.status === 'fulfilled' && res.value?.results) {
-          const transformed = (res.value.results as any[])
-            .filter((s: any) => s.poster_path && !seen.has(s.id))
-            .map((series: any) => ({
-              id: series.id,
-              title: series.name || series.title || series.original_name,
-              year: series.first_air_date ? new Date(series.first_air_date).getFullYear().toString() : '',
-              rating: Math.round((series.vote_average || 0) * 10) / 10,
-              poster: getMoviePosterUrl(series.poster_path, 'w342'),
-              description: series.overview || '',
-              genre_ids: series.genre_ids || [],
-              totalSeasons: series.number_of_seasons || 0
-            }));
-          transformed.forEach(s => seen.add(s.id));
-          all.push(...transformed);
+      if (!active()) return;
+      const append = (pages: typeof pageResults) => {
+        for (const res of pages) {
+          if (res.status === 'fulfilled' && res.value?.results) {
+            const transformed = (res.value.results as any[])
+              .filter((s: any) => s.poster_path && !seen.has(s.id))
+              .map((series: any) => ({
+                id: series.id,
+                title: series.name || series.title || series.original_name,
+                year: series.first_air_date ? new Date(series.first_air_date).getFullYear().toString() : '',
+                rating: Math.round((series.vote_average || 0) * 10) / 10,
+                poster: getMoviePosterUrl(series.poster_path, 'w342'),
+                description: series.overview || '',
+                genre_ids: series.genre_ids || [],
+                totalSeasons: series.number_of_seasons || 0
+              }));
+            transformed.forEach(s => seen.add(s.id));
+            all.push(...transformed);
+          }
         }
-      }
-
+      };
+      append(pageResults);
       setTrendingSeries(trendingList);
-      setAllSeries([...all]);
+      setAllSeriesState([...all]);
       setLoading(false);
 
-      // Фоновая тихая догрузка страниц 7–16 единым пакетом
-      setTimeout(async () => {
-        try {
-          const bgPromises = Array.from({ length: 10 }, (_, i) => getPopularSeries(i + 7));
-          const bgResults = await Promise.allSettled(bgPromises);
-          const bgSeries: Series[] = [];
-          for (const res of bgResults) {
-            if (res.status === 'fulfilled' && res.value?.results) {
-              const transformed = res.value.results
-                .filter((s: any) => s.poster_path && !seen.has(s.id))
-                .map((series: any) => ({
-                  id: series.id,
-                  title: series.name || series.original_name,
-                  year: series.first_air_date ? new Date(series.first_air_date).getFullYear().toString() : '',
-                  rating: series.vote_average,
-                  poster: getMoviePosterUrl(series.poster_path, 'w342'),
-                  description: series.overview,
-                  genre_ids: series.genre_ids || [],
-                  totalSeasons: series.number_of_seasons || 0
-                }));
-              transformed.forEach(s => seen.add(s.id));
-              bgSeries.push(...transformed);
-            }
-          }
-          if (bgSeries.length > 0) {
-            all.push(...bgSeries);
-            setAllSeries([...all]);
-          }
-        } catch {}
-      }, 1500);
+      // Do not leave a partial catalogue in the module cache after navigating away.
+      await new Promise(resolve => setTimeout(resolve, 300));
+      for (const first of [3, 7, 11, 15]) {
+        if (!active()) return;
+        const pages = await Promise.allSettled(Array.from({length: Math.min(4, 17-first)},
+          (_, i) => getPopularSeries(first+i)));
+        if (!active()) return;
+        append(pages);
+        if (first === 3) setAllSeriesState([...all]);
+      }
+      setAllSeries([...all]);
 
     } catch (error) {
       console.error('Error fetching series:', error);
-    } finally {
-      setLoading(false);
+      if (active()) setLoading(false);
     }
   };
 

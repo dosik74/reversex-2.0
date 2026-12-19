@@ -1,7 +1,7 @@
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import {useMusicAccess} from "@/components/MusicAccess";
 import { siteLogo } from "@/brand";
-import { Suspense } from "react";
+import { lazy, Suspense } from "react";
 import RouteLoader from "./RouteLoader";
 import { useState, useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -17,10 +17,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import supabase, { ensureSession } from "@/utils/supabase";
-import { PROFILE_UPDATED_EVENT, type ProfileUpdatedDetail } from "@/lib/avatarUpload";
+import { useAppContext } from "@/context/AppContext";
 import { VisitTracker, historyPath } from '@/pages/VisitHistory';
-import NotificationsPanel from "./NotificationsPanel";
-import MessagesPanel from "./MessagesPanel";
+const NotificationsPanel = lazy(() => import("./NotificationsPanel"));
+const MessagesPanel = lazy(() => import("./MessagesPanel"));
 import { useTheme } from "@/context/ThemeContext";
 import { useBeta } from "@/context/BetaContext";
 import { useCanWatchPremium } from "@/components/PremiumWatch";
@@ -40,8 +40,7 @@ const Layout = () => {
   const { isDark, toggleTheme } = useTheme();
   const { isBetaEnabled } = useBeta();
   const { owner: premiumOwner } = useCanWatchPremium();
-  const [session, setSession] = useState<any>(null);
-  const [profile, setProfile] = useState<any>(null);
+  const { user, profile } = useAppContext();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const [unreadMessages, setUnreadMessages] = useState(0);
@@ -121,75 +120,13 @@ const Layout = () => {
       ]
     : baseNavItems;
 
-  useEffect(() => {
-    try {
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        setSession(session);
-        if (session?.user) {
-          fetchProfile(session.user.id);
-        }
-      }).catch((err) => {
-        console.warn("⚠️  Error getting session:", err);
-      });
-
-      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-        setSession(session);
-        if (session?.user) {
-          fetchProfile(session.user.id);
-        } else {
-          setProfile(null);
-        }
-      });
-
-      return () => subscription?.unsubscribe();
-    } catch (err) {
-      console.warn("⚠️  Auth not available:", err);
-    }
-  }, []);
-
-  useEffect(() => {
-    const onProfileUpdated = (ev: Event) => {
-      const detail = (ev as CustomEvent<ProfileUpdatedDetail>).detail;
-      if (!detail?.userId) return;
-      setProfile((prev: any) =>
-        prev && prev.id === detail.userId
-          ? {
-              ...prev,
-              ...(detail.avatar_url !== undefined ? { avatar_url: detail.avatar_url } : {}),
-              ...(detail.display_name !== undefined ? { display_name: detail.display_name } : {}),
-            }
-          : prev
-      );
-      if (session?.user?.id === detail.userId) {
-        void fetchProfile(detail.userId);
-      }
-    };
-    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
-    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
-  }, [session?.user?.id]);
-
-  const fetchProfile = async (userId: string) => {
-    try {
-      const { data } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-      setProfile(data);
-    } catch (err) {
-      console.error('Error fetching profile:', err);
-    }
-  };
-
   const handleSignOut = async () => {
     await supabase.auth.signOut();
-    setSession(null);
-    setProfile(null);
     setUnreadMessages(0);
   };
 
   useEffect(() => {
-    const userId = session?.user?.id;
+    const userId = user?.id;
     if (!userId) {
       setUnreadMessages(0);
       return;
@@ -273,7 +210,7 @@ const Layout = () => {
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id]);
+  }, [user?.id]);
 
   const hideMobileNav = location.pathname.startsWith('/tusau');
 
@@ -321,7 +258,7 @@ const Layout = () => {
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </Button>
 
-            {session?.user ? (
+            {user ? (
               <>
                 <Button
                   variant="ghost"
@@ -364,7 +301,7 @@ const Layout = () => {
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem asChild>
-                      <Link to={profile?.username ? `/${profile.username}` : `/profile/${session.user.id}`}>
+                      <Link to={profile?.username ? `/${profile.username}` : `/profile/${user.id}`}>
                         Profile
                       </Link>
                     </DropdownMenuItem>
@@ -486,7 +423,7 @@ const Layout = () => {
               >
                 {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
               </Button>
-              {session?.user ? (
+              {user ? (
                 <>
                   <Button 
                     variant="ghost" 
@@ -529,7 +466,7 @@ const Layout = () => {
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem asChild>
-                        <Link to={profile?.username ? `/${profile.username}` : `/profile/${session.user.id}`}>
+                        <Link to={profile?.username ? `/${profile.username}` : `/profile/${user.id}`}>
                           Profile
                         </Link>
                       </DropdownMenuItem>
@@ -603,21 +540,21 @@ const Layout = () => {
       </main>
 
       {/* Notifications Panel (works on both desktop and mobile) */}
-      {showNotifications && session?.user?.id && (
-        <NotificationsPanel
+      {showNotifications && user?.id && (
+        <Suspense fallback={null}><NotificationsPanel
           open={showNotifications}
           onClose={() => setShowNotifications(false)}
-          userId={session.user.id}
-        />
+          userId={user.id}
+        /></Suspense>
       )}
 
       {/* Messages Panel (works on both desktop and mobile) */}
-      {showMessages && session?.user?.id && (
-        <MessagesPanel
+      {showMessages && user?.id && (
+        <Suspense fallback={null}><MessagesPanel
           open={showMessages}
           onClose={() => setShowMessages(false)}
-          userId={session.user.id}
-        />
+          userId={user.id}
+        /></Suspense>
       )}
 
       {/* Mobile Bottom Navigation */}
