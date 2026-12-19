@@ -1,3 +1,4 @@
+import steam from "./api/steam.js";
 import { RESERVED_SLUGS } from "./src/lib/profileSlugs";
 import music from "./api/music.js";
 import wallpapers from "./api/wallpapers.js";
@@ -60,6 +61,7 @@ export default defineConfig(({ mode }) => ({
       for (const [name, value] of Object.entries(providers)) process.env[name] ??= value;
     },
     configureServer(server) {
+      server.middlewares.use("/api/steam", steam);
       server.middlewares.use("/api/music", music);
       server.middlewares.use("/api/wallpapers", wallpapers);
       server.middlewares.use("/api/episode-rating", episodeRating);
@@ -67,6 +69,7 @@ export default defineConfig(({ mode }) => ({
       server.middlewares.use("/api/torrents", torrentsHandler);
     },
     configurePreviewServer(server) {
+      server.middlewares.use("/api/steam", steam);
       server.middlewares.use("/api/music", music);
       server.middlewares.use("/api/wallpapers", wallpapers);
       server.middlewares.use("/api/episode-rating", episodeRating);

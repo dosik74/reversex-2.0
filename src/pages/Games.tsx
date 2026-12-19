@@ -1,3 +1,4 @@
+import { steamCatalog } from "@/utils/steam";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -15,7 +16,7 @@ import "./games.css";
 
 const genres = {4:"Экшен",3:"Приключения",5:"РПГ",2:"Шутеры",10:"Стратегии",14:"Симуляторы",1:"Гонки",15:"Спорт",7:"Головоломки",6:"Файтинги",51:"Инди"};
 const platforms = {1:"PC",2:"PlayStation",3:"Xbox",7:"Nintendo",4:"iOS",8:"Android"};
-const tabs = ["В тренде","Топ 1000","Новинки"];
+const tabs = ["В тренде","Топ 1000","Новинки","Steam"];
 const featuredIds = [28,3328,4200,3498,58175];
 
 function artwork(src?:string, wide=false) {
@@ -167,7 +168,8 @@ export default function Games() {
   const [genre,setGenre]=useState("");
   const [platform,setPlatform]=useState("");
   const [status,setStatus]=useState("");
-  const mine=tab===3;
+  const mine=tab===tabs.length;
+  const steam=tab===3;
   useEffect(()=>{
     const timer=setTimeout(()=>setQ(term.trim()),250);
     return ()=>clearTimeout(timer);
@@ -192,8 +194,8 @@ export default function Games() {
   } else if(!q) params.set("ordering","-added");
   const key=params.toString();
   const catalog=useInfiniteQuery({
-    queryKey:["rawg-games",key], initialPageParam:1, enabled:!mine, staleTime:300000,
-    queryFn:({pageParam,signal})=>getGames(key,pageParam,signal),
+    queryKey:steam?["steam-games",q]:["rawg-games",key], initialPageParam:1, enabled:!mine, staleTime:300000,
+    queryFn:({pageParam,signal})=>steam?steamCatalog(q,signal):getGames(key,pageParam,signal),
     getNextPageParam:(last,pages)=>last.more && (tab!==1||pages.length<25)?pages.length+1:undefined,
     retry:1, refetchOnWindowFocus:false,
   });
@@ -234,32 +236,32 @@ export default function Games() {
     <CinemaNav active="games" onQuickPick={()=>setQuick(true)}/>
     {quick&&<GameQuickPick games={quickGames} busy={catalog.isFetching} close={()=>setQuick(false)}
       more={!mine&&catalog.hasNextPage?()=>catalog.fetchNextPage():undefined}/>}
-    {featured.length>0?<Showcase games={featured} paused={paused||quick} toggle={toggleMotion}/>:
+    {!steam&&featured.length>0?<Showcase games={featured} paused={paused||quick} toggle={toggleMotion}/>:
       waiting&&showcase&&<div className="gx-show gx-skeleton"/>}
     <div className="gx-tools mt-5 rounded-2xl border border-border/70 bg-card/70 backdrop-blur px-3.5 py-3 dark:bg-white/[0.02]">
       <div className="flex flex-col gap-2.5 xl:flex-row xl:items-start">
         <div ref={search} className="gx-search-wrap flex-1 min-w-0">
-          <CatalogSearch value={term} onChange={setTerm} resultPath="/game/" placeholder={mine?"Поиск в моих играх":"Поиск игр..."}
+          <CatalogSearch value={term} onChange={setTerm} resultPath="/game/" placeholder={mine?"Поиск в моих играх":steam?"Поиск в Steam…":"Поиск игр..."}
             preview={q===term.trim()&&!waiting?{error:!mine&&catalog.isError,items:games.slice(0,5).map(g=>({
               id:g.id,title:g.name,year:g.released?.slice(0,4)||"",poster:artwork(g.background_image)||"",
             }))}:undefined}>
             {term?<button className="gx-clear" aria-label="Очистить" onClick={()=>{setTerm("");setQ("");}}><X size={18}/></button>:<kbd>/</kbd>}
           </CatalogSearch>
         </div>
-        <nav aria-label="Каталог игр" className="inline-flex items-center gap-1 p-1 rounded-full bg-muted/70 border border-border dark:bg-white/[0.04] dark:border-white/[0.08] self-start">
+        <nav aria-label="Каталог игр" className="max-w-full overflow-x-auto inline-flex items-center gap-1 p-1 rounded-full bg-muted/70 border border-border dark:bg-white/[0.04] dark:border-white/[0.08] self-start">
           {tabs.map((name,i)=><button className="px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap" aria-pressed={i===tab} key={name} onClick={()=>setTab(i)}>{name}</button>)}
         </nav>
       </div>
       <div className="gx-options">
-        <button aria-pressed={mine} onClick={()=>setTab(mine?0:3)}><Bookmark size={15}/>Мои игры{userId?" · "+library.length:""}</button>
-        <button aria-expanded={filters} onClick={()=>setFilters(!filters)}><SlidersHorizontal size={15}/>Фильтры{(mine?status:genre||platform)&&" •"}</button>
+        <button aria-pressed={mine} onClick={()=>setTab(mine?0:tabs.length)}><Bookmark size={15}/>Мои игры{userId?" · "+library.length:""}</button>
+        {!steam&&<button aria-expanded={filters} onClick={()=>setFilters(!filters)}><SlidersHorizontal size={15}/>Фильтры{(mine?status:genre||platform)&&" •"}</button>}
         <Link className="gx-list" to={userId?"/top50?cat=game":"/auth"}><Trophy size={15}/>Мой Топ-50</Link>
         <button className="gx-random" disabled={!games.length} onClick={()=>navigate("/game/"+games[Math.floor(Math.random()*games.length)].id)}>
           <span className="gx-pad" aria-hidden="true"/>Случайная игра
         </button>
         <small>{games.length} {mine?"в подборке":"в каталоге"}</small>
       </div>
-      {filters&&<div className="gx-filters">
+      {!steam&&filters&&<div className="gx-filters">
         {mine ? <select value={status} aria-label="Статус игры" onChange={e=>setStatus(e.target.value)}>
           <option value="">Все статусы</option>{Object.entries(gameStatuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}
         </select> : <>
@@ -274,6 +276,7 @@ export default function Games() {
       </div>}
     </div>
     <div id="catalog-search-results" tabIndex={-1} aria-busy={waiting}>
+      {steam&&<div className="gx-heading"><h2>{q?"Результаты Steam":"Популярное, новинки и скидки Steam"}</h2></div>}
       {showcase&&games.length>0&&<>
         <div className="gx-heading"><h2>Топ-10 по популярности</h2>
           <button onClick={()=>setGrid(!grid)}>{grid?"Подборки":"Все игры"}</button></div>
@@ -288,11 +291,12 @@ export default function Games() {
       </div>}
     </div>
     <div className="gx-footer">
-      {!mine && catalog.isError ? <><p>Не удалось загрузить игры</p><button onClick={()=>catalog.data?catalog.fetchNextPage():catalog.refetch()}>Повторить</button></> :
+      {!mine && catalog.isError ? <><p>Не удалось загрузить игры</p><button onClick={()=>catalog.data?catalog.fetchNextPage():catalog.refetch()}>Повторить</button>
+        <button onClick={()=>setTab(steam?0:3)}>{steam?"Открыть RAWG":"Открыть Steam"}</button></> :
       !waiting && !games.length ? mine && !userId ? <Link to="/auth">Войти, чтобы видеть свои игры</Link> :
       <><p>{mine&&!library.length?"Здесь появятся игры из закладок":"Игры не найдены"}</p><button onClick={reset}>К каталогу</button></> :
       !mine && catalog.hasNextPage && <button disabled={catalog.isFetchingNextPage} onClick={()=>catalog.fetchNextPage()}>{catalog.isFetchingNextPage?"Загрузка…":"Показать ещё"}</button>}
-      <a href="https://rawg.io/" target="_blank" rel="noreferrer">Данные и изображения RAWG</a>
+      <a href={steam?"https://store.steampowered.com/":"https://rawg.io/"} target="_blank" rel="noreferrer">Данные и изображения {steam?"Steam":"RAWG"}</a>
     </div>
   </div>;
 }

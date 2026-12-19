@@ -22,6 +22,7 @@ api/*
 !api/torrents.js
 !api/wallpapers.js
 !api/music.js
+!api/steam.js
 !api/_music/
 !api/_music/lyrics.js
 !api/_music/youtube.js

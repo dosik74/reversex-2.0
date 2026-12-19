@@ -1,11 +1,13 @@
 import { GameTop } from "@/components/GameActions";
 import "./games.css";
 import { Score } from "@/components/ui/Score";
-import { useState, useEffect } from "react";
+import { steamDetails, steamGame, steamId } from "@/utils/steam";
+import { useQuery } from "@tanstack/react-query";
+import { useState, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getGameDescriptionRu } from "@/lib/translationToggle";
+import { descriptionText, getGameDescriptionRu } from "@/lib/translationToggle";
 import BackButton from "@/components/BackButton";
 import ContentActionsButton from "@/components/ContentActionsButton";
 import { gameGenreRu, formatVotes, fetchRawg, RAWG_API_KEY } from "@/utils/rawgApi";
@@ -14,84 +16,51 @@ interface GameDetails {
   id: number;
   name: string;
   description: string;
-  released: string;
-  rating: number;
+  released?: string;
+  rating?: number;
   ratings_count?: number;
   background_image: string;
   genres: Array<{ id: number; name: string }>;
   platforms: Array<{ platform: { id: number; name: string } }>;
   developers: Array<{ id?: number; name: string; slug?: string }>;
   publishers: Array<{ id?: number; name: string; slug?: string }>;
-  website: string;
-  metacritic: number;
-  playtime: number;
+  website?: string;
+  metacritic?: number;
+  playtime?: number;
 }
 
 const GameDetail = () => {
   const { id } = useParams<{ id: string }>();
-  const [game, setGame] = useState<GameDetails | null>(null);
-  const [rusDescription, setRusDescription] = useState<{ text: string; machine: boolean } | null>(null);
-  const [trStatus, setTrStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [isTranslated, setIsTranslated] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const fetchGame = async () => {
-      if (!id) return;
-
-      try {
-        setLoading(true);
-        setError(null);
-        // fetchRawg: ретраи при 429, кидает при ошибке — error-JSON в стейт не попадёт
-        const data = await fetchRawg(
-          `https://api.rawg.io/api/games/${id}?key=${RAWG_API_KEY}`
-        );
-        if (!data || typeof data.id !== 'number') {
-          throw new Error('Игра не найдена');
-        }
-        setGame(data);
-      } catch (err) {
-        console.error('Error fetching game details:', err);
-        setError('Не удалось загрузить игру. Возможно, API перегружен — попробуйте обновить страницу.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchGame();
-  }, [id]);
-
-  // Загружаем русское описание в фоне: Steam → автоперевод → сдаёмся
-  useEffect(() => {
-    if (!game?.id) return;
-    const gid = game.id;
-    const englishHtml = game.description;
-    let cancelled = false;
-    setTrStatus('loading');
-    setRusDescription(null);
-
-    getGameDescriptionRu(gid, englishHtml)
-      .then(desc => {
-        if (cancelled) return;
-        if (desc) {
-          setRusDescription(desc);
-          setTrStatus('ready');
-          console.log(`[GameDetail] RU description ready for game ${gid} (machine: ${desc.machine})`);
-        } else {
-          setTrStatus('failed');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setTrStatus('failed');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [game?.id]);
-
-  if (loading) {
+  const gameId = Number(id);
+  const valid = Number.isSafeInteger(gameId) && gameId > 0 && gameId < 1_100_000_000;
+  const rawg = useQuery<GameDetails>({
+    queryKey:["rawg-detail",gameId], enabled:valid && gameId < 1_000_000_000,
+    staleTime:3600000, retry:false,
+    queryFn:async()=>{
+      const data = await fetchRawg("https://api.rawg.io/api/games/"+gameId+"?key="+RAWG_API_KEY);
+      if(data?.id!==gameId) throw Error("Игра не найдена");
+      return data;
+    },
+  });
+  const store = useQuery({
+    queryKey:["steam-detail",gameId], enabled:valid && (!!steamId(gameId)||!!rawg.data),
+    staleTime:3600000, retry:steamId(gameId)?1:0,
+    queryFn:({signal})=>steamDetails(gameId,signal),
+  });
+  const steam = store.data;
+  const game:GameDetails|undefined = rawg.data ?? (steam ? steamGame(gameId,steam) : undefined);
+  const original = useMemo(()=>descriptionText(rawg.data?.description || ""),[rawg.data]) || steam?.description || "";
+  const localized = steam?.description && /[а-яё]/i.test(steam.description) ? steam.description : "";
+  const translation = useQuery({
+    queryKey:["game-translation",gameId,original],
+    enabled:!!original && !localized && !store.isPending, retry:false, staleTime:3600000,
+    queryFn:()=>getGameDescriptionRu(original),
+  });
+  const [originalId, setOriginalId] = useState<number>();
+  const translated = localized || translation.data;
+  const showOriginal = originalId === gameId;
+  const error = "Не удалось загрузить игру. Попробуйте обновить страницу.";
+  if (!game && (rawg.isLoading || store.isLoading)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center">
@@ -104,11 +73,15 @@ const GameDetail = () => {
     );
   }
 
-  if (error || !game) {
+  if (!game) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center">
           <p className="text-red-500 mb-4">{error || 'Игра не найдена'}</p>
+          {valid && <Button className="m-4" onClick={()=>{
+            if(rawg.isError) void rawg.refetch();
+            if(store.isError) void store.refetch();
+          }}>Повторить</Button>}
           <BackButton fallback="/games" label="Вернуться к играм" />
         </div>
       </div>
@@ -142,12 +115,12 @@ const GameDetail = () => {
                 title={game.name}
                 posterUrl={game.background_image}
                 externalRating={game.rating ?? 0}
-                genre={game.genres?.map((g: any) => g.name).join(', ')}
-                synopsis={game.description}
+                genre={game.genres?.map((g) => g.name).join(', ')}
+                synopsis={localized || original || game.description}
                 variant="detail"
               />
               <div className="flex items-center gap-2 bg-black/50 px-4 py-2 rounded-lg">
-                <Score value={game.rating ?? 0} source="RAWG" max={5} className="text-xl text-white"/>
+                {!!game.rating && <Score value={game.rating} source="RAWG" max={5} className="text-xl text-white"/>}
               </div>
             </div>
           </div>
@@ -161,30 +134,36 @@ const GameDetail = () => {
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle>Описание</CardTitle>
-              {trStatus !== 'failed' && (
-                <Button
-                  variant={isTranslated ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setIsTranslated(!isTranslated)}
-                  className="ml-4"
-                >
-                  {isTranslated ? '🇷🇺 Русский' : '🇬🇧 English'}
+              {original && translated && original!==translated && (
+                <Button variant="outline" size="sm" onClick={()=>setOriginalId(showOriginal?undefined:gameId)}>
+                  {showOriginal?"По-русски":"Оригинал"}
                 </Button>
               )}
             </CardHeader>
             <CardContent>
-              <div
-                className="prose dark:prose-invert max-w-none"
-                dangerouslySetInnerHTML={{ __html: isTranslated && rusDescription ? rusDescription.text : (game?.description || 'Описание недоступно') }}
-              />
-              {isTranslated && trStatus === 'loading' && (
-                <p className="text-muted-foreground italic">Русский перевод загружается...</p>
-              )}
-              {isTranslated && rusDescription?.machine && (
-                <p className="text-xs text-muted-foreground mt-2">Автоматический перевод</p>
-              )}
+              <p className="whitespace-pre-line leading-relaxed">{(!showOriginal && translated) || original || steam?.description || "Описание недоступно"}</p>
+              {!showOriginal && translated && <small className="text-muted-foreground">{localized?"Описание из Steam":"Автоматический перевод"}</small>}
             </CardContent>
           </Card>
+
+          {steam && <Card>
+            <CardHeader><CardTitle><a href={"https://store.steampowered.com/app/"+steam.app+"/"} target="_blank" rel="noreferrer" className="hover:text-primary">Steam ↗</a></CardTitle></CardHeader>
+            <CardContent className="space-y-5">
+              {!!steam.shots.length && <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+                {steam.shots.map((shot,i)=><a key={shot.full} href={shot.full} target="_blank" rel="noreferrer" className="shrink-0 w-2/3 sm:w-2/5 snap-start">
+                  <img className="rounded-xl aspect-video object-cover w-full" loading="lazy" src={shot.thumb} alt={steam.name+" · Скриншот "+(i+1)}/>
+                </a>)}
+              </div>}
+              <div className="flex flex-wrap gap-2">
+                {!!steam.achievements && <strong className="text-primary py-1">Достижения · {steam.achievements}</strong>}
+                {steam.features.map(feature=><span key={feature} className="text-sm rounded-full bg-muted px-3 py-1">{feature}</span>)}
+              </div>
+              {steam.release && <p>Релиз в Steam · {steam.release}</p>}
+              {[["Системные требования · Минимальные", steam.minimum],["Системные требования · Рекомендуемые",steam.recommended],["Языки",steam.languages]].map(([label,text])=>text&&
+                <details className="border-t pt-3" key={label}><summary className="font-bold cursor-pointer">{label}</summary>
+                  <p className="mt-3 whitespace-pre-line text-sm leading-relaxed">{text}</p></details>)}
+            </CardContent>
+          </Card>}
 
           {/* Genres */}
           {game.genres && game.genres.length > 0 && (
