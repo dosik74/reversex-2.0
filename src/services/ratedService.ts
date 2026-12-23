@@ -1,4 +1,5 @@
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { getMovieDetails, getSeriesDetails, getMoviePosterUrl } from '@/utils/tmdbApi';
 import { fetchRawg, RAWG_API_KEY } from '@/utils/rawgApi';
 import { ContentStatus, ContentType } from '@/types/anime';
@@ -34,11 +35,22 @@ export async function loadUserRatedItems(
 
   const [bmRes, commRes, legacyMoviesRes, legacySeriesRes, legacyGamesRes] = await Promise.allSettled([
     existingBookmarkRated.length === 0
-      ? supabase
-          .from('content_bookmarks')
-          .select('content_id, content_type, title, poster_url, user_rating, external_rating, release_year, genre, status, notes, updated_at, created_at')
-          .eq('user_id', userId)
-          .gt('user_rating', 0)
+      ? (async () => {
+          try {
+            const data = await fetchAllRows((from, to) =>
+              supabase
+                .from('content_bookmarks')
+                .select('content_id, content_type, title, poster_url, user_rating, external_rating, release_year, genre, status, notes, updated_at, created_at')
+                .eq('user_id', userId)
+                .gt('user_rating', 0)
+                .order('id')
+                .range(from, to)
+            );
+            return { data, error: null };
+          } catch (error) {
+            return { data: null as any[] | null, error };
+          }
+        })()
       : Promise.resolve({ data: null, error: null }),
     supabase
       .from('community_ratings')

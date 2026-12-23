@@ -28,6 +28,7 @@
 // выбранный пользователем вручную (file picker). Никаких логинов/паролей не нужно.
 
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import type { ContentStatus, ContentType } from '@/types/anime';
 import type { Enrichment } from '@/services/enrichService';
 import { isZipFile, readZipTextEntries } from '@/utils/zipReader';
@@ -825,10 +826,14 @@ export async function importParsedItems(
     : items;
 
   // Загружаем существующие закладки для дедупликации и обновления оценок.
-  const { data: existing } = await supabase
-    .from('content_bookmarks')
-    .select('id,content_type,content_id,title,release_year,user_rating,status')
-    .eq('user_id', userId);
+  const existing = await fetchAllRows((from, to) =>
+    supabase
+      .from('content_bookmarks')
+      .select('id,content_type,content_id,title,release_year,user_rating,status')
+      .eq('user_id', userId)
+      .order('id')
+      .range(from, to)
+  ).catch(() => [] as any[]);
   const rows: ExistingRow[] = existing || [];
   const byIdMap = new Map<string, ExistingRow>(rows.map((e) => [`${e.content_type}|${e.content_id}`, e]));
   const byId = new Set(byIdMap.keys());

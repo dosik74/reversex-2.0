@@ -1,4 +1,5 @@
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { ContentBookmark, ContentStatus, ContentType } from '@/types/anime';
 
 /**
@@ -81,25 +82,28 @@ export const getUserBookmarks = async (
   status?: ContentStatus
 ): Promise<ContentBookmark[]> => {
   try {
-    let query = supabase
-      .from('content_bookmarks')
-      .select('*')
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: false });
+    // Paginated: Supabase caps a single response at 1000 rows.
+    const data = await fetchAllRows((from, to) => {
+      let query = supabase
+        .from('content_bookmarks')
+        .select('*')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false })
+        .order('id')
+        .range(from, to);
 
-    if (contentType) {
-      query = query.eq('content_type', contentType);
-    }
+      if (contentType) {
+        query = query.eq('content_type', contentType);
+      }
 
-    if (status) {
-      query = query.eq('status', status);
-    }
+      if (status) {
+        query = query.eq('status', status);
+      }
 
-    const { data, error } = await query;
+      return query;
+    });
 
-    if (error) throw error;
-
-    return (data || []).map(transformBookmark);
+    return data.map(transformBookmark);
   } catch (error) {
     console.error('Error getting bookmarks:', error);
     return [];
@@ -114,16 +118,18 @@ export const getBookmarksByStatus = async (
   status: ContentStatus
 ): Promise<ContentBookmark[]> => {
   try {
-    const { data, error } = await supabase
-      .from('content_bookmarks')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('status', status)
-      .order('updated_at', { ascending: false });
+    const data = await fetchAllRows((from, to) =>
+      supabase
+        .from('content_bookmarks')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('status', status)
+        .order('updated_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    );
 
-    if (error) throw error;
-
-    return (data || []).map(transformBookmark);
+    return data.map(transformBookmark);
   } catch (error) {
     console.error('Error getting bookmarks by status:', error);
     return [];
@@ -137,12 +143,14 @@ export const getBookmarkStats = async (
   userId: string
 ): Promise<Record<ContentStatus, number>> => {
   try {
-    const { data, error } = await supabase
-      .from('content_bookmarks')
-      .select('status')
-      .eq('user_id', userId);
-
-    if (error) throw error;
+    const data = await fetchAllRows((from, to) =>
+      supabase
+        .from('content_bookmarks')
+        .select('status')
+        .eq('user_id', userId)
+        .order('id')
+        .range(from, to)
+    );
 
     const stats: Record<ContentStatus, number> = {
       favorite: 0,
@@ -305,22 +313,24 @@ export const searchBookmarks = async (
   contentType?: ContentType
 ): Promise<ContentBookmark[]> => {
   try {
-    let dbQuery = supabase
-      .from('content_bookmarks')
-      .select('*')
-      .eq('user_id', userId)
-      .ilike('title', `%${query}%`)
-      .order('updated_at', { ascending: false });
+    const data = await fetchAllRows((from, to) => {
+      let dbQuery = supabase
+        .from('content_bookmarks')
+        .select('*')
+        .eq('user_id', userId)
+        .ilike('title', `%${query}%`)
+        .order('updated_at', { ascending: false })
+        .order('id')
+        .range(from, to);
 
-    if (contentType) {
-      dbQuery = dbQuery.eq('content_type', contentType);
-    }
+      if (contentType) {
+        dbQuery = dbQuery.eq('content_type', contentType);
+      }
 
-    const { data, error } = await dbQuery;
+      return dbQuery;
+    });
 
-    if (error) throw error;
-
-    return (data || []).map(transformBookmark);
+    return data.map(transformBookmark);
   } catch (error) {
     console.error('Error searching bookmarks:', error);
     return [];

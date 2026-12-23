@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { useAppContext } from '@/context/AppContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { loadUserRatedItems } from '@/services/ratedService';
@@ -391,10 +392,14 @@ export default function Top50() {
         supabase.from('profiles').select('customization').eq('id', effectiveUserId).maybeSingle(),
         supabase.from('top_lists').select('id, title, media_type').eq('user_id', effectiveUserId),
         loadUserRatedItems(effectiveUserId).catch(() => []),
-        supabase
-          .from('content_bookmarks')
-          .select('content_id, content_type, title, poster_url, genre, release_year, user_rating, external_rating')
-          .eq('user_id', effectiveUserId),
+        fetchAllRows((from, to) =>
+          supabase
+            .from('content_bookmarks')
+            .select('content_id, content_type, title, poster_url, genre, release_year, user_rating, external_rating')
+            .eq('user_id', effectiveUserId)
+            .order('id')
+            .range(from, to)
+        ).then((data) => ({ data })),
       ]);
 
       const ratingByKey = new Map<string, { userRating?: number; externalRating?: number; year?: string }>();

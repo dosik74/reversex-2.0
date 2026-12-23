@@ -4,6 +4,7 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { GENRES, SORTS, type GenreFilter, type SortOption } from '@/components/MovieSortFilter';
 import { CONTENT_STATUS_CONFIG, type ContentStatus } from '@/types/anime';
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { cn } from '@/lib/utils';
 
 export type StatusValue = ContentStatus | 'all';
@@ -60,11 +61,15 @@ export default function CatalogFilterBar({
       try {
         const { data: user } = await supabase.auth.getUser();
         if (!user.user?.id) return;
-        const { data } = await supabase
-          .from('content_bookmarks')
-          .select('status')
-          .eq('user_id', user.user.id)
-          .eq('content_type', contentType);
+        const data = await fetchAllRows((from, to) =>
+          supabase
+            .from('content_bookmarks')
+            .select('status')
+            .eq('user_id', user.user.id)
+            .eq('content_type', contentType)
+            .order('id')
+            .range(from, to)
+        );
         const next: Record<string, number> = {};
         (data || []).forEach((item: any) => {
           next[item.status] = (next[item.status] || 0) + 1;

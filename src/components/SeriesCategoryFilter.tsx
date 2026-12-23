@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { CONTENT_STATUS_CONFIG, ContentStatus } from '@/types/anime';
 
 interface CategoryStats {
@@ -38,13 +39,15 @@ export default function SeriesCategoryFilter({
         return;
       }
 
-      const { data, error } = await supabase
-        .from('content_bookmarks')
-        .select('status')
-        .eq('user_id', user.user.id)
-        .eq('content_type', 'series');
-
-      if (error) throw error;
+      const data = await fetchAllRows((from, to) =>
+        supabase
+          .from('content_bookmarks')
+          .select('status')
+          .eq('user_id', user.user.id)
+          .eq('content_type', 'series')
+          .order('id')
+          .range(from, to)
+      );
 
       const newStats: CategoryStats = {
         watched: 0,

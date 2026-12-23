@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/context/LanguageContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import supabase from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { toast } from 'sonner';
 import { ContentStatus, ContentType } from '@/types/anime';
 
@@ -93,12 +94,15 @@ export default function DataSettings() {
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user?.id) throw new Error('no user');
-      const { data, error } = await supabase
-        .from('content_bookmarks')
-        .select('*')
-        .eq('user_id', userData.user.id)
-        .order('updated_at', { ascending: false });
-      if (error) throw error;
+      const data = await fetchAllRows<any>((from, to) =>
+        supabase
+          .from('content_bookmarks')
+          .select('*')
+          .eq('user_id', userData.user.id)
+          .order('updated_at', { ascending: false })
+          .order('id')
+          .range(from, to)
+      );
 
       const rows: (string | number)[][] = [['Type', 'Title', 'Year', 'Status', 'MyRating', 'ExternalRating', 'Genre', 'Notes']];
       for (const b of data || []) {
