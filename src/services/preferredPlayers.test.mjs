@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preferredPlayers } from './preferredPlayers.ts';
+import { applyMergedSeason, mergedSeasonSource } from '../utils/mergedSeasons.ts';
 import handler from '../../api/russian-players.js';
 
 const hd = { provider:'collaps', language:'ru', kind:'iframe', url:'https://example.org/1',
@@ -82,6 +83,44 @@ test('anime films keep their existing multi-provider path', async t => {
     {setHeader(){},end:JSON.parse});
   assert.ok(hosts.has('api.kinobox.tv'));
   assert.ok(!hosts.has('v1.kod-api.com'));
+});
+
+test('merged season mapping applies only to Clannad season 2 (After Story)', () => {
+  assert.deepEqual(
+    applyMergedSeason({tmdbId:24835, title:'Кланнад', originalTitle:'CLANNAD', year:'2007', season:2, episode:3}),
+    {tmdbId:24835, title:'Кланнад: Продолжение истории', originalTitle:'Clannad: After Story', year:'2008', season:2, episode:3},
+  );
+  assert.equal(mergedSeasonSource(24835, 2).shikimoriId, '4181');
+  assert.equal(mergedSeasonSource(24835, 1), null);
+  assert.equal(mergedSeasonSource(999, 2), null);
+  const plain = {tmdbId:24835, title:'Кланнад', season:1};
+  assert.equal(applyMergedSeason(plain), plain);
+});
+
+test('Clannad season 2 opens After Story in Kodik (Shikimori 4181, season 2)', async t => {
+  const kodikRequests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const u = new URL(url);
+    if (u.pathname === '/3/tv/24835/external_ids') {
+      return Response.json({imdb_id: 'tt1118804'});
+    }
+    if (u.host === 'v1.kod-api.com') {
+      kodikRequests.push(u);
+      const found = u.searchParams.get('shikimoriID') === '4181' && u.searchParams.get('season') === '2';
+      return Response.json(found ? {found, link:'//example.org/serial/3848'} : {found:false});
+    }
+    throw Error('unexpected host ' + u.host);
+  });
+  const query = new URLSearchParams({
+    type:'series', tmdbId:'24835', provider:'kodik', isAnime:'1', title:'Кланнад',
+    originalTitle:'CLANNAD', year:'2007', season:'2', episode:'1',
+  });
+  const result = await handler({url:'/api/russian-players?' + query}, {setHeader(){},end:JSON.parse});
+  assert.equal(kodikRequests[0].searchParams.get('shikimoriID'), '4181');
+  assert.equal(kodikRequests[0].searchParams.get('season'), '2');
+  assert.equal(kodikRequests[0].searchParams.get('episode'), '1');
+  assert.equal(result.sources.length, 1);
+  assert.equal(result.sources[0].url, 'https://example.org/serial/3848?translations=true&season=2&episode=1');
 });
 
 for (const useImdb of [true, false]) {

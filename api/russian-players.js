@@ -5,6 +5,21 @@ const TMDB_API_KEY = process.env.VITE_TMDB_API_KEY || 'a981b3ba0b345f578fb917ee7
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const COLLAPS_EMBED_HOSTS = ['https://api.embr.ws', 'https://api.delivemb.ws'];
 
+// TMDB ведёт After Story как сезон 2 сериала 24835, но Kodik/Shikimori/AniLibria
+// хранят его отдельной записью (Shikimori 4181, сезон 2 в Kodik). См. src/utils/mergedSeasons.ts
+const MERGED_SEASONS = {
+  '24835:2': {
+    title: 'Кланнад: Продолжение истории',
+    originalTitle: 'Clannad: After Story',
+    year: '2008',
+    shikimoriId: '4181',
+  },
+};
+
+function mergedSeasonSource(tmdbId, season) {
+  return MERGED_SEASONS[`${tmdbId}:${season}`] || null;
+}
+
 let cachedKodikToken = '447d179e875efe44217f20d1ee2146be';
 let kodikTokenFetchedAt = 0;
 
@@ -113,11 +128,10 @@ async function findShikimoriId({ title, originalTitle, year, season, type }) {
   return null;
 }
 
-async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, token = null }) {
+async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, token = null, shikimoriId = null }) {
   token ??= await getKodikPublicToken();
-  const shikimoriID = isAnime
-    ? await findShikimoriId({ title, originalTitle, year, season, type })
-    : null;
+  const shikimoriID = shikimoriId
+    || (isAnime ? await findShikimoriId({ title, originalTitle, year, season, type }) : null);
 
   const attempts = [];
   if (shikimoriID) {
@@ -299,11 +313,34 @@ async function fetchAnimeVostSource({ type, title, originalTitle, season, episod
     );
   }
 
-  const items = Array.isArray(search?.data) ? search.data : [];
-  const matched = items.find((item) => {
+  let items = Array.isArray(search?.data) ? search.data : [];
+  let matched = items.find((item) => {
     const titleParts = String(item.title || '').split('/').map((p) => p.replace(/\[[^\]]*\]/g, '').trim());
     return candidates.some((c) => titleParts.some((p) => titlesMatch(c, p)));
   });
+
+  // Сезон-сиквел вида «Кланнад: Продолжение истории» в каталоге AnimeVost лежит
+  // под базовым названием («Кланнад (второй сезон) / Clannad After Story») и по
+  // полному подзаголовку в поиск не находится — повторяем поиск по базе до «:».
+  if (!matched && type === 'series' && season > 1 && candidates[0]) {
+    const baseTitle = candidates[0].split(':')[0].trim();
+    if (baseTitle && baseTitle !== candidates[0]) {
+      const baseSearch = await fetchJson(
+        `${ANIMEVOST_BASE}/search`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `name=${encodeURIComponent(baseTitle)}`,
+        },
+        4000
+      ).catch(() => null);
+      items = Array.isArray(baseSearch?.data) ? baseSearch.data : [];
+      matched = items.find((item) => {
+        const titleParts = String(item.title || '').split('/').map((p) => p.replace(/\[[^\]]*\]/g, '').trim());
+        return candidates.some((c) => titleParts.some((p) => titlesMatch(c, p)));
+      });
+    }
+  }
 
   if (!matched?.id) return null;
 
@@ -714,10 +751,19 @@ export default async function russianPlayers(req, res) {
   const type = u.searchParams.get('type') === 'series' ? 'series' : 'movie';
   const tmdbId = Number(u.searchParams.get('tmdbId') || 0);
   let imdbId = u.searchParams.get('imdbId') || '';
-  const title = u.searchParams.get('title') || '';
-  const originalTitle = u.searchParams.get('originalTitle') || '';
-  const year = u.searchParams.get('year') || '';
+  let title = u.searchParams.get('title') || '';
+  let originalTitle = u.searchParams.get('originalTitle') || '';
+  let year = u.searchParams.get('year') || '';
   const season = Number(u.searchParams.get('season') || 1);
+  // Сезон-сиквел: для title-зависимых провайдеров (Kodik/AniLibria/AnimeVost)
+  // подменяем название/год на внешнюю запись продолжения. TMDB/IMDb и сезон
+  // не трогаем — Collaps/Alloha по ним сезон 2 уже отдают правильно.
+  const merged = type === 'series' ? mergedSeasonSource(tmdbId, season) : null;
+  if (merged) {
+    title = merged.title;
+    originalTitle = merged.originalTitle;
+    year = merged.year;
+  }
   const episode = Number(u.searchParams.get('episode') || 1);
   const runtimeMinutes = Number(u.searchParams.get('runtime') || 0);
   const isAnime = u.searchParams.get('isAnime') === '1';
@@ -734,7 +780,7 @@ export default async function russianPlayers(req, res) {
   // A dedicated first request avoids starting the multi-provider search.
   if (type === 'series' && isAnime && u.searchParams.get('provider') === 'kodik') {
     if (!imdbId) imdbId = await lookupImdbId(type, tmdbId);
-    const query = {type, title, originalTitle, year, season, episode, imdbId};
+    const query = {type, title, originalTitle, year, season, episode, imdbId, shikimoriId: merged?.shikimoriId || null};
     const quick = await fetchKodikPlayer({...query, isAnime:false, token:cachedKodikToken}).catch(() => null);
     const kodik = quick || await fetchKodikPlayer({...query, isAnime:true}).catch(() => null);
     if (!kodik) res.setHeader('Cache-Control', 'no-store');
@@ -751,7 +797,7 @@ export default async function russianPlayers(req, res) {
     !isAnime || preferredOnly
       ? fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }).catch(() => null)
       : null,
-    preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime }),
+    preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, shikimoriId: merged?.shikimoriId || null }),
     !preferredOnly && isAnime
       ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })
       : Promise.resolve([]),

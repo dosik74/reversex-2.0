@@ -1,5 +1,6 @@
 import supabase from '@/lib/supabase';
 import { TMDB_API_KEY, TMDB_BASE_URL } from '@/utils/tmdbApi';
+import { applyMergedSeason } from '@/utils/mergedSeasons';
 
 export type PlayerLanguage = 'ru' | 'orig';
 
@@ -162,6 +163,7 @@ export async function fetchServerRussianPlayers(
   runtimeSeconds: number,
   preferredOnly: boolean | 'kodik' = false
 ): Promise<PlayerSource[] | null> {
+  query = applyMergedSeason(query);
   const params = new URLSearchParams({
     type: query.mediaType,
     tmdbId: String(query.tmdbId),
@@ -209,6 +211,7 @@ interface AniLibertyRelease {
 }
 
 async function fetchAniLibertySources(query: MediaQuery, runtimeSeconds: number): Promise<PlayerSource[]> {
+  query = applyMergedSeason(query);
   const candidates = [query.title, query.originalTitle].filter((v): v is string => Boolean(v?.trim()));
   if (candidates.length === 0) return [];
 
@@ -335,6 +338,7 @@ async function fetchKodikDirectSource(
   query: MediaQuery,
   imdbId: string | null
 ): Promise<PlayerSource | null> {
+  query = applyMergedSeason(query);
   const attempts: Array<Record<string, string>> = [];
   if (imdbId) attempts.push({ imdbID: imdbId });
   if (query.title) attempts.push({ title: query.title, ...(query.year ? { year: query.year } : {}) });
