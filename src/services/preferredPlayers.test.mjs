@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preferredPlayers } from './preferredPlayers.ts';
-import { applyMergedSeason, mergedSeasonSource } from '../utils/mergedSeasons.ts';
+import { applyMergedSeason, findMergedSeasonByTitle, mergedMaxSeason, mergedSeasonLabel, mergedSeasonSource, seasonsWord } from '../utils/mergedSeasons.ts';
 import handler from '../../api/russian-players.js';
 
 const hd = { provider:'collaps', language:'ru', kind:'iframe', url:'https://example.org/1',
@@ -95,6 +95,26 @@ test('merged season mapping applies only to Clannad season 2 (After Story)', () 
   assert.equal(mergedSeasonSource(999, 2), null);
   const plain = {tmdbId:24835, title:'Кланнад', season:1};
   assert.equal(applyMergedSeason(plain), plain);
+});
+
+test('merged season UI helpers: label, max season, plural, search-by-sequel-title', () => {
+  assert.equal(mergedSeasonLabel(24835, 2), 'After Story');
+  assert.equal(mergedSeasonLabel(24835, 1), null);
+  assert.equal(mergedSeasonLabel(999, 2), null);
+  assert.equal(mergedMaxSeason(24835), 2);
+  assert.equal(mergedMaxSeason(999), null);
+  assert.equal(seasonsWord(1), '1 сезон');
+  assert.equal(seasonsWord(2), '2 сезона');
+  assert.equal(seasonsWord(5), '5 сезонов');
+  assert.equal(seasonsWord(11), '11 сезонов');
+  assert.equal(seasonsWord(21), '21 сезон');
+  for (const q of ['Clannad: After Story', 'Кланнад: Продолжение истории', 'clannad after story', 'Кланнад After Story']) {
+    const hit = findMergedSeasonByTitle(q);
+    assert.equal(hit?.tmdbId, 24835, q);
+    assert.equal(hit?.season, 2, q);
+  }
+  assert.equal(findMergedSeasonByTitle('Кланнад'), null);
+  assert.equal(findMergedSeasonByTitle('Naruto'), null);
 });
 
 test('Clannad season 2 opens After Story in Kodik (Shikimori 4181, season 2)', async t => {

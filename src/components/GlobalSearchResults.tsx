@@ -26,6 +26,7 @@ import SeriesCard from '@/components/SeriesCard';
 import GameCard from '@/components/GameCard';
 import { CONTENT_STATUS_CONFIG, ContentBookmark } from '@/types/anime';
 import { GlobalSearchResultsData } from '@/services/globalSearchService';
+import { mergedMaxSeason } from '@/utils/mergedSeasons';
 
 type CategoryKey =
   | 'all'
@@ -320,7 +321,11 @@ export default function GlobalSearchResults({
               ? results.series.slice(0, PREVIEW_MEDIA_COUNT)
               : results.series
             ).map((series) => (
-              <SeriesCard key={series.id} series={series} />
+              <SeriesCard
+                key={series.id}
+                series={series}
+                totalSeasons={mergedMaxSeason(series.id) ?? undefined}
+              />
             ))}
           </div>
         </div>

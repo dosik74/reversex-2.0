@@ -10,6 +10,7 @@ import ContentActionsButton from "@/components/ContentActionsButton";
 import PremiumWatch from "@/components/PremiumWatch";
 import EpisodeRatings from "@/components/EpisodeRatings";
 import BackButton from "@/components/BackButton";
+import { mergedMaxSeason, mergedSeasonLabel, seasonsWord } from "@/utils/mergedSeasons";
 
 interface SeriesDetails {
   original_language?: string;
@@ -445,6 +446,22 @@ const SeriesDetail = () => {
                   <div className="flex items-baseline justify-between gap-4 py-2.5">
                     <dt className="text-muted-foreground flex-shrink-0">Статус</dt>
                     <dd className="font-semibold">{statusRu(series.status)}</dd>
+                  </div>
+                )}
+                {mergedMaxSeason(series.id) && (
+                  <div className="flex items-baseline justify-between gap-4 py-2.5">
+                    <dt className="text-muted-foreground flex-shrink-0">Сезоны</dt>
+                    <dd className="font-semibold text-right">
+                      {seasonsWord(mergedMaxSeason(series.id)!)}
+                      {Array.from({ length: mergedMaxSeason(series.id)! }, (_, i) => i + 1)
+                        .map((n) => ({ n, label: mergedSeasonLabel(series.id, n) }))
+                        .filter((x) => x.label)
+                        .map(({ n, label }) => (
+                          <span key={n} className="block text-xs font-normal text-muted-foreground">
+                            {n} сезон — {label}
+                          </span>
+                        ))}
+                    </dd>
                   </div>
                 )}
                 </dl>

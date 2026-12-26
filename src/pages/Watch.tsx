@@ -6,6 +6,7 @@ import VideoPlayer from '@/components/VideoPlayer';
 import TorrentPlayer from '@/components/TorrentPlayer';
 import { manifestHeight, playerNames, preferredPlayers, type PreferredPlayer } from '@/services/preferredPlayers';
 import { isAnime } from '@/utils/animeGenre';
+import { mergedSeasonLabel } from '@/utils/mergedSeasons';
 import { bookmarkCategory } from '@/utils/bookmarkCategory';
 import { fetchServerRussianPlayers, loadKodikEpisode, resolvePlayerSources } from '@/services/playerService';
 import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentService';
@@ -408,7 +409,9 @@ export default function Watch({ mediaType }: WatchProps) {
 
                 {mediaType === 'series' && (
                   <p className="text-sm text-zinc-300 mt-1">
-                    {activeSeasonNumber > 0 ? `${activeSeasonNumber} сезон ` : 'Спецвыпуск '}
+                    {activeSeasonNumber > 0
+                      ? `${activeSeasonNumber} сезон${mergedSeasonLabel(contentId, activeSeasonNumber) ? ` · ${mergedSeasonLabel(contentId, activeSeasonNumber)}` : ''} `
+                      : 'Спецвыпуск '}
                     {activeEpisode?.episode_number ?? activeEpisodeNumber} серия
                     {activeEpisode?.name ? ` · ${activeEpisode.name}` : ''}
                   </p>
@@ -423,6 +426,36 @@ export default function Watch({ mediaType }: WatchProps) {
               К описанию
             </Link>
           </div>
+
+          {/* Season switcher above the player: сезоны не должны прятаться в списке серий под плеером */}
+          {mediaType === 'series' && seasons.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Сезоны">
+              {seasons.map((s) => {
+                const label = mergedSeasonLabel(contentId, s.season_number);
+                const isActive = s.season_number === activeSeasonNumber;
+                return (
+                  <button
+                    key={s.season_number}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() =>
+                      goToEpisode(s.season_number, episodesBySeason.get(s.season_number)?.[0]?.episode_number ?? 1)
+                    }
+                    className={`min-h-11 rounded-full px-4 text-sm font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-white text-black'
+                        : 'border border-white/[0.12] bg-black text-zinc-200 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {s.season_number > 0
+                      ? `Сезон ${s.season_number}${label ? ` · ${label}` : ''}`
+                      : 'Спецвыпуски'}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Centered Player */}
           {details && (
@@ -771,7 +804,9 @@ export default function Watch({ mediaType }: WatchProps) {
                                 : 'bg-[#050507] text-zinc-300 border border-white/[0.08] hover:bg-white/[0.08]'
                             }`}
                           >
-                            {s.season_number > 0 ? `Сезон ${s.season_number}` : 'Спецвыпуски'}
+                            {s.season_number > 0
+                              ? `Сезон ${s.season_number}${mergedSeasonLabel(contentId, s.season_number) ? ` · ${mergedSeasonLabel(contentId, s.season_number)}` : ''}`
+                              : 'Спецвыпуски'}
                           </button>
                         );
                       })}

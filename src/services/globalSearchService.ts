@@ -7,7 +7,9 @@ import {
   searchCompanies,
   normalizeTvItem,
   getMoviePosterUrl,
+  getSeriesDetails,
 } from '@/utils/tmdbApi';
+import { findMergedSeasonByTitle } from '@/utils/mergedSeasons';
 import { searchGames, searchStudios } from '@/utils/rawgApi';
 import { showsData } from '@/pages/ws/data/shows';
 
@@ -386,6 +388,26 @@ export async function searchEverything(
           };
         })
       : [];
+
+  // Запрос вида «Кланнад: Продолжение истории» TMDB не находит (отдельного шоу
+  // нет — это сезон 2 основного сериала), поэтому подмешиваем его сами.
+  const mergedHit = findMergedSeasonByTitle(query);
+  if (mergedHit && !series.some((s) => s.id === mergedHit.tmdbId)) {
+    try {
+      const details = await getSeriesDetails(mergedHit.tmdbId);
+      series.unshift({
+        id: details.id,
+        title: details.title,
+        originalTitle: details.original_title,
+        year: details.release_date?.split('-')[0] || '',
+        rating: Math.round((details.vote_average || 0) * 10) / 10,
+        poster: details.poster_path ? getMoviePosterUrl(details.poster_path, 'w342') : '',
+        description: details.overview || '',
+      });
+    } catch {
+      // основной поиск выше уже мог что-то дать
+    }
+  }
 
   const games: SearchGameItem[] =
     gamesRes.status === 'fulfilled'

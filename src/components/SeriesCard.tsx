@@ -7,6 +7,7 @@ import ContentActionsButton from "@/components/ContentActionsButton";
 import PosterImage from "@/components/PosterImage";
 import PosterStatus, { posterStatusRing } from "@/components/PosterStatus";
 import { useBookmarks } from "@/context/BookmarkContext";
+import { seasonsWord } from "@/utils/mergedSeasons";
 
 interface Series {
   id: number;
@@ -42,6 +43,11 @@ const SeriesCard = ({ series, totalSeasons }: { series: Series; totalSeasons?: n
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
           <PosterStatus bookmark={bookmark} unit="сез." />
+          {!bookmark && totalSeasons && totalSeasons > 1 ? (
+            <span className="absolute left-1.5 top-1.5 z-10 rounded-full border border-white/25 bg-black/70 px-1.5 py-[3px] text-[10px] font-bold leading-none text-white shadow-md backdrop-blur-md">
+              {seasonsWord(totalSeasons)}
+            </span>
+          ) : null}
           <Score value={series.rating} source="TMDB" className="rx-poster-score absolute bottom-2 right-2 z-10 group-hover:opacity-0 transition-opacity"/>
           <div className="absolute top-2 right-2 z-10 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200">
             <ContentActionsButton
