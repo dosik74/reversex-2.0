@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { SpeechButton } from './SpeechButton';
 import { ChoiceMenu } from './ui/ChoiceMenu';
 import { streamChoices } from '@/services/sourceSearch';
+import { getResumeTarget, formatPlaybackTime } from '@/services/playbackProgressService';
 import { toast } from 'sonner';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import {
@@ -66,7 +67,98 @@ export default function VideoPlayer({
   const hlsRef = useRef<Hls | null>(null);
   const notifiedKeyRef = useRef<string>('');
   const lastSavedSecRef = useRef<number>(-1);
-  const { recordProgress } = usePlaybackProgress();
+  const resumedKeyRef = useRef('');
+  const lastVideoKeyRef = useRef('');
+  const pendingResumeRef = useRef(0);
+  const saveProgressRef = useRef<() => void>(() => {});
+  const restartRef = useRef<() => void>(() => {});
+  const { recordProgress, getProgress, historyReady } = usePlaybackProgress();
+
+  const activeMp4Url =
+    activeSource?.kind === 'mp4' ? selectedQualityUrl || activeSource.url : undefined;
+  // Changing HLS quality re-attaches the stream to the <video> element, so the
+  // stream URL is part of the key: the element remounts and resumes instead of
+  // silently restarting from 0:00 and overwriting saved progress.
+  const videoKey = activeMp4Url
+    ? activeMp4Url
+    : activeSource
+    ? `${activeSource.id}:${selectedQualityUrl || activeSource.url}`
+    : '';
+  const episodeKey =
+    mediaType === 'series' ? `${season ?? 1}:${episode ?? 1}` : 'movie';
+  const resumeKey = `${mediaType}-${tmdbId}-${episodeKey}:${videoKey}`;
+
+  const tryResumeVideo = useCallback(
+    (key: string) => {
+      const v = videoRef.current;
+      if (!v || !key || resumedKeyRef.current === key) return;
+      if (v.readyState < 1) return;
+      const entry = getProgress(mediaType, tmdbId).entry;
+      const target = getResumeTarget(entry, {
+        kind: mediaType === 'movie' ? 'movie' : 'tv',
+        season,
+        episode,
+        duration: Number.isFinite(v.duration) && v.duration > 30 ? v.duration : null,
+      });
+      if (target > 0) {
+        if (v.currentTime >= 5) {
+          // The viewer already started from the beginning: never yank them back.
+          resumedKeyRef.current = key;
+          return;
+        }
+        resumedKeyRef.current = key;
+        pendingResumeRef.current = target;
+        lastSavedSecRef.current = target;
+        v.currentTime = target;
+        toast.info(`Продолжено с ${formatPlaybackTime(target)}`, {
+          action: {
+            label: 'С начала',
+            onClick: () => restartRef.current(),
+          },
+        });
+        return;
+      }
+      // Without a loaded account history yet, retry when it arrives.
+      if (historyReady) resumedKeyRef.current = key;
+    },
+    [getProgress, historyReady, mediaType, tmdbId, season, episode]
+  );
+
+  useEffect(() => {
+    if (!resumeKey) return;
+    if (lastVideoKeyRef.current !== resumeKey) {
+      lastVideoKeyRef.current = resumeKey;
+      lastSavedSecRef.current = -1;
+      pendingResumeRef.current = 0;
+    }
+    tryResumeVideo(resumeKey);
+  }, [resumeKey, tryResumeVideo, activeSource, selectedQualityUrl]);
+
+  // Save the exact position when leaving the tab or navigating away.
+  useEffect(() => {
+    const save = () => saveProgressRef.current();
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') save();
+    };
+    // Capture phase: record the exact position before the provider's own
+    // bubble-phase pagehide/visibility handler flushes the outbox.
+    window.addEventListener('pagehide', save, { capture: true });
+    window.addEventListener('beforeunload', save, { capture: true });
+    document.addEventListener('visibilitychange', onVisibility, { capture: true });
+    return () => {
+      window.removeEventListener('pagehide', save, { capture: true });
+      window.removeEventListener('beforeunload', save, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibility, { capture: true });
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      const v = videoRef.current;
+      if (v && v.currentTime > 0) saveProgressRef.current();
+    },
+    []
+  );
 
   useEffect(() => {
     if (preloadedResolution !== undefined) {
@@ -259,6 +351,8 @@ export default function VideoPlayer({
   }, [strict, activeSource, resolution, hlsError]);
 
   const handleSelectSource = (src: PlayerSource) => {
+    // Remember the exact moment before the <video> element is replaced.
+    saveProgressRef.current();
     setReadyUrl('');
     setActiveSource(src);
     setSelectedQualityUrl(src.qualities?.[0]?.url || src.url);
@@ -271,11 +365,19 @@ export default function VideoPlayer({
     }
   };
 
-  const handleVideoProgress = (finished = false) => {
+  const handleVideoProgress = (finished = false, force = false, allowZero = false) => {
     const v = videoRef.current;
     if (!v) return;
     const sec = Math.floor(v.currentTime || 0);
-    if (!finished && Math.abs(sec - lastSavedSecRef.current) < 4) return;
+    // Position 0:00 is not recorded implicitly (a freshly opened player must
+    // not erase saved progress); only an explicit seek to the start does.
+    if (!finished && sec <= 0 && !allowZero) return;
+    // A transient 0 while the resume seek is being applied must not erase the
+    // saved position.
+    if (!finished && pendingResumeRef.current > 0 && sec < pendingResumeRef.current - 2) {
+      return;
+    }
+    if (!finished && !force && Math.abs(sec - lastSavedSecRef.current) < 4) return;
     lastSavedSecRef.current = sec;
     const dur =
       Number.isFinite(v.duration) && v.duration > 0
@@ -291,16 +393,28 @@ export default function VideoPlayer({
       seconds: sec,
       duration: dur,
       finished,
+      flushNow: force,
     });
+  };
+  saveProgressRef.current = () => {
+    const v = videoRef.current;
+    if (v && Number.isFinite(v.currentTime) && v.currentTime > 0) {
+      handleVideoProgress(false, true);
+    }
+  };
+  restartRef.current = () => {
+    const el = videoRef.current;
+    pendingResumeRef.current = 0;
+    lastSavedSecRef.current = 0;
+    if (el) el.currentTime = 0;
+    // Explicit restart: reset the saved position to the beginning right away.
+    handleVideoProgress(false, true, true);
   };
 
   const showMissingRussianBanner =
     !loading &&
     !strict && resolution &&
     (!resolution.hasRussianAudio || activeSource?.language !== 'ru' || hlsRussianMissing);
-
-  const activeMp4Url =
-    activeSource?.kind === 'mp4' ? selectedQualityUrl || activeSource.url : undefined;
 
   return (
     <div className="space-y-3">
@@ -360,7 +474,12 @@ export default function VideoPlayer({
                 <button
                   key={q.label}
                   type="button"
-                  onClick={() => setSelectedQualityUrl(q.url)}
+                  onClick={() => {
+                    // Switching the stream remounts the player: keep the exact
+                    // position so playback continues where it was.
+                    saveProgressRef.current();
+                    setSelectedQualityUrl(q.url);
+                  }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                     selectedQualityUrl === q.url
                       ? 'bg-white text-black'
@@ -397,12 +516,14 @@ export default function VideoPlayer({
         ) : activeSource?.kind === 'hls' || activeSource?.kind === 'mp4' ? (
           <>
             <video
-              key={activeMp4Url || activeSource.id}
+              key={videoKey}
               ref={videoRef}
               src={activeMp4Url}
               controls={!strict || readyUrl === activeSource.url}
               preload="auto"
               onError={() => setHlsError('Не удалось открыть источник.')}
+              onLoadedMetadata={() => tryResumeVideo(resumeKey)}
+              onCanPlay={() => tryResumeVideo(resumeKey)}
               onResize={event => {
                 if (strict && event.currentTarget.videoHeight > 0 && event.currentTarget.videoHeight < 1080) setHlsError('Разрешение ниже 1080p.');
               }}
@@ -414,8 +535,17 @@ export default function VideoPlayer({
               playsInline
               poster={posterUrl}
               onTimeUpdate={() => handleVideoProgress(false)}
-              onPause={() => handleVideoProgress(false)}
-              onEnded={() => handleVideoProgress(true)}
+              onSeeked={() => {
+                pendingResumeRef.current = 0;
+                handleVideoProgress(false, false, true);
+              }}
+              onPause={event => {
+                if (!event.currentTarget.ended) handleVideoProgress(false, true);
+              }}
+              onEnded={() => {
+                pendingResumeRef.current = 0;
+                handleVideoProgress(true, true);
+              }}
               className={strict && readyUrl !== activeSource.url ? "invisible" : "w-full h-full bg-black"}
             />
             {strict && readyUrl !== activeSource.url && <p role="status" className="absolute inset-0 grid place-items-center">Проверяем качество видео…</p>}

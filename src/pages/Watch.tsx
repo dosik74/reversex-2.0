@@ -42,11 +42,41 @@ export default function Watch({ mediaType }: WatchProps) {
   const [manualChoice, setManualChoice] = useState<{key: string; mode: Mode}>();
   const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
-  const { getProgress, recordProgress } = usePlaybackProgress();
+  const { getProgress, recordProgress, historyReady, loadingHistory } = usePlaybackProgress();
 
   useEffect(() => {
     setPrimaryOverride('auto');
   }, [mediaType, contentId]);
+
+  // Opening `/watch/series/:id` (the "Смотреть" button) should continue the
+  // episode the viewer stopped at — on any device — instead of season 1/ep 1.
+  useEffect(() => {
+    if (mediaType !== 'series' || !Number.isFinite(contentId) || contentId <= 0) return;
+    if (parsedSeason !== undefined || parsedEpisode !== undefined) return;
+    if (!historyReady || loadingHistory) return;
+
+    const saved = getProgress('series', contentId).entry;
+    if (saved && saved.tmdbId === contentId) {
+      if (saved.episode && saved.episode > 0) {
+        const s = saved.season ?? 1;
+        navigate(`/watch/series/${contentId}/${s}/${saved.episode}`, { replace: true });
+      }
+      return;
+    }
+
+    try {
+      const raw = localStorage.getItem(`rx-last-watch-series:${contentId}`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { season?: number; episode?: number };
+      const ep = Number(parsed?.episode);
+      if (Number.isFinite(ep) && ep > 0) {
+        const season = Number.isFinite(Number(parsed?.season)) ? Number(parsed.season) : 1;
+        navigate(`/watch/series/${contentId}/${Math.max(0, season)}/${ep}`, { replace: true });
+      }
+    } catch {
+      // ignore broken local record
+    }
+  }, [mediaType, contentId, parsedSeason, parsedEpisode, historyReady, loadingHistory, getProgress, navigate]);
 
   // Fetch movie or series TMDB details
   const detailsQuery = useQuery<TMDBMovie>({
@@ -153,21 +183,32 @@ export default function Watch({ mediaType }: WatchProps) {
       : null;
 
   useEffect(() => {
-    if (mediaType === 'series' && Number.isFinite(contentId) && contentId > 0) {
-      try {
-        localStorage.setItem(
-          `rx-last-watch-series:${contentId}`,
-          JSON.stringify({
-            season: activeSeasonNumber,
-            episode: activeEpisode?.episode_number ?? activeEpisodeNumber,
-            updatedAt: Date.now(),
-          })
-        );
-      } catch {
-        // ignore storage errors
-      }
+    if (mediaType !== 'series' || !Number.isFinite(contentId) || contentId <= 0) return;
+    // `/watch/series/:id` without an episode is only an entry point that
+    // redirects to the last watched episode: do not overwrite that memory with
+    // the default season 1 / episode 1 before the redirect happens.
+    if (parsedSeason === undefined || parsedEpisode === undefined) return;
+    try {
+      localStorage.setItem(
+        `rx-last-watch-series:${contentId}`,
+        JSON.stringify({
+          season: activeSeasonNumber,
+          episode: activeEpisode?.episode_number ?? activeEpisodeNumber,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
     }
-  }, [mediaType, contentId, activeSeasonNumber, activeEpisode?.episode_number, activeEpisodeNumber]);
+  }, [
+    mediaType,
+    contentId,
+    parsedSeason,
+    parsedEpisode,
+    activeSeasonNumber,
+    activeEpisode?.episode_number,
+    activeEpisodeNumber,
+  ]);
 
   const goToEpisode = (seasonNum: number, epNum: number) => {
     navigate(`/watch/series/${contentId}/${seasonNum}/${epNum}`);
@@ -309,6 +350,9 @@ export default function Watch({ mediaType }: WatchProps) {
   // overwrites real saved progress.
   useEffect(() => {
     if (!details || !Number.isFinite(contentId) || contentId <= 0) return;
+    // Wait for the synced account history: on a fresh device the placeholder
+    // must not be created before the real saved position arrives.
+    if (!historyReady || loadingHistory) return;
     const timer = window.setTimeout(() => {
       const current = getProgress(mediaType, contentId);
       const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : 0;
@@ -335,7 +379,7 @@ export default function Watch({ mediaType }: WatchProps) {
       }
     }, 6000);
     return () => window.clearTimeout(timer);
-  }, [details, contentId, mediaType, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
+  }, [details, contentId, mediaType, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress, historyReady, loadingHistory]);
 
   const commentTargetId = useMemo(() => {
     if (mediaType === 'movie') return contentId;

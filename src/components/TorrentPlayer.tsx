@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
-import { formatPlaybackTime } from '@/services/playbackProgressService';
+import { formatPlaybackTime, getResumeTarget } from '@/services/playbackProgressService';
 import { fetchTorrentsForMedia, pickBestTorrent, type TorrentOption } from '@/services/torrentService';
 
 interface TorrentPlayerProps {
@@ -293,9 +293,12 @@ export default function TorrentPlayer({
   const notifiedNoRuRef = useRef('');
   const pendingSeekRef = useRef<number | null>(null);
   const resumedOnceRef = useRef(false);
+  const resumePendingRef = useRef(0);
+  const saveTorrentRef = useRef<() => void>(() => {});
+  const restartTorrentRef = useRef<() => void>(() => {});
   const hideControlsTimerRef = useRef<number | null>(null);
   const skipTimerRef = useRef<number | null>(null);
-  const { getProgress, recordProgress } = usePlaybackProgress();
+  const { getProgress, recordProgress, historyReady } = usePlaybackProgress();
 
   const kickHideTimer = useCallback(() => {
     setShowControls(true);
@@ -331,11 +334,19 @@ export default function TorrentPlayer({
     v.playbackRate = playbackRate;
   }, [volume, muted, playbackRate, selected?.id, torrServerStatus]);
 
-  const handleTorrentVideoProgress = (finished = false) => {
+  const handleTorrentVideoProgress = (finished = false, force = false, allowZero = false) => {
     const v = torrVideoRef.current;
     if (!v) return;
     const sec = Math.floor(v.currentTime || 0);
-    if (!finished && Math.abs(sec - lastTorrSecRef.current) < 4) return;
+    // Position 0:00 is not recorded implicitly: a freshly opened or reloading
+    // player must not erase saved progress. Only an explicit seek to the very
+    // start records zero.
+    if (!finished && sec <= 0 && !allowZero) return;
+    // A transient low position while the resume/source-switch seek is in
+    // flight must not overwrite the saved position.
+    const pendingTarget = Math.max(resumePendingRef.current, pendingSeekRef.current ?? 0);
+    if (!finished && pendingTarget > 0 && sec < pendingTarget - 2) return;
+    if (!finished && !force && Math.abs(sec - lastTorrSecRef.current) < 4) return;
     lastTorrSecRef.current = sec;
     recordProgress({
       kind: mediaType,
@@ -347,8 +358,117 @@ export default function TorrentPlayer({
       seconds: sec,
       duration: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : undefined,
       finished,
+      flushNow: force,
     });
   };
+  saveTorrentRef.current = () => {
+    const v = torrVideoRef.current;
+    if (v && Number.isFinite(v.currentTime) && v.currentTime > 0) {
+      handleTorrentVideoProgress(false, true);
+    }
+  };
+  restartTorrentRef.current = () => {
+    const playerEl = torrVideoRef.current;
+    resumePendingRef.current = 0;
+    pendingSeekRef.current = null;
+    lastTorrSecRef.current = 0;
+    if (playerEl) playerEl.currentTime = 0;
+    setCurrentTime(0);
+    // Explicit restart: reset the saved position to the beginning right away.
+    handleTorrentVideoProgress(false, true, true);
+  };
+
+  const tryApplySavedResume = useCallback(
+    (v: HTMLVideoElement) => {
+      if (resumedOnceRef.current) return;
+      const saved = getProgress(mediaType, tmdbId).entry;
+      if (!saved) {
+        // Account history may still be loading on a fresh device.
+        if (historyReady) resumedOnceRef.current = true;
+        return;
+      }
+      // An "opened in player" placeholder: wait for the synced account history
+      // instead of treating it as the saved position.
+      if (saved.isEstimated) {
+        if (historyReady) resumedOnceRef.current = true;
+        return;
+      }
+      if (v.currentTime > 5) {
+        // The viewer already started from the beginning: never yank them back.
+        resumedOnceRef.current = true;
+        return;
+      }
+      // Ignore old Watch.tsx 8% placeholder timestamps (e.g. 9:11 / 10:10).
+      const isLegacyEightPercentPlaceholder = Boolean(
+        saved.duration &&
+          saved.duration > 60 &&
+          Math.abs(saved.seconds - Math.round(saved.duration * 0.08)) <= 1
+      );
+      const duration = Number.isFinite(v.duration) && v.duration > 30 ? v.duration : saved.duration;
+      const target = isLegacyEightPercentPlaceholder
+        ? 0
+        : getResumeTarget(saved, {
+            kind: mediaType === 'movie' ? 'movie' : 'tv',
+            season,
+            episode,
+            duration,
+          });
+      if (target <= 0) {
+        // A blind local position (recorded before the account history loaded)
+        // restarts from 0:00 - give the synced account value a chance to arrive
+        // before treating playback as "from the beginning".
+        if (historyReady) resumedOnceRef.current = true;
+        return;
+      }
+      resumedOnceRef.current = true;
+      resumePendingRef.current = target;
+      lastTorrSecRef.current = target;
+      v.currentTime = target;
+      toast.info(`Продолжено с ${formatPlaybackTime(target)}`, {
+        action: {
+          label: 'С начала',
+          onClick: () => restartTorrentRef.current(),
+        },
+      });
+    },
+    [getProgress, historyReady, mediaType, tmdbId, season, episode]
+  );
+
+  useEffect(() => {
+    if (resumedOnceRef.current) return;
+    const v = torrVideoRef.current;
+    if (!v || v.readyState < 1) return;
+    tryApplySavedResume(v);
+  }, [tryApplySavedResume]);
+
+  // Save the exact position when leaving the tab or page.
+  useEffect(() => {
+    const save = () => {
+      const v = torrVideoRef.current;
+      if (v && v.currentTime > 0) saveTorrentRef.current();
+    };
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') save();
+    };
+    // Capture phase: record the exact position before the provider's own
+    // bubble-phase pagehide/visibility handler flushes the outbox.
+    window.addEventListener('pagehide', save, { capture: true });
+    window.addEventListener('beforeunload', save, { capture: true });
+    document.addEventListener('visibilitychange', onVisibility, { capture: true });
+    return () => {
+      window.removeEventListener('pagehide', save, { capture: true });
+      window.removeEventListener('beforeunload', save, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibility, { capture: true });
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      const v = torrVideoRef.current;
+      if (v && v.currentTime > 0) saveTorrentRef.current();
+    },
+    []
+  );
 
   // Probe TorrServer candidates in parallel for fast connection check
   const checkTorrServer = useCallback(async (rawUrl: string) => {
@@ -546,6 +666,7 @@ export default function TorrentPlayer({
     setVoiceFilter('all');
     resumedOnceRef.current = false;
     pendingSeekRef.current = null;
+    resumePendingRef.current = 0;
 
     fetchTorrentsForMedia({
       mediaType,
@@ -1529,54 +1650,22 @@ export default function TorrentPlayer({
                   v.playbackRate = playbackRate;
 
                   if (pendingSeekRef.current && pendingSeekRef.current > 2) {
-                    v.currentTime = pendingSeekRef.current;
+                    const target = pendingSeekRef.current;
                     pendingSeekRef.current = null;
+                    resumePendingRef.current = target;
+                    lastTorrSecRef.current = target;
+                    v.currentTime = target;
                   } else if (!resumedOnceRef.current) {
-                    resumedOnceRef.current = true;
-                    const saved = getProgress(mediaType, tmdbId).entry;
-                    const sameEpisode =
-                      mediaType === 'movie' ||
-                      ((saved?.season || 1) === (season || 1) && (saved?.episode || 1) === (episode || 1));
-                    // Ignore old Watch.tsx 8% placeholder timestamps (e.g. 9:11 / 10:10) and estimated iframe entries
-                    const isLegacyEightPercentPlaceholder = Boolean(
-                      saved &&
-                        saved.duration &&
-                        saved.duration > 60 &&
-                        Math.abs(saved.seconds - Math.round(saved.duration * 0.08)) <= 1
-                    );
-                    if (
-                      saved &&
-                      !saved.isEstimated &&
-                      !isLegacyEightPercentPlaceholder &&
-                      !saved.finished &&
-                      saved.seconds > 15 &&
-                      sameEpisode
-                    ) {
-                      const safeTarget =
-                        Number.isFinite(v.duration) && v.duration > 30
-                          ? Math.min(saved.seconds, Math.max(0, v.duration - 10))
-                          : saved.seconds;
-                      if (safeTarget > 15) {
-                        v.currentTime = safeTarget;
-                        toast.info(`Продолжено с ${formatPlaybackTime(safeTarget)}`, {
-                          action: {
-                            label: 'С начала',
-                            onClick: () => {
-                              const playerEl = torrVideoRef.current;
-                              if (playerEl) {
-                                playerEl.currentTime = 0;
-                                setCurrentTime(0);
-                              }
-                            },
-                          },
-                        });
-                      }
-                    }
+                    tryApplySavedResume(v);
                   }
                 }}
                 onWaiting={() => setStreamBuffering(true)}
                 onSeeking={() => setStreamBuffering(true)}
-                onSeeked={() => setStreamBuffering(false)}
+                onSeeked={() => {
+                  setStreamBuffering(false);
+                  resumePendingRef.current = 0;
+                  handleTorrentVideoProgress(false, false, true);
+                }}
                 onLoadedData={() => setStreamBuffering(false)}
                 onCanPlay={() => setStreamBuffering(false)}
                 onPlay={() => {
@@ -1588,10 +1677,10 @@ export default function TorrentPlayer({
                   setIsPlaying(true);
                   kickHideTimer();
                 }}
-                onPause={() => {
+                onPause={event => {
                   setIsPlaying(false);
                   setShowControls(true);
-                  handleTorrentVideoProgress(false);
+                  if (!event.currentTarget.ended) handleTorrentVideoProgress(false, true);
                 }}
                 onPlaying={() => {
                   setStreamBuffering(false);
@@ -1647,7 +1736,8 @@ export default function TorrentPlayer({
                 onEnded={() => {
                   setIsPlaying(false);
                   setShowControls(true);
-                  handleTorrentVideoProgress(true);
+                  resumePendingRef.current = 0;
+                  handleTorrentVideoProgress(true, true);
                 }}
                 onError={() => {
                   if (gstCapable && !gstActive && !gstEscalatedRef.current) {

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { History, Play } from 'lucide-react';
 import { ChoiceMenu } from './ui/ChoiceMenu';
 import { createSourceSearch, mbps, type StreamChoices } from '@/services/sourceSearch';
+import { getResumeTarget, MIN_RESUME_SECONDS } from '@/services/playbackProgressService';
 import supabase from '@/lib/supabase';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { Button } from '@/components/ui/button';
@@ -221,7 +222,7 @@ export function PremiumPlayerFrame({
   onReady,
   onUnavailable,
 }: PremiumPlayerFrameProps) {
-  const { recordProgress } = usePlaybackProgress();
+  const { recordProgress, getProgress, historyReady } = usePlaybackProgress();
   const [player, setPlayer] = useState<Playback | null>(null);
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
@@ -232,7 +233,47 @@ export function PremiumPlayerFrame({
   const rate = selectedQuality && mbps(selectedQuality);
   const searchRef = useRef<ReturnType<typeof createSourceSearch> | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const didInitialResumeRef = useRef(false);
+  const resumeSentRef = useRef('');
+  const frameLoadedRef = useRef(false);
+  const lastMsgSecondsRef = useRef(0);
+  const historyReadyRef = useRef(historyReady);
+  historyReadyRef.current = historyReady;
+
+  // Where the film should continue from: the freshest position known on this
+  // device (local cache/outbox, which also receives the synced account history),
+  // falling back to the server's start_premium_playback value. While the
+  // account history is still loading we wait for it (the embed starts paused
+  // because of autoplay=0), so a stale local cache or the server value cannot
+  // win over the authoritative synced position.
+  let resumeAt = 0;
+  if (player && historyReady) {
+    const entry = getProgress(player.kind, player.id).entry;
+    const localApplies = Boolean(
+      entry &&
+        !entry.isEstimated &&
+        (player.kind === 'movie' ||
+          (Number(entry.season ?? 1) === Number(player.season ?? 1) &&
+            Number(entry.episode ?? 1) === Number(player.episode ?? 1)))
+    );
+    if (localApplies && entry) {
+      resumeAt = getResumeTarget(entry, {
+        kind: player.kind,
+        season: player.season,
+        episode: player.episode,
+      });
+    } else {
+      const serverSeconds = Math.floor(Number(player.seconds) || 0);
+      const runtime = runtimeSeconds && runtimeSeconds > 30 ? Math.floor(runtimeSeconds) : 0;
+      if (serverSeconds > MIN_RESUME_SECONDS) {
+        // Near the end of the film/episode (according to its TMDB runtime):
+        // start over instead of resuming at the credits.
+        const nearEnd = runtime > 0 && serverSeconds >= runtime - MIN_RESUME_SECONDS;
+        if (!nearEnd) resumeAt = serverSeconds;
+      }
+    }
+  }
+  const resumeAtRef = useRef(0);
+  resumeAtRef.current = resumeAt;
 
   const onEpisodeChangeRef = useRef(onEpisodeChange);
   onEpisodeChangeRef.current = onEpisodeChange;
@@ -248,7 +289,9 @@ export function PremiumPlayerFrame({
   const start = useCallback(
     async (s?: number, e?: number) => {
       const current = ++generation.current;
-      didInitialResumeRef.current = false;
+      resumeSentRef.current = '';
+      frameLoadedRef.current = false;
+      lastMsgSecondsRef.current = 0;
       setLoading(true);
       setNotice('');
       setPlayer(null);
@@ -318,7 +361,14 @@ export function PremiumPlayerFrame({
       }
       if (msgSeason !== player.season || msgEpisode !== player.episode) return;
 
-      if (msg.type === 'vidrift:state') { search.update(msg); return; }
+      if (msg.type === 'vidrift:state') {
+        const stateSeconds = Math.floor(Number(msg.currentTime));
+        if (Number.isFinite(stateSeconds) && stateSeconds >= 2) {
+          lastMsgSecondsRef.current = Math.max(lastMsgSecondsRef.current, stateSeconds);
+        }
+        search.update(msg);
+        return;
+      }
       if (msg.type === 'vidrift:wont-play') { search.failed(); return; }
       // Track every playback event of the embedded player. Auto-selection of a
       // Russian 1080p track may still be in progress or unavailable; that must
@@ -331,6 +381,7 @@ export function PremiumPlayerFrame({
       if (!finished && seconds === lastSeconds) return;
       ended = finished;
       lastSeconds = seconds;
+      lastMsgSecondsRef.current = seconds;
       const msgDuration = Number(msg.duration);
       recordProgressRef.current({
         kind: player.kind,
@@ -342,6 +393,7 @@ export function PremiumPlayerFrame({
         seconds,
         duration: Number.isFinite(msgDuration) && msgDuration > 0 ? msgDuration : runtimeSecondsRef.current,
         finished,
+        flushNow: finished || msg.type === 'vidrift:paused',
       });
     };
 
@@ -353,6 +405,21 @@ export function PremiumPlayerFrame({
       window.removeEventListener('message', receive);
     };
   }, [owner, player, start, posterPath]);
+
+  // Account history can arrive from Supabase a moment after the iframe loaded
+  // (e.g. fresh device): send the resume point as soon as it is known, unless
+  // playback has already moved on.
+  useEffect(() => {
+    if (!player || !historyReady || !frameLoadedRef.current) return;
+    if (resumeAt <= 0 || resumeSentRef.current === 'sent') return;
+    // The viewer already started watching/seeking from the beginning: do not
+    // yank the playback back later.
+    if (lastMsgSecondsRef.current >= 2) return;
+    const win = frame.current?.contentWindow;
+    if (!win) return;
+    resumeSentRef.current = 'sent';
+    win.postMessage({ type: 'vidrift:resume', currentTime: resumeAt }, VIDRIFT_ORIGIN);
+  }, [player, resumeAt, historyReady]);
 
   useEffect(() => () => { ++generation.current; }, []);
 
@@ -405,10 +472,15 @@ export function PremiumPlayerFrame({
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
             onLoad={() => {
+              frameLoadedRef.current = true;
               const win = frame.current?.contentWindow;
-              if (!didInitialResumeRef.current && player.seconds > 0) {
-                didInitialResumeRef.current = true;
-                win?.postMessage({ type: 'vidrift:resume', currentTime: player.seconds }, VIDRIFT_ORIGIN);
+              const target = resumeAtRef.current;
+              if (!historyReadyRef.current) {
+                // The effect below sends the resume point as soon as the
+                // synced account history has been applied.
+              } else if (target > 0 && resumeSentRef.current !== 'sent') {
+                resumeSentRef.current = 'sent';
+                win?.postMessage({ type: 'vidrift:resume', currentTime: target }, VIDRIFT_ORIGIN);
               }
               win?.postMessage({ type: 'vidrift:get-state' }, VIDRIFT_ORIGIN);
             }}

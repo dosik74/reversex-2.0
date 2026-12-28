@@ -12,6 +12,7 @@ import {
 import supabase from '@/lib/supabase';
 import {
   computeProgressPercent,
+  mergeRemoteProgress,
   normalizeKind,
   progressKey,
   readLocalProgressMap,
@@ -33,6 +34,8 @@ interface RecordProgressInput {
   duration?: number;
   finished?: boolean;
   isEstimated?: boolean;
+  /** Save to the account without waiting for the regular debounce (pause/seek/leave). */
+  flushNow?: boolean;
 }
 
 interface PlaybackProgressContextValue {
@@ -40,6 +43,8 @@ interface PlaybackProgressContextValue {
   userId: string | null;
   entries: PlaybackProgressEntry[];
   loadingHistory: boolean;
+  /** True once the session and (for signed-in users) the account history were loaded. */
+  historyReady: boolean;
   getProgress: (kind: 'movie' | 'series' | 'tv', tmdbId: number | string) => {
     entry: PlaybackProgressEntry | null;
     percent: number;
@@ -53,6 +58,7 @@ const PlaybackProgressContext = createContext<PlaybackProgressContextValue>({
   userId: null,
   entries: [],
   loadingHistory: false,
+  historyReady: false,
   getProgress: () => ({ entry: null, percent: 0 }),
   recordProgress: () => {},
   removeProgress: () => {},
@@ -61,6 +67,8 @@ const PlaybackProgressContext = createContext<PlaybackProgressContextValue>({
 
 /** How often playback position is pushed while watching. */
 const REMOTE_SAVE_INTERVAL_MS = 8000;
+/** Debounce before pushing a regular playback update to the account. */
+const REMOTE_PROGRESS_DELAY_MS = 4000;
 /** Minimum gap between automatic account refreshes on focus/visibility. */
 const SYNC_FOCUS_THROTTLE_MS = 15000;
 
@@ -116,16 +124,6 @@ function rowToEntry(row: RemoteRow, previous?: PlaybackProgressEntry): PlaybackP
   };
 }
 
-function keepMetadata(remote: PlaybackProgressEntry, local?: PlaybackProgressEntry): PlaybackProgressEntry {
-  if (!local) return remote;
-  return {
-    ...remote,
-    title: remote.title || local.title,
-    posterPath: remote.posterPath ?? local.posterPath,
-    duration: remote.duration ?? local.duration,
-  };
-}
-
 interface RemoteHistory {
   byKey: Map<string, PlaybackProgressEntry>;
 }
@@ -140,15 +138,18 @@ async function fetchRemoteHistory(uid: string): Promise<RemoteHistory | null> {
     .select(newColumns)
     .eq('user_id', uid)
     .order('updated_at', { ascending: false })
-    .limit(500);
+    .limit(500)
+    .abortSignal(AbortSignal.timeout(8000));
   if (result?.error) {
-    // Migration with poster_path/duration/is_estimated may not be applied yet.
+    // Migration with poster_path/duration/is_estimated may not be applied yet
+    // (or the first request timed out): fall back to the legacy columns.
     result = await supabase
       .from('playback_history')
       .select(legacyColumns)
       .eq('user_id', uid)
       .order('updated_at', { ascending: false })
-      .limit(500);
+      .limit(500)
+      .abortSignal(AbortSignal.timeout(5000));
   }
   if (result?.error || !Array.isArray(result?.data)) return null;
 
@@ -171,6 +172,7 @@ async function fetchRemoteHistory(uid: string): Promise<RemoteHistory | null> {
 export function PlaybackProgressProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyReady, setHistoryReady] = useState(false);
   const [progressMap, setProgressMap] = useState<Record<string, PlaybackProgressEntry>>(() =>
     readLocalProgressMap(null)
   );
@@ -364,8 +366,15 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
       mapRef.current = local;
       setProgressMap(local);
       setLoadingHistory(Boolean(uid));
-      if (!uid) return;
+      if (!uid) {
+        setHistoryReady(true);
+        return;
+      }
 
+      // Keys that already existed before this sync started. Progress first
+      // recorded while the account history is still loading (a fresh device
+      // starting the player at 0:00) must not shadow the saved position.
+      const priorKeys = new Set(Object.keys(local));
       try {
         const remote = await fetchRemoteHistory(uid);
         if (seq !== syncSeqRef.current || uid !== owner.current) return;
@@ -388,19 +397,14 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
               outbox.saves[key] = localEntry;
               continue;
             }
-            const pending = outbox.saves[key];
-            if (pending) {
-              if ((localEntry.updatedAt || 0) >= (remoteEntry.updatedAt || 0)) {
-                next[key] = localEntry;
-              } else {
-                // Another device saved newer progress; remote wins.
-                next[key] = keepMetadata(remoteEntry, localEntry);
-                dropPending.push(key);
-              }
-            } else {
-              // No unsynced local changes: the account copy is the source of truth.
-              next[key] = keepMetadata(remoteEntry, localEntry);
-            }
+            const merged = mergeRemoteProgress({
+              localEntry,
+              remoteEntry,
+              hasPendingSave: Boolean(outbox.saves[key]),
+              existedBeforeSync: priorKeys.has(key),
+            });
+            next[key] = merged.entry;
+            if (merged.dropPending) dropPending.push(key);
           }
 
           for (const [key, remoteEntry] of remote.byKey) {
@@ -422,6 +426,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
       } finally {
         if (seq === syncSeqRef.current && uid === owner.current) {
           setLoadingHistory(false);
+          setHistoryReady(true);
           lastSyncAtRef.current = Date.now();
         }
       }
@@ -568,7 +573,9 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
         outbox.saves[key] = nextEntry;
         writeOutbox(uid, outbox);
         scheduleFlush(
-          input.finished || input.isEstimated ? 0 : REMOTE_SAVE_INTERVAL_MS
+          input.finished || input.isEstimated || input.flushNow
+            ? 0
+            : REMOTE_PROGRESS_DELAY_MS
         );
       }
     },
@@ -619,6 +626,7 @@ export function PlaybackProgressProvider({ children }: { children: ReactNode }) 
         userId,
         entries,
         loadingHistory,
+        historyReady,
         getProgress,
         recordProgress,
         removeProgress,

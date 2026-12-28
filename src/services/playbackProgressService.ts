@@ -50,6 +50,113 @@ export function computeProgressPercent(entry: PlaybackProgressEntry | null | und
   return Math.min(98, Math.max(3, Math.round((entry.seconds / duration) * 100)));
 }
 
+/** Positions up to this many seconds are treated as "from the beginning". */
+export const MIN_RESUME_SECONDS = 15;
+
+/**
+ * Returns the second playback should resume from, or 0 when starting from the
+ * beginning is the right behaviour (no/estimated/finished entry, another
+ * episode, too close to the start/end). Shared by all in-page players so that
+ * YouTube-style resume works equally on every device.
+ */
+export function getResumeTarget(
+  entry: PlaybackProgressEntry | null | undefined,
+  opts: {
+    kind: PlaybackKind;
+    season?: number;
+    episode?: number;
+    duration?: number | null;
+    minSeconds?: number;
+  }
+): number {
+  if (!entry || entry.isEstimated || entry.finished) return 0;
+  if (opts.kind === 'tv') {
+    const savedSeason = Number(entry.season ?? 1);
+    const savedEpisode = Number(entry.episode ?? 1);
+    if (savedSeason !== Number(opts.season ?? 1) || savedEpisode !== Number(opts.episode ?? 1)) {
+      return 0;
+    }
+  }
+  const seconds = Math.floor(Number(entry.seconds) || 0);
+  const min = opts.minSeconds ?? MIN_RESUME_SECONDS;
+  if (seconds <= min) return 0;
+  const duration =
+    opts.duration && Number.isFinite(opts.duration) && opts.duration > 30
+      ? opts.duration
+      : entry.duration && entry.duration > 30
+      ? entry.duration
+      : 0;
+  if (duration > 0) {
+    // Watched to the credits: start over instead of resuming at the very end.
+    if (seconds >= duration - min) return 0;
+    return Math.min(seconds, Math.floor(duration - 10));
+  }
+  return seconds;
+}
+
+function samePlaybackEpisode(a: PlaybackProgressEntry, b: PlaybackProgressEntry): boolean {
+  if (a.kind !== 'tv') return true;
+  return (
+    Number(a.season ?? 1) === Number(b.season ?? 1) &&
+    Number(a.episode ?? 1) === Number(b.episode ?? 1)
+  );
+}
+
+export function keepProgressMetadata(
+  remote: PlaybackProgressEntry,
+  local?: PlaybackProgressEntry | null
+): PlaybackProgressEntry {
+  if (!local) return remote;
+  return {
+    ...remote,
+    title: remote.title || local.title,
+    posterPath: remote.posterPath ?? local.posterPath,
+    duration: remote.duration ?? local.duration,
+  };
+}
+
+/**
+ * Decides which copy of a title's progress wins when the synced account
+ * history arrives. Keeps a fresh device (or an episode auto-mounted while the
+ * history was still loading) from overwriting the account's saved position,
+ * while still letting genuinely newer offline progress win.
+ */
+export function mergeRemoteProgress(args: {
+  localEntry: PlaybackProgressEntry;
+  remoteEntry: PlaybackProgressEntry;
+  hasPendingSave: boolean;
+  existedBeforeSync: boolean;
+}): { entry: PlaybackProgressEntry; dropPending: boolean } {
+  const { localEntry, remoteEntry, hasPendingSave, existedBeforeSync } = args;
+  const sameEpisode = samePlaybackEpisode(localEntry, remoteEntry);
+  const remoteIsReal =
+    !remoteEntry.isEstimated && (remoteEntry.seconds > 0 || Boolean(remoteEntry.finished));
+  // A position first recorded while the account history was still loading
+  // (before the app knew what was saved on the account) must not shadow the
+  // account's episode/progress: e.g. the default season 1 episode 1
+  // auto-mounted for a moment before redirecting to the episode watched on
+  // another device.
+  const localIsBlind = hasPendingSave && !existedBeforeSync;
+  const remoteWinsBlind = sameEpisode ? remoteIsReal : remoteIsReal || Boolean(remoteEntry.isEstimated);
+  // An "opened in player" placeholder must never erase real saved progress of
+  // the same episode.
+  const localIsPlaceholder =
+    hasPendingSave && Boolean(localEntry.isEstimated) && sameEpisode && remoteIsReal;
+
+  if ((localIsBlind && remoteWinsBlind) || localIsPlaceholder) {
+    return { entry: keepProgressMetadata(remoteEntry, localEntry), dropPending: hasPendingSave };
+  }
+  if (hasPendingSave) {
+    if ((localEntry.updatedAt || 0) >= (remoteEntry.updatedAt || 0)) {
+      return { entry: localEntry, dropPending: false };
+    }
+    // Another device saved newer progress; remote wins.
+    return { entry: keepProgressMetadata(remoteEntry, localEntry), dropPending: true };
+  }
+  // No unsynced local changes: the account copy is the source of truth.
+  return { entry: keepProgressMetadata(remoteEntry, localEntry), dropPending: false };
+}
+
 export function formatPlaybackTime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);

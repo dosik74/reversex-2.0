@@ -22,7 +22,7 @@
     "test:music:coverage": "node tests/music-coverage.mjs",
     "test:activity": "node tests/activity.mjs",
     "test:lists": "node tests/custom-lists.mjs",
-    "test:playback": "node tests/playback-sync.mjs"
+    "test:playback": "node tests/playback-sync.mjs && node tests/playback-resume.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.0.1",
