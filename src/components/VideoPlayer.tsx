@@ -20,6 +20,7 @@ interface VideoPlayerProps {
   season?: number;
   episode?: number;
   posterUrl?: string;
+  posterPath?: string | null;
   isAnimeHint?: boolean;
   premium?: boolean;
   strict?: boolean;
@@ -39,6 +40,7 @@ export default function VideoPlayer({
   season,
   episode,
   posterUrl,
+  posterPath,
   isAnimeHint,
   premium,
   strict = false,
@@ -283,6 +285,7 @@ export default function VideoPlayer({
       kind: mediaType,
       tmdbId,
       title,
+      posterPath,
       season: mediaType === 'series' ? season : 0,
       episode: mediaType === 'series' ? episode : 0,
       seconds: sec,

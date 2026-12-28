@@ -201,6 +201,7 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   owner: string;
   season?: number;
   episode?: number;
+  posterPath?: string | null;
   runtimeSeconds?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
   onReady?: () => void;
@@ -214,6 +215,7 @@ export function PremiumPlayerFrame({
   title,
   season,
   episode,
+  posterPath,
   runtimeSeconds,
   onEpisodeChange,
   onReady,
@@ -225,7 +227,6 @@ export function PremiumPlayerFrame({
   const [loading, setLoading] = useState(true);
   const [match, setMatch] = useState<{ audio: string; quality: string } | null>(null);
   const generation = useRef(0);
-  const pendingSave = useRef(Promise.resolve());
   const [choices, setChoices] = useState<StreamChoices>();
   const selectedQuality = choices?.quality.find(item => item.value === choices.currentQuality);
   const rate = selectedQuality && mbps(selectedQuality);
@@ -252,7 +253,6 @@ export function PremiumPlayerFrame({
       setNotice('');
       setPlayer(null);
       setMatch(null);
-      await pendingSave.current;
       const { data, error } = await supabase.rpc('start_premium_playback', {
         p_kind: kind,
         p_id: id,
@@ -320,7 +320,10 @@ export function PremiumPlayerFrame({
 
       if (msg.type === 'vidrift:state') { search.update(msg); return; }
       if (msg.type === 'vidrift:wont-play') { search.failed(); return; }
-      if (!confirmed || !['vidrift:progress', 'vidrift:paused', 'vidrift:ended'].includes(msg.type)) return;
+      // Track every playback event of the embedded player. Auto-selection of a
+      // Russian 1080p track may still be in progress or unavailable; that must
+      // never stop watch history from being saved.
+      if (!['vidrift:progress', 'vidrift:paused', 'vidrift:ended'].includes(msg.type)) return;
       const finished = msg.type === 'vidrift:ended';
       const seconds = finished ? lastSeconds : Math.floor(Number(msg.currentTime));
       if (!Number.isSafeInteger(seconds) || seconds < 0 || (!finished && seconds === 0 && lastSeconds > 0)) return;
@@ -333,31 +336,13 @@ export function PremiumPlayerFrame({
         kind: player.kind,
         tmdbId: player.id,
         title: player.title,
+        posterPath,
         season: msgSeason,
         episode: msgEpisode,
         seconds,
         duration: Number.isFinite(msgDuration) && msgDuration > 0 ? msgDuration : runtimeSecondsRef.current,
         finished,
       });
-      const revision = generation.current;
-      pendingSave.current = pendingSave.current
-        .then(async () => {
-          const { data } = await supabase.auth.getSession();
-          if (data.session?.user.id !== owner) return;
-          const { error } = await supabase.rpc('save_premium_progress', {
-            p_kind: player.kind,
-            p_id: player.id,
-            p_title: player.title,
-            p_season: msgSeason,
-            p_episode: msgEpisode,
-            p_seconds: seconds,
-            p_finished: finished,
-          });
-          if (error) throw error;
-        })
-        .catch(() => {
-          if (generation.current === revision) setNotice('Не удалось сохранить позицию просмотра.');
-        });
     };
 
     window.addEventListener('message', receive);
@@ -367,7 +352,7 @@ export function PremiumPlayerFrame({
       window.clearInterval(poll);
       window.removeEventListener('message', receive);
     };
-  }, [owner, player, start]);
+  }, [owner, player, start, posterPath]);
 
   useEffect(() => () => { ++generation.current; }, []);
 

@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Play, Trash2 } from 'lucide-react';
-import { useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import {
   buildWatchPath,
@@ -125,10 +124,11 @@ export function ContinueWatchCard({ entry, onRemove }: ContinueWatchCardProps) {
 }
 
 export default function ContinueWatchingSection() {
-  const { owner, checked } = useCanWatchPremium();
-  const { entries } = usePlaybackProgress();
+  const { entries, userId } = usePlaybackProgress();
 
-  if (!checked || !owner) return null;
+  // Guests only see this section when they already watched something on this
+  // device; signed-in users always get it, with history synced to the account.
+  if (!userId && entries.length === 0) return null;
 
   const recentThree = entries.slice(0, 3);
 
@@ -138,7 +138,9 @@ export default function ContinueWatchingSection() {
         <div>
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Продолжить просмотр</h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Последние 3 просмотренных тайтла с сохранением позиции
+            {userId
+              ? 'Последние 3 просмотренных тайтла — история синхронизирована с аккаунтом'
+              : 'Последние 3 просмотренных тайтла на этом устройстве — войдите, чтобы синхронизировать с аккаунтом'}
           </p>
         </div>
         <Link

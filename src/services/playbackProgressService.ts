@@ -14,6 +14,13 @@ export interface PlaybackProgressEntry {
   updatedAt: number;
 }
 
+export interface PlaybackOutbox {
+  /** Latest unsaved progress snapshot per title (`progressKey`) */
+  saves: Record<string, PlaybackProgressEntry>;
+  /** Titles removed locally that still have to be removed from the account */
+  deletes: Record<string, { kind: PlaybackKind; tmdbId: number }>;
+}
+
 export function normalizeKind(kind: 'movie' | 'series' | 'tv'): PlaybackKind {
   return kind === 'movie' ? 'movie' : 'tv';
 }
@@ -54,9 +61,13 @@ export function formatPlaybackTime(seconds: number): string {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
+export function localProgressStorageKey(userId?: string | null): string {
+  return `rx-playback-progress:${userId || 'guest'}`;
+}
+
 export function readLocalProgressMap(userId?: string | null): Record<string, PlaybackProgressEntry> {
   try {
-    const raw = localStorage.getItem(`rx-playback-progress:${userId || 'guest'}`);
+    const raw = localStorage.getItem(localProgressStorageKey(userId));
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -70,7 +81,37 @@ export function writeLocalProgressMap(
   map: Record<string, PlaybackProgressEntry>
 ) {
   try {
-    localStorage.setItem(`rx-playback-progress:${userId || 'guest'}`, JSON.stringify(map));
+    localStorage.setItem(localProgressStorageKey(userId), JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function outboxStorageKey(userId: string): string {
+  return `rx-playback-outbox:${userId}`;
+}
+
+export function readOutbox(userId?: string | null): PlaybackOutbox {
+  const empty: PlaybackOutbox = { saves: {}, deletes: {} };
+  if (!userId) return empty;
+  try {
+    const raw = localStorage.getItem(outboxStorageKey(userId));
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw);
+    return {
+      saves:
+        parsed && parsed.saves && typeof parsed.saves === 'object' ? parsed.saves : {},
+      deletes:
+        parsed && parsed.deletes && typeof parsed.deletes === 'object' ? parsed.deletes : {},
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function writeOutbox(userId: string, outbox: PlaybackOutbox) {
+  try {
+    localStorage.setItem(outboxStorageKey(userId), JSON.stringify(outbox));
   } catch {
     // ignore storage errors
   }

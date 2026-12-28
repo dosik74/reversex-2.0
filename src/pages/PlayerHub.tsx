@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Film, Play, RefreshCw, Search, Tv } from 'lucide-react';
+import { Film, RefreshCw, Search, Tv } from 'lucide-react';
 import { ContinueWatchCard } from '@/components/ContinueWatchingSection';
-import { useCanWatchPremium } from '@/components/PremiumWatch';
 import { Input } from '@/components/ui/input';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { computeProgressPercent } from '@/services/playbackProgressService';
@@ -12,8 +11,7 @@ type StatusFilter = 'all' | 'in_progress' | 'finished';
 type SortOrder = 'recent' | 'title' | 'progress';
 
 export default function PlayerHub() {
-  const { owner, checked } = useCanWatchPremium();
-  const { entries, loadingHistory, removeProgress, refreshHistory } = usePlaybackProgress();
+  const { userId, entries, loadingHistory, removeProgress, refreshHistory } = usePlaybackProgress();
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -51,44 +49,6 @@ export default function PlayerHub() {
     return list;
   }, [entries, typeFilter, statusFilter, search, sortOrder]);
 
-  if (!checked) {
-    return (
-      <div className="container mx-auto px-4 py-16 text-center text-sm text-muted-foreground">
-        Проверяем доступ к плееру…
-      </div>
-    );
-  }
-
-  if (!owner) {
-    return (
-      <div className="container mx-auto max-w-2xl px-4 py-16">
-        <div className="rounded-3xl border border-white/[0.08] bg-card/60 p-8 text-center space-y-4">
-          <div className="mx-auto w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center">
-            <Play className="w-6 h-6 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold">Раздел «Плеер» доступен для премиум-аккаунтов</h1>
-          <p className="text-sm text-muted-foreground">
-            Здесь хранится полная история всех просмотренных фильмов, сериалов и аниме с быстрым продолжением просмотра и фильтрами.
-          </p>
-          <div className="flex justify-center gap-3 pt-2">
-            <Link
-              to="/movies"
-              className="rounded-full bg-white text-black px-5 py-2 text-xs font-bold hover:bg-white/90 transition"
-            >
-              Перейти к фильмам
-            </Link>
-            <Link
-              to="/series"
-              className="rounded-full border border-white/15 px-5 py-2 text-xs font-semibold hover:bg-white/10 transition"
-            >
-              Перейти к сериалам
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8 space-y-6">
       {/* Header */}
@@ -109,6 +69,20 @@ export default function PlayerHub() {
           <span>Обновить</span>
         </button>
       </div>
+
+      {!userId && (
+        <div className="rounded-2xl border border-white/[0.08] bg-card/60 p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span className="text-muted-foreground">
+            Вы не в аккаунте — история хранится только на этом устройстве.
+          </span>
+          <Link
+            to="/auth"
+            className="rounded-full bg-white text-black px-4 py-2 text-xs font-bold hover:bg-white/90 transition"
+          >
+            Войти для синхронизации
+          </Link>
+        </div>
+      )}
 
       {/* Filters toolbar */}
       <div className="rounded-2xl border border-white/[0.08] bg-card/60 p-4 space-y-3">

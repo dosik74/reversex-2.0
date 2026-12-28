@@ -303,9 +303,12 @@ export default function Watch({ mediaType }: WatchProps) {
     return `Запасной: Торрент (${parts.join(' · ')})`;
   }, [bestMovieTorrent]);
 
-  // Record lightweight visual marker ONLY when watching via external iframe backup players (never fabricates fake resume seconds!)
+  // Record a lightweight "opened in player" marker for players whose playback
+  // position cannot be read in-page (external iframes, embedded Vidrift before
+  // its first progress event). It is saved to the account as well and never
+  // overwrites real saved progress.
   useEffect(() => {
-    if (!details || !Number.isFinite(contentId) || contentId <= 0 || (playerMode !== 'backup' && !selected && !(showKodik && kodikQuery.data))) return;
+    if (!details || !Number.isFinite(contentId) || contentId <= 0) return;
     const timer = window.setTimeout(() => {
       const current = getProgress(mediaType, contentId);
       const epNum = mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : 0;
@@ -313,7 +316,10 @@ export default function Watch({ mediaType }: WatchProps) {
       const runtimeSec =
         (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60;
 
-      if (!current.entry || (mediaType === 'series' && current.entry.episode !== epNum)) {
+      const sameEpisode =
+        mediaType === 'movie' ||
+        (Number(current.entry?.season ?? 1) === sNum && Number(current.entry?.episode ?? 1) === epNum);
+      if (!current.entry || !sameEpisode) {
         recordProgress({
           kind: mediaType,
           tmdbId: contentId,
@@ -327,9 +333,9 @@ export default function Watch({ mediaType }: WatchProps) {
           isEstimated: true,
         });
       }
-    }, 8000);
+    }, 6000);
     return () => window.clearTimeout(timer);
-  }, [details, contentId, mediaType, playerMode, selected, showKodik, kodikQuery.data, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
+  }, [details, contentId, mediaType, activeSeasonNumber, activeEpisode?.episode_number, activeEpisode?.runtime, activeEpisodeNumber, getProgress, recordProgress]);
 
   const commentTargetId = useMemo(() => {
     if (mediaType === 'movie') return contentId;
@@ -631,6 +637,7 @@ export default function Watch({ mediaType }: WatchProps) {
                         originalTitle={details.original_title}
                         year={releaseYear}
                         posterUrl={backdropUrl || undefined}
+                        posterPath={details.poster_path}
                         isAnimeHint={false}
                         preloadedResolution={movieSourcesQuery.data}
                         preloadedLoading={false}
@@ -686,6 +693,7 @@ export default function Watch({ mediaType }: WatchProps) {
                       originalTitle={details.original_title}
                       year={releaseYear}
                       posterUrl={backdropUrl || undefined}
+                      posterPath={details.poster_path}
                       preloadedResolution={movieSourcesQuery.data}
                       onOpenTorrents={() => setPrimaryOverride('torrents')}
                       torrentFallbackLabel={torrentFallbackLabel}
@@ -699,6 +707,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   kind={mediaType === 'movie' ? 'movie' : 'tv'}
                   id={contentId}
                   title={details.title}
+                  posterPath={details.poster_path}
                   season={mediaType === 'series' ? activeSeasonNumber : undefined}
                   episode={
                     mediaType === 'series'
@@ -738,6 +747,7 @@ export default function Watch({ mediaType }: WatchProps) {
                       ? `https://image.tmdb.org/t/p/w780${activeEpisode.still_path}`
                       : backdropUrl || undefined
                   }
+                  posterPath={details.poster_path}
                   isAnimeHint={isAnimeHint}
                   preloadedResolution={isSmartMoviePrimary ? movieSourcesQuery.data : undefined}
                   preloadedLoading={isSmartMoviePrimary ? movieSourcesQuery.isLoading : undefined}
