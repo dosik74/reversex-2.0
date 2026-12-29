@@ -99,33 +99,57 @@ async function findShikimoriId({ title, originalTitle, year, season, type }) {
   }
   queries.push(...candidates);
 
-  for (const q of queries) {
+  // Later seasons are usually separate records with suffixed names
+  // ("Jujutsu Kaisen 2nd Season", "Jujutsu Kaisen: Shimetsu Kaiyuu"):
+  // strict title matching only ever finds the first season, so for
+  // season>1 also accept franchise-prefix matches and rank by explicit
+  // season token (3 / iii / 3rd), then by aired recency. Exact-base names
+  // (the first-season record) are penalised in that case.
+  const seasonNum = Number(season || 1);
+  const roman = { 2: 'ii', 3: 'iii', 4: 'iv', 5: 'v', 6: 'vi' }[seasonNum];
+  const hasSeasonToken = (names) => {
+    if (seasonNum <= 1) return false;
+    return names.some((n) => normalizeTitle(n).split(' ').some((tok) =>
+      tok === String(seasonNum) || tok === roman || new RegExp(`^${seasonNum}(st|nd|rd|th)$`).test(tok)));
+  };
+  const franchiseMatch = (c, n) => {
+    if (titlesMatch(c, n)) return true;
+    if (seasonNum <= 1) return false;
+    const itemTokens = new Set(normalizeTitle(n).split(' '));
+    const candidateTokens = normalizeTitle(c).split(' ').filter((w) => w.length > 2);
+    return candidateTokens.length > 0 && candidateTokens.every((w) => itemTokens.has(w));
+  };
+
+  const results = await Promise.all([...new Set(queries)].map(async (q) => {
     const data = await fetchJson(
       `https://shikimori.one/api/animes?search=${encodeURIComponent(q)}&limit=6`,
       { headers: { 'User-Agent': 'ReverseX/2.0' } },
       4000
     );
-    if (!Array.isArray(data) || data.length === 0) continue;
+    return Array.isArray(data) ? data : [];
+  }));
 
-    const scored = data
-      .map((item) => {
-        if (['pv', 'cm', 'music'].includes(item.kind)) return null;
-        const names = [item.name, item.russian].filter(Boolean);
-        const matched = candidates.some((c) => names.some((n) => titlesMatch(c, n)));
-        if (!matched) return null;
-        let score = 10;
-        if (type === 'movie' && item.kind === 'movie') score += 5;
-        if (type === 'series' && item.kind === 'tv') score += 6;
-        if (year && item.aired_on && String(item.aired_on).startsWith(String(year))) score += 4;
-        if (season > 1 && names.some((n) => new RegExp(`\\b${season}\\b`).test(n))) score += 6;
-        return { id: item.id, score };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.score - a.score);
+  const scored = results.flat()
+    .map((item) => {
+      if (['pv', 'cm', 'music'].includes(item.kind)) return null;
+      const names = [item.name, item.russian].filter(Boolean);
+      if (!candidates.some((c) => names.some((n) => franchiseMatch(c, n)))) return null;
+      let score = 10;
+      if (type === 'movie' && item.kind === 'movie') score += 5;
+      if (type === 'series' && item.kind === 'tv') score += 6;
+      const airedYear = item.aired_on ? Number(String(item.aired_on).slice(0, 4)) : 0;
+      if (year && airedYear === Number(year)) score += 4;
+      if (seasonNum > 1) {
+        if (hasSeasonToken(names)) score += 12;
+        else if (airedYear && year && airedYear > Number(year)) score += Math.min(6, airedYear - Number(year));
+        if (names.some((n) => candidates.some((c) => normalizeTitle(n) === normalizeTitle(c)))) score -= 4;
+      }
+      return { id: String(item.id), score, airedYear };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score || b.airedYear - a.airedYear);
 
-    if (scored[0]?.id) return String(scored[0].id);
-  }
-  return null;
+  return scored[0]?.id ?? null;
 }
 
 async function fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, token = null, shikimoriId = null }) {
@@ -438,10 +462,26 @@ async function findAnimeGoAnime({ title, originalTitle, year, season }) {
   const scored = [];
   for (const found of searches.flat()) {
     const names = [found.item.title, found.item.originalTitle].filter(Boolean);
-    if (!candidates.some((c) => names.some((n) => titlesMatch(c, n)))) continue;
+    const seasonNum = Number(season || 1);
+    const franchiseMatch = (c, n) => {
+      if (titlesMatch(c, n)) return true;
+      if (seasonNum <= 1) return false;
+      const itemTokens = new Set(normalizeTitle(n).split(' '));
+      const candidateTokens = normalizeTitle(c).split(' ').filter((w) => w.length > 2);
+      return candidateTokens.length > 0 && candidateTokens.every((w) => itemTokens.has(w));
+    };
+    if (!candidates.some((c) => names.some((n) => franchiseMatch(c, n)))) continue;
     let score = 10 - found.queryIdx - found.baseIdx * 0.1;
-    if (year && found.item.year && String(found.item.year) === String(year)) score += 4;
-    if (season > 1 && names.some((n) => new RegExp("(^|[^0-9])" + season + "([^0-9]|$)").test(n))) score += 6;
+    const itemYear = found.item.year ? Number(found.item.year) : 0;
+    if (year && itemYear === Number(year)) score += 4;
+    if (seasonNum > 1) {
+      const roman = { 2: 'ii', 3: 'iii', 4: 'iv', 5: 'v', 6: 'vi' }[seasonNum];
+      const hasSeasonToken = names.some((n) => normalizeTitle(n).split(' ').some((tok) =>
+        tok === String(seasonNum) || tok === roman || new RegExp(`^${seasonNum}(st|nd|rd|th)$`).test(tok)));
+      if (hasSeasonToken) score += 12;
+      else if (itemYear && year && itemYear > Number(year)) score += Math.min(6, itemYear - Number(year));
+      if (names.some((n) => candidates.some((c) => normalizeTitle(n) === normalizeTitle(c)))) score -= 4;
+    }
     scored.push({ ...found, score });
   }
   scored.sort((a, b) => b.score - a.score);

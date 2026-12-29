@@ -361,18 +361,39 @@ async function findShikimoriIdDirect(query: MediaQuery): Promise<string | null> 
     );
     return Array.isArray(data) ? data : [];
   }));
+  // Mirror of the server scoring: later seasons are separate records with
+  // suffixed names, so strict matching alone always finds season 1.
+  const seasonNum = Number(query.season || 1);
+  const roman = ({ 2: 'ii', 3: 'iii', 4: 'iv', 5: 'v', 6: 'vi' } as Record<number, string>)[seasonNum];
+  const hasSeasonToken = (names: string[]) => {
+    if (seasonNum <= 1) return false;
+    return names.some((n) => normalizeTitle(n).split(' ').some((tok) =>
+      tok === String(seasonNum) || tok === roman || new RegExp(`^${seasonNum}(st|nd|rd|th)$`).test(tok)));
+  };
+  const franchiseMatch = (c: string, n: string) => {
+    if (titlesMatch(c, n)) return true;
+    if (seasonNum <= 1) return false;
+    const itemTokens = new Set(normalizeTitle(n).split(' '));
+    const candidateTokens = normalizeTitle(c).split(' ').filter((w) => w.length > 2);
+    return candidateTokens.length > 0 && candidateTokens.every((w) => itemTokens.has(w));
+  };
   const scored = results.flat().map((item) => {
     if (['pv', 'cm', 'music'].includes(String(item.kind || ''))) return null;
     const names = [item.name, item.russian].filter((v): v is string => Boolean(v));
-    if (!candidates.some((c) => names.some((n) => titlesMatch(c, n)))) return null;
+    if (!candidates.some((c) => names.some((n) => franchiseMatch(c, n)))) return null;
     let score = 10;
     if (query.mediaType === 'series' && item.kind === 'tv') score += 6;
     if (query.mediaType === 'movie' && item.kind === 'movie') score += 5;
-    if (query.year && item.aired_on && String(item.aired_on).startsWith(String(query.year))) score += 4;
-    if ((query.season ?? 1) > 1 && names.some((n) => n.split(/[^\p{L}\p{N}]+/u).includes(String(query.season)))) score += 6;
-    return { id: String(item.id), score };
-  }).filter((x): x is { id: string; score: number } => Boolean(x));
-  scored.sort((a, b) => b.score - a.score);
+    const airedYear = item.aired_on ? Number(String(item.aired_on).slice(0, 4)) : 0;
+    if (query.year && airedYear === Number(query.year)) score += 4;
+    if (seasonNum > 1) {
+      if (hasSeasonToken(names)) score += 12;
+      else if (airedYear && query.year && airedYear > Number(query.year)) score += Math.min(6, airedYear - Number(query.year));
+      if (names.some((n) => candidates.some((c) => normalizeTitle(n) === normalizeTitle(c)))) score -= 4;
+    }
+    return { id: String(item.id), score, airedYear };
+  }).filter((x): x is { id: string; score: number; airedYear: number } => Boolean(x));
+  scored.sort((a, b) => b.score - a.score || b.airedYear - a.airedYear);
   return scored[0]?.id ?? null;
 }
 

@@ -224,3 +224,34 @@ test('CVH resolves via Shikimori id + plapi playlist without AnimeGO pages', asy
   assert.equal(result.sources[0].translation, 'AniLibria');
   assert.equal(result.sources[0].url, 'https://animego.me/cdn-iframe/2167/1/2?dubbing=AniLibria');
 });
+
+test('CVH season 3 picks the sequel Shikimori record, not season 1', async t => {
+  const catalog = [
+    { id: 40748, name: 'Jujutsu Kaisen', russian: 'Магическая битва', kind: 'tv', aired_on: '2020-10-03' },
+    { id: 51009, name: 'Jujutsu Kaisen 2nd Season', russian: 'Магическая битва 2', kind: 'tv', aired_on: '2023-07-06' },
+    { id: 57658, name: 'Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen', russian: 'Магическая битва: Казнь', kind: 'tv', aired_on: '2026-01-09' },
+  ];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const u = new URL(url);
+    if (u.host === 'shikimori.one' && u.pathname === '/api/animes') return Response.json(catalog);
+    if (u.host === 'plapi.cdnvideohub.com') {
+      assert.equal(u.searchParams.get('id'), '57658');
+      return Response.json({
+        items: [
+          { season: 3, episode: 1, voiceStudio: 'AniDUB', voiceType: 'Дубляж', vkId: '111' },
+          { season: 3, episode: 1, voiceStudio: 'AniLibria', voiceType: 'Дубляж', vkId: '999' },
+        ],
+      });
+    }
+    throw Error('unexpected url ' + url);
+  });
+  const query = new URLSearchParams({
+    type: 'series', isAnime: '1', provider: 'cvh', tmdbId: '95479', title: 'Магическая битва',
+    originalTitle: 'Jujutsu Kaisen', year: '2020', season: '3', episode: '1',
+  });
+  const result = await handler({ url: '/api/russian-players?' + query }, { setHeader() {}, end: JSON.parse });
+  assert.equal(result.sources.length, 1);
+  assert.equal(result.sources[0].id, 'cvh-57658');
+  assert.equal(result.sources[0].url, 'https://animego.me/cdn-iframe/57658/3/1?dubbing=AniLibria');
+  assert.equal(result.sources[0].cvhVideoId, '999');
+});

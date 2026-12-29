@@ -1,5 +1,5 @@
 import { useActivityTitle } from '@/hooks/useAnalytics';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
@@ -38,7 +38,9 @@ export default function Watch({ mediaType }: WatchProps) {
   const parsedSeason = seasonParam ? Math.max(0, Number(seasonParam)) : undefined;
   const parsedEpisode = episodeParam ? Math.max(1, Number(episodeParam)) : undefined;
 
-  const [showAllEpisodes, setShowAllEpisodes] = useState(false);
+  const [openPanel, setOpenPanel] = useState<'season' | 'player' | 'episodes' | null>(null);
+  const togglePanel = (id: 'season' | 'player' | 'episodes') =>
+    setOpenPanel((prev) => (prev === id ? null : id));
   type Mode = 'primary' | 'torrents' | 'backup' | 'vidrift' | 'cvh' | 'kodik' | PreferredPlayer;
   const [manualChoice, setManualChoice] = useState<{key: string; mode: Mode}>();
   const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
@@ -230,6 +232,9 @@ export default function Watch({ mediaType }: WatchProps) {
   useEffect(() => { setManualChoice(prev => prev?.key === modeKey ? prev : undefined); }, [modeKey]);
   const playerMode = manualChoice?.key === modeKey ? manualChoice.mode : 'primary';
   const setPlayerMode = (mode:Mode) => setManualChoice({key:modeKey,mode});
+  // Accordion panels close themselves once a choice navigates or switches.
+  useEffect(() => { setOpenPanel(null); }, [activeSeasonNumber, episodeNumber]);
+  useEffect(() => { setOpenPanel((prev) => (prev === 'player' ? null : prev)); }, [playerMode]);
   const showKodik = animeSeries && playerMode === 'kodik';
   const showCvh = animeSeries && (playerMode === 'primary' || playerMode === 'cvh');
   const showAnimePlayer = animeSeries && (playerMode === 'primary' || playerMode === 'cvh' || playerMode === 'kodik');
@@ -450,6 +455,35 @@ export default function Watch({ mediaType }: WatchProps) {
   const displayedSeasonEpisodes =
     episodesBySeason.get(selectedSeasonTab) || currentSeasonEpisodes;
 
+  const panel = (id: 'season' | 'player' | 'episodes', children: ReactNode) => (
+    <div
+      style={{ display: 'grid', gridTemplateRows: openPanel === id ? '1fr' : '0fr', opacity: openPanel === id ? 1 : 0 }}
+      className="overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none"
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+  const chevron = (id: 'season' | 'player' | 'episodes') => (
+    <span aria-hidden className={`inline-block text-[11px] leading-none transition-transform duration-300 motion-reduce:transition-none ${openPanel === id ? 'rotate-180' : ''}`}>▾</span>
+  );
+  const mainControlClass = 'min-h-11 rounded-full border border-white/15 bg-white/[0.04] px-4 text-sm font-semibold text-zinc-100 inline-flex items-center gap-2 hover:bg-white/[0.08] transition-colors';
+  const mainControlActiveClass = 'min-h-11 rounded-full border border-white bg-white px-4 text-sm font-semibold text-black inline-flex items-center gap-2 transition-colors';
+  const currentSeasonLabel = activeSeasonNumber > 0
+    ? `Сезон ${activeSeasonNumber}${mergedSeasonLabel(contentId, activeSeasonNumber) ? ` · ${mergedSeasonLabel(contentId, activeSeasonNumber)}` : ''}`
+    : 'Спецвыпуски';
+  const playerButtonLabel =
+    playerMode === 'torrents' ? 'Торренты' :
+    animeSeries ? (
+      playerMode === 'cvh' ? 'CVH' :
+      playerMode === 'kodik' ? 'Kodik' :
+      playerMode === 'backup' ? 'Другие плееры' :
+      preferredMode ? (playerNames as Record<string, string>)[playerMode] :
+      cvhQuery.data ? 'CVH' : kodikQuery.data ? 'Kodik' : 'CVH'
+    ) :
+    playerMode === 'backup' ? 'Другие плееры' :
+    selected ? playerNames[selected.provider] :
+    premiumOwner ? 'Автопоиск RU 1080p+' : 'Основной плеер';
+
   return (
     <div className="relative min-h-screen overflow-x-hidden pb-16 font-ui">
       {/* Side & full-page atmospheric artwork backdrop */}
@@ -517,41 +551,67 @@ export default function Watch({ mediaType }: WatchProps) {
             </Link>
           </div>
 
-          {/* Season switcher above the player: сезоны не должны прятаться в списке серий под плеером */}
-          {mediaType === 'series' && seasons.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Сезоны">
-              {seasons.map((s) => {
-                const label = mergedSeasonLabel(contentId, s.season_number);
-                const isActive = s.season_number === activeSeasonNumber;
-                return (
-                  <button
-                    key={s.season_number}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() =>
-                      goToEpisode(s.season_number, episodesBySeason.get(s.season_number)?.[0]?.episode_number ?? 1)
-                    }
-                    className={`min-h-11 rounded-full px-4 text-sm font-semibold transition-colors ${
-                      isActive
-                        ? 'bg-white text-black'
-                        : 'border border-white/[0.12] bg-black text-zinc-200 hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    {s.season_number > 0
-                      ? `Сезон ${s.season_number}${label ? ` · ${label}` : ''}`
-                      : 'Спецвыпуски'}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {/* Seasons live in the animated panel under the main controls below */}
 
           {/* Centered Player */}
           {details && (
             <div className="space-y-3">
-              {/* Source mode tabs (darkest black, no icons) */}
+              {/* Four main controls; season/player/episodes open as animated panels */}
               <div className="flex flex-wrap items-center gap-2">
+                {mediaType === 'series' && seasons.length > 1 && (
+                  <button type="button" aria-expanded={openPanel === 'season'} onClick={() => togglePanel('season')} className={mainControlClass}>
+                    {currentSeasonLabel}{chevron('season')}
+                  </button>
+                )}
+                <button type="button" aria-expanded={openPanel === 'player'} onClick={() => togglePanel('player')} className={mainControlClass}>
+                  Плеер: {playerButtonLabel}{chevron('player')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={playerMode === 'torrents'}
+                  onClick={() => setPlayerMode('torrents')}
+                  className={playerMode === 'torrents' ? mainControlActiveClass : mainControlClass}
+                >
+                  Торренты
+                </button>
+                {mediaType === 'series' && (
+                  <button type="button" aria-expanded={openPanel === 'episodes'} onClick={() => togglePanel('episodes')} className={mainControlClass}>
+                    Серии{chevron('episodes')}
+                  </button>
+                )}
+              </div>
+
+              {mediaType === 'series' && seasons.length > 1 && panel('season', (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1" role="tablist" aria-label="Сезоны">
+                  {seasons.map((s) => {
+                    const label = mergedSeasonLabel(contentId, s.season_number);
+                    const isActive = s.season_number === activeSeasonNumber;
+                    return (
+                      <button
+                        key={s.season_number}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() =>
+                          goToEpisode(s.season_number, episodesBySeason.get(s.season_number)?.[0]?.episode_number ?? 1)
+                        }
+                        className={`min-h-11 rounded-full px-4 text-sm font-semibold transition-colors ${
+                          isActive
+                            ? 'bg-white text-black'
+                            : 'border border-white/[0.12] bg-black text-zinc-200 hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        {s.season_number > 0
+                          ? `Сезон ${s.season_number}${label ? ` · ${label}` : ''}`
+                          : 'Спецвыпуски'}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              {panel('player', (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                 {animeSeries && (
                   <>
                     <button type="button" aria-pressed={playerMode === 'cvh' || (playerMode === 'primary' && Boolean(cvhQuery.data))}
@@ -586,17 +646,7 @@ export default function Watch({ mediaType }: WatchProps) {
                 >
                   {premiumOwner ? 'Автопоиск RU 1080p+' : 'Основной плеер'}
                 </button>}
-                <button
-                  type="button"
-                  onClick={() => setPlayerMode('torrents')}
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
-                    playerMode === 'torrents'
-                      ? 'bg-white text-black border-white'
-                      : 'bg-black text-zinc-300 border-white/[0.1] hover:bg-white/[0.08]'
-                  }`}
-                >
-                  Торренты (4K / 1080p)
-                </button>
+                {/* Торренты вынесены в отдельную главную кнопку */}
                 {(premiumOwner || animeSeries) && (
                   <button
                     type="button"
@@ -610,7 +660,8 @@ export default function Watch({ mediaType }: WatchProps) {
                     Другие плееры
                   </button>
                 )}
-              </div>
+                </div>
+              ))}
 
               {showAnimePlayer || (animeSeries && premiumOwner && preferredMode && !selected) ? (
                 (() => {
@@ -877,47 +928,32 @@ export default function Watch({ mediaType }: WatchProps) {
             </div>
           )}
 
-          {/* Episode Prev / All Episodes / Next bar (no icons) */}
+          {/* Episodes panel (prev/next + grid), toggled from the main controls */}
           {mediaType === 'series' && (
             <div className="space-y-4 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <button
-                  type="button"
-                  disabled={!prevEp}
-                  onClick={() => prevEp && goToEpisode(prevEp.season, prevEp.episode)}
-                  className="inline-flex items-center justify-center rounded-xl border border-white/[0.08] bg-black px-4 py-3 text-sm font-semibold text-white hover:bg-white/[0.08] disabled:opacity-35 disabled:pointer-events-none transition-all"
-                >
-                  {prevEp ? `${prevEp.episode} серия` : 'Начало'}
-                </button>
+              {panel('episodes', (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={!prevEp}
+                      onClick={() => prevEp && goToEpisode(prevEp.season, prevEp.episode)}
+                      className="inline-flex items-center justify-center rounded-xl border border-white/[0.08] bg-black px-4 py-3 text-sm font-semibold text-white hover:bg-white/[0.08] disabled:opacity-35 disabled:pointer-events-none transition-all"
+                    >
+                      {prevEp ? `${prevEp.episode} серия` : 'Начало'}
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowAllEpisodes((v) => !v)}
-                  className={`inline-flex items-center justify-center rounded-xl border px-4 py-3 text-sm font-bold transition-all ${
-                    showAllEpisodes
-                      ? 'bg-white text-black border-white'
-                      : 'border-white/[0.12] bg-black text-white hover:bg-white/[0.08]'
-                  }`}
-                >
-                  Список всех серий
-                </button>
+                    <button
+                      type="button"
+                      disabled={!nextEp}
+                      onClick={() => nextEp && goToEpisode(nextEp.season, nextEp.episode)}
+                      className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-3 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-35 disabled:pointer-events-none transition-all"
+                    >
+                      {nextEp ? `${nextEp.episode} серия` : 'Последняя серия'}
+                    </button>
+                  </div>
 
-                <button
-                  type="button"
-                  disabled={!nextEp}
-                  onClick={() => nextEp && goToEpisode(nextEp.season, nextEp.episode)}
-                  className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-3 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-35 disabled:pointer-events-none transition-all"
-                >
-                  {nextEp ? `${nextEp.episode} серия` : 'Последняя серия'}
-                </button>
-              </div>
-
-              {(showAllEpisodes || seasons.length > 0) && (
-                <div
-                  className={`rounded-2xl border border-white/[0.08] bg-black p-4 space-y-3 ${
-                    showAllEpisodes ? 'block' : 'hidden sm:block'
-                  }`}
-                >
+                  <div className="rounded-2xl border border-white/[0.08] bg-black p-4 space-y-3">
                   {seasons.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-white/[0.08]">
                       {seasons.map((s) => {
@@ -968,8 +1004,9 @@ export default function Watch({ mediaType }: WatchProps) {
                   ) : (
                     <p className="text-xs text-zinc-400">Загружаем список серий...</p>
                   )}
+                  </div>
                 </div>
-              )}
+              ))}
 
               {(activeEpisode?.overview || details?.overview) && (
                 <div className="rounded-xl border border-white/[0.08] bg-black px-5 py-4 font-soyuz text-base sm:text-lg text-zinc-200 leading-relaxed">
