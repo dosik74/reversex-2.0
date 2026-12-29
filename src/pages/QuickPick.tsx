@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, Check, Eye, Layers, Loade
 import { toast } from 'sonner';
 import { useBookmarks, type QuickBookmark } from '@/context/BookmarkContext';
 import { discoverQuickPick } from '@/utils/tmdbApi';
+import { resolveImdbRatings } from '@/utils/imdbBatch';
 import { Score } from '@/components/ui/Score';
 import './quick-pick.css';
 
@@ -104,6 +105,8 @@ function Deck(){
   },[client,hiddenKey,userId]);
   const [mode,setMode]=useState(0);
   const [decade,setDecade]=useState(0);
+  const [sortImdb,setSortImdb]=useState(()=>{try{return localStorage.getItem('rx-pick-sort-imdb')==='1';}catch{return false;}});
+  useEffect(()=>{try{localStorage.setItem('rx-pick-sort-imdb',sortImdb?'1':'0');}catch{}},[sortImdb]);
   const [history,setHistory]=useState<Step[]>([]);
   const [busy,setBusy]=useState(false);
   const [expanded,setExpanded]=useState(false);
@@ -135,7 +138,26 @@ function Deck(){
       seen.add(c.key);return true;
     });
   },[hidden,history,draft,available,checking]);
-  const card=deck[0], next=deck[1];
+  const deckWindow=deck.slice(0,48);
+  const deckWindowKey=deckWindow.map(c=>c.key).join(',');
+  const imdbQuery=useQuery({
+    queryKey:['quick-pick-imdb',deckWindowKey],
+    enabled:sortImdb&&deckWindow.length>0,
+    staleTime:3600000,retry:1,
+    queryFn:({signal})=>resolveImdbRatings(deckWindow.map(c=>({key:c.key,kind:c.kind,id:c.id})),signal),
+  });
+  const [imdbRatings,setImdbRatings]=useState<Record<string,number|null>>({});
+  useEffect(()=>{ if(imdbQuery.data) setImdbRatings(prev=>({...prev,...imdbQuery.data})); },[imdbQuery.data]);
+  const sortedDeck=useMemo(()=>{
+    if(!sortImdb) return deck;
+    return deck.map((c,i)=>({c,i})).sort((a,b)=>{
+      const ra=imdbRatings[a.c.key]??null, rb=imdbRatings[b.c.key]??null;
+      if(ra!=null||rb!=null){ if(ra==null)return 1; if(rb==null)return -1; if(ra!==rb)return rb-ra; }
+      if(a.c.rating!==b.c.rating)return b.c.rating-a.c.rating;
+      return a.i-b.i;
+    }).map(x=>x.c);
+  },[deck,sortImdb,imdbRatings]);
+  const card=sortedDeck[0], next=sortedDeck[1];
   const {hasNextPage,isFetching,isError,fetchNextPage}=feed;
   useEffect(()=>{
     if(!checking && deck.length<7 && hasNextPage && !isFetching && !isError) void fetchNextPage();
@@ -220,6 +242,11 @@ function Deck(){
           {group.map((v,i)=><button key={v} aria-pressed={index?decade===v:mode===i}
             onClick={()=>index?setDecade(Number(v)):setMode(i)}>{index?(v?v+'-е':'Все годы'):v}</button>)}
         </div>)}
+      <div role="group" aria-label="Сортировка">
+        <button aria-pressed={sortImdb} onClick={()=>setSortImdb(v=>!v)} title="Сначала карточки с высоким рейтингом IMDb">
+          {sortImdb&&imdbQuery.isFetching?<Loader2 className="animate-spin" size={14}/>:null}Сначала IMDb
+        </button>
+      </div>
     </div>
     <div className="qp-stage">
       <AnimatePresence initial={false} custom={direction}>
@@ -239,7 +266,7 @@ function Deck(){
         <img className="qp-scene" src={backdrop(card)} decoding="async" draggable={false} alt=""/>
         <img className="qp-poster" src={card.poster} decoding="async" draggable={false} alt=""/>
         <div className="qp-info" aria-live="polite">
-          <div className="qp-meta">{card.kind==='movie'?'Фильм':'Сериал'} · {card.year} <Score value={card.rating} source="TMDB"/></div>
+          <div className="qp-meta">{card.kind==='movie'?'Фильм':'Сериал'} · {card.year} <Score value={card.rating} source="TMDB"/>{sortImdb&&imdbRatings[card.key]!=null&&<Score value={imdbRatings[card.key]!} source="IMDb"/>}</div>
           <h2>{card.title}</h2>
           <div className="qp-genres">{card.genres.map(i=>genres[i]).filter(Boolean).slice(0,3).join('  ·  ')}</div>
           {card.overview && <button onClick={()=>setExpanded(true)} className="qp-synopsis">{card.overview}</button>}

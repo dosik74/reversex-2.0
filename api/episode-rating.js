@@ -32,9 +32,15 @@ async function loadRatings() {
 }
 
 export default async function episodeRating(req, res) {
-  const id = new URL(req.url, 'http://localhost').searchParams.get('id');
+  const url = new URL(req.url, 'http://localhost');
+  const id = url.searchParams.get('id');
+  // Batch mode (?ids=tt1,tt2,...) for list sorting: one dataset lookup per chunk.
+  const idsParam = url.searchParams.get('ids');
+  const batch = idsParam
+    ? idsParam.split(',').filter((v) => /^tt\d{7,10}$/.test(v)).slice(0, 100)
+    : null;
   res.setHeader('Content-Type', 'application/json');
-  if (!/^tt\d{7,10}$/.test(id || '')) {
+  if ((!batch || batch.length === 0) && !/^tt\d{7,10}$/.test(id || '')) {
     res.statusCode = 400;
     return res.end('{"error":"Invalid IMDb ID"}');
   }
@@ -47,8 +53,16 @@ export default async function episodeRating(req, res) {
       }
     }
   }
-  const key = Number(id.slice(2));
-  const score = snapshot.get(Math.floor(key / 65536))?.[key & 65535];
+  const scoreOf = (tt) => {
+    const key = Number(tt.slice(2));
+    const score = snapshot.get(Math.floor(key / 65536))?.[key & 65535];
+    return score ? score / 10 : null;
+  };
   res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
-  res.end(JSON.stringify({ rating: score ? score / 10 : null }));
+  if (batch && batch.length > 0) {
+    return res.end(JSON.stringify({
+      ratings: Object.fromEntries(batch.map((tt) => [tt, scoreOf(tt)])),
+    }));
+  }
+  res.end(JSON.stringify({ rating: scoreOf(id) }));
 }
