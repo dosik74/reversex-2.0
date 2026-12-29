@@ -61,6 +61,7 @@ export function createSourceSearch(
   report: (match: { audio: string; quality: string } | null, choices?: StreamChoices) => void,
   exhausted: () => void,
   timeoutMs = 3500,
+  deadlineMs = 8000,
 ) {
   let state: State = {};
   let servers: Option[] = [];
@@ -74,6 +75,24 @@ export function createSourceSearch(
   let timer: ReturnType<typeof setTimeout>;
   let attempts = 0;
   let incompatible = false;
+  let deadlineTimer: ReturnType<typeof setTimeout>;
+  // Hard cap for the whole auto-selection: at the deadline we stop switching
+  // sources/servers and keep whatever the (already visible) player loaded,
+  // instead of cycling attempts for tens of seconds behind a black frame.
+  function finalizeAtDeadline() {
+    if (stopped || matched) return;
+    clearTimeout(timer);
+    const currentAudio = options(state.audios).find(item => item.value === state.audio)
+      || options(state.sources).find(item => item.value === state.source && russian(item));
+    const currentQuality = options(state.qualities).find(item => item.value === state.quality);
+    if (currentAudio && currentQuality) {
+      matched = true;
+      report({ audio: currentAudio.label, quality: currentQuality.label }, streamChoices(state));
+      return;
+    }
+    stopped = true;
+    exhausted();
+  }
   const arm = () => { clearTimeout(timer); timer = setTimeout(advance, timeoutMs); };
   function request(field: Field, value: string) {
     if (field === 'quality' || field === 'audio') {
@@ -92,7 +111,7 @@ export function createSourceSearch(
     initialized = false;
     incompatible = false;
     if (matched) { matched = false; report(null); }
-    if (++attempts > 5) { stopped = true; clearTimeout(timer); exhausted(); return; }
+    if (++attempts > 5) { stopped = true; clearTimeout(timer); clearTimeout(deadlineTimer); exhausted(); return; }
     const source = options(state.sources).find(item => russian(item) && item.value !== state.source &&
       !triedSources.has(JSON.stringify([state.server, item.value])));
     if (source) {
@@ -109,9 +128,11 @@ export function createSourceSearch(
     }
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(deadlineTimer);
     exhausted();
   }
   arm();
+  deadlineTimer = setTimeout(finalizeAtDeadline, deadlineMs);
   return {
     choose(field: 'audio' | 'quality', value: string) {
       if (stopped || !matched || pending || state[field] === value) return;
@@ -163,6 +184,7 @@ export function createSourceSearch(
       if (audio && quality) {
         initialized = true;
         clearTimeout(timer);
+        clearTimeout(deadlineTimer);
         requestedSettings.clear();
         matched = true;
         report({ audio: audio.label, quality: quality.label }, choices);
@@ -170,6 +192,6 @@ export function createSourceSearch(
       }
     },
     failed: advance,
-    stop() { stopped = true; clearTimeout(timer); },
+    stop() { stopped = true; clearTimeout(timer); clearTimeout(deadlineTimer); },
   };
 }

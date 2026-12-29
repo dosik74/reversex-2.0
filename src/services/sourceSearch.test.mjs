@@ -113,3 +113,41 @@ test('skips confirmed SD within 750 ms, accepts delayed HD metadata', t => {
   assert.equal(results[0].quality,'1080p');
   search.stop();
 });
+
+test('deadline keeps whatever track the player already has instead of cycling on', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let exhaustedCalls = 0;
+  const matches = [];
+  const search = createSourceSearch(
+    () => assert.fail('must not switch after the deadline'),
+    (match) => matches.push(match),
+    () => exhaustedCalls++,
+    3500,
+    100,
+  );
+  search.update({ server: 'a', servers, audios: [en], audio: 'e', qualities: [sd], quality: 'l' });
+  t.mock.timers.tick(100);
+  assert.deepEqual(matches, [{ audio: 'English', quality: '720p' }]);
+  assert.equal(exhaustedCalls, 0);
+  t.mock.timers.tick(60000);
+  assert.equal(exhaustedCalls, 0);
+  assert.equal(matches.length, 1);
+  search.stop();
+});
+
+test('deadline with no player state exhausts exactly once', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let exhaustedCalls = 0;
+  const search = createSourceSearch(
+    () => assert.fail(),
+    () => assert.fail(),
+    () => exhaustedCalls++,
+    3500,
+    50,
+  );
+  t.mock.timers.tick(50);
+  assert.equal(exhaustedCalls, 1);
+  t.mock.timers.tick(60000);
+  assert.equal(exhaustedCalls, 1);
+  search.stop();
+});

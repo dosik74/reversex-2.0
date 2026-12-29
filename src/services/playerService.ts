@@ -181,7 +181,9 @@ export async function fetchServerRussianPlayers(
 
   const data = await fetchJsonWithTimeout<{ sources?: PlayerSource[] }>(
     `/api/russian-players?${params.toString()}`,
-    preferredOnly ? 11000 : 6500
+    // The preferred (Collaps/Alloha) race must settle well inside the 10s
+    // player budget; the dedicated Kodik lookup keeps its longer window.
+    preferredOnly === 'kodik' ? 11000 : preferredOnly ? 8000 : 6500
   );
   if (!data || !Array.isArray(data.sources)) return null;
   return data.sources;
@@ -582,17 +584,19 @@ async function fetchCollapsDirectSource(
 ): Promise<PlayerSource | null> {
   if (!imdbId) return null;
 
-  for (const host of COLLAPS_EMBED_HOSTS) {
+  // Probe both embed hosts in parallel: sequentially waiting out a blocked
+  // first host's timeout before trying the second doubled the worst case.
+  const fromHost = async (host: string): Promise<PlayerSource | null> => {
     const embedUrl =
       query.mediaType === 'series'
         ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${query.season ?? 1}&episode=${query.episode || 1}`
         : `${host}/embed/imdb/${encodeURIComponent(imdbId)}`;
 
     const html = await fetchTextWithTimeout(embedUrl, 4000);
-    if (!html) continue;
+    if (!html) return null;
 
     const entry = extractCollapsMediaEntry(html, query.mediaType, query.season, query.episode);
-    if (!entry) continue;
+    if (!entry) return null;
 
     const cleanTracks = (Array.isArray(entry.audioNames) ? entry.audioNames : [])
       .map((n) => String(n || '').trim())
@@ -672,9 +676,10 @@ async function fetchCollapsDirectSource(
       verifiedByManifest,
       durationSeconds: dashInfo.durationSeconds,
     };
-  }
+  };
 
-  return null;
+  const results = await Promise.all(COLLAPS_EMBED_HOSTS.map(fromHost));
+  return results.find((s): s is PlayerSource => Boolean(s)) ?? null;
 }
 
 function buildInternationalEmbeds(query: MediaQuery, isOriginalRussian: boolean): PlayerSource[] {

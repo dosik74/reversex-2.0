@@ -618,17 +618,19 @@ function extractCollapsMediaEntry(html, { type, season, episode }) {
 async function fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }) {
   if (!imdbId) return null;
 
-  for (const host of COLLAPS_EMBED_HOSTS) {
+  // Probe both embed hosts in parallel: sequentially waiting out a blocked
+  // first host's timeout before trying the second doubled the worst case.
+  const fromHost = async (host) => {
     const embedUrl =
       type === 'series'
         ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${season ?? 1}&episode=${episode || 1}`
         : `${host}/embed/imdb/${encodeURIComponent(imdbId)}`;
 
     const html = await fetchText(embedUrl, { headers: { Referer: `${host}/` } }, 3800);
-    if (!html) continue;
+    if (!html) return null;
 
     const entry = extractCollapsMediaEntry(html, { type, season, episode });
-    if (!entry) continue;
+    if (!entry) return null;
 
     const audioInfo = classifyCollapsAudio(entry.audioNames);
     const [dashXml, hlsM3u8] = await Promise.all([
@@ -694,9 +696,10 @@ async function fetchCollapsSource({ type, imdbId, season, episode, runtimeMinute
       verifiedByManifest,
       durationSeconds: dashInfo.durationSeconds,
     };
-  }
+  };
 
-  return null;
+  const results = await Promise.all(COLLAPS_EMBED_HOSTS.map(fromHost));
+  return results.find(Boolean) ?? null;
 }
 
 async function fetchKinoboxSources({ tmdbId, imdbId, title }) {
@@ -788,25 +791,42 @@ export default async function russianPlayers(req, res) {
   }
 
   // TMDB-based sources can respond while the external ID is still being fetched.
+  const searchStartedAt = Date.now();
   const allohaTask = fetchAllohaSource({ type, tmdbId, imdbId, season, episode }).catch(() => null);
   const kinoboxTask = preferredOnly && tmdbId
     ? fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []) : null;
   if (!imdbId) imdbId = await lookupImdbId(type, tmdbId);
 
-  const [collaps, kodik, anilibria, animevost, alloha, kinobox] = await Promise.all([
-    !isAnime || preferredOnly
+  // Answer with whatever finished within the budget instead of waiting for
+  // the slowest provider: Kodik/AniLibria retry chains alone could hold the
+  // response hostage for well over ten seconds while Collaps was ready.
+  const PROVIDER_BUDGET_MS = 6000;
+  const settled = { collaps: null, kodik: null, anilibria: [], animevost: null, alloha: null, kinobox: [] };
+  const track = async (key, task) => {
+    try { settled[key] = await task; } catch { /* keep the empty default */ }
+  };
+  const tasks = [
+    track('collaps', !isAnime || preferredOnly
       ? fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }).catch(() => null)
-      : null,
-    preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, shikimoriId: merged?.shikimoriId || null }),
-    !preferredOnly && isAnime
+      : null),
+    track('kodik', preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, shikimoriId: merged?.shikimoriId || null })),
+    track('anilibria', !preferredOnly && isAnime
       ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })
-      : Promise.resolve([]),
-    !preferredOnly && isAnime
+      : []),
+    track('animevost', !preferredOnly && isAnime
       ? fetchAnimeVostSource({ type, title, originalTitle, season, episode })
-      : Promise.resolve(null),
-    allohaTask,
-    kinoboxTask ?? fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => []),
+      : null),
+    track('alloha', allohaTask),
+    track('kinobox', kinoboxTask ?? fetchKinoboxSources({ tmdbId, imdbId, title }).catch(() => [])),
+  ];
+  const remainingMs = Math.max(0, PROVIDER_BUDGET_MS - (Date.now() - searchStartedAt));
+  let budgetTimer;
+  await Promise.race([
+    Promise.all(tasks),
+    new Promise((resolve) => { budgetTimer = setTimeout(resolve, remainingMs); }),
   ]);
+  clearTimeout(budgetTimer);
+  const { collaps, kodik, anilibria, animevost, alloha, kinobox } = settled;
 
   const raw = preferredOnly ? [collaps, alloha, ...kinobox].filter(s => s && (s.provider === "collaps" || s.provider === "alloha")) : isAnime
     ? [

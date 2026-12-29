@@ -301,7 +301,7 @@ export function PremiumPlayerFrame({
         p_id: id,
         p_season: s ?? null,
         p_episode: e ?? null,
-      }).abortSignal(AbortSignal.timeout(10000));
+      }).abortSignal(AbortSignal.timeout(6000));
       if (current !== generation.current) return;
       setLoading(false);
       if (error || !data || typeof data.url !== 'string' || !data.url.startsWith(VIDRIFT_ORIGIN + '/')) {
@@ -332,6 +332,8 @@ export function PremiumPlayerFrame({
         setChoices(options);
       },
       () => onUnavailableRef.current?.(),
+      2200,
+      8000,
     );
     searchRef.current = search;
     const poll = window.setInterval(() => {
@@ -443,7 +445,15 @@ export function PremiumPlayerFrame({
               {rate ? 'Заявлено ' + rate.toLocaleString('ru-RU',{maximumFractionDigits:1}) + ' Мбит/с' : 'Битрейт не указан'}
             </span>
           </>
-        ) : <span role="status">{loading ? 'Подключаем плеер…' : 'Ищем русскую озвучку в 1080p или выше…'}</span>}
+        ) : (
+          <>
+            <span role="status">{loading ? 'Подключаем плеер…' : 'Ищем русскую озвучку в 1080p или выше…'}</span>
+            {!loading && player && (
+              <button type="button" className="rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-white/10 hover:text-white"
+                onClick={() => searchRef.current?.failed()}>Другой источник</button>
+            )}
+          </>
+        )}
       </div>
       {notice && (
         <div role="status" className="rounded-xl border border-red-500/40 bg-black px-4 py-3 text-sm text-red-200">
@@ -458,16 +468,12 @@ export function PremiumPlayerFrame({
           </div>
         ) : player ? (
           <>
-          {!match && <div className="absolute inset-0 grid place-items-center text-sm text-zinc-400">
-            <button className="rounded-full border border-white/20 px-4 py-3 hover:text-white"
-              onClick={() => searchRef.current?.failed()}>Другой источник</button>
-          </div>}
           <iframe
             key={player.url}
             ref={frame}
             src={player.url + (player.url.includes('?') ? '&' : '?') + 'autoplay=0'}
             title={player.title}
-            className={match ? "w-full h-full border-0" : "invisible w-full h-full"}
+            className="w-full h-full border-0"
             allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
