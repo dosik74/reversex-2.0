@@ -79,17 +79,25 @@ export function createSourceSearch(
   // Hard cap for the whole auto-selection: at the deadline we stop switching
   // sources/servers and keep whatever the (already visible) player loaded,
   // instead of cycling attempts for tens of seconds behind a black frame.
-  function finalizeAtDeadline() {
-    if (stopped || matched) return;
-    clearTimeout(timer);
+  // Keep whatever track the player already loaded instead of discarding it:
+  // at the deadline any current track wins over a black frame, and when the
+  // server/source list is exhausted a Russian track at any quality (e.g.
+  // 720p) still beats falling back to an original-audio player.
+  function settleWithCurrent(requireRussian: boolean): boolean {
     const currentAudio = options(state.audios).find(item => item.value === state.audio)
       || options(state.sources).find(item => item.value === state.source && russian(item));
     const currentQuality = options(state.qualities).find(item => item.value === state.quality);
-    if (currentAudio && currentQuality) {
-      matched = true;
-      report({ audio: currentAudio.label, quality: currentQuality.label }, streamChoices(state));
-      return;
-    }
+    if (!currentAudio || !currentQuality) return false;
+    if (requireRussian && !russian(currentAudio)) return false;
+    clearTimeout(timer);
+    clearTimeout(deadlineTimer);
+    matched = true;
+    report({ audio: currentAudio.label, quality: currentQuality.label }, streamChoices(state));
+    return true;
+  }
+  function finalizeAtDeadline() {
+    if (stopped || matched) return;
+    if (settleWithCurrent(false)) return;
     stopped = true;
     exhausted();
   }
@@ -111,7 +119,10 @@ export function createSourceSearch(
     initialized = false;
     incompatible = false;
     if (matched) { matched = false; report(null); }
-    if (++attempts > 5) { stopped = true; clearTimeout(timer); clearTimeout(deadlineTimer); exhausted(); return; }
+    if (++attempts > 5) {
+      if (!settleWithCurrent(true)) { stopped = true; clearTimeout(timer); clearTimeout(deadlineTimer); exhausted(); }
+      return;
+    }
     const source = options(state.sources).find(item => russian(item) && item.value !== state.source &&
       !triedSources.has(JSON.stringify([state.server, item.value])));
     if (source) {
@@ -126,10 +137,12 @@ export function createSourceSearch(
       request('server', server.value);
       return;
     }
-    stopped = true;
-    clearTimeout(timer);
-    clearTimeout(deadlineTimer);
-    exhausted();
+    if (!settleWithCurrent(true)) {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(deadlineTimer);
+      exhausted();
+    }
   }
   arm();
   deadlineTimer = setTimeout(finalizeAtDeadline, deadlineMs);

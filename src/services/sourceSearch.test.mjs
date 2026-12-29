@@ -151,3 +151,35 @@ test('deadline with no player state exhausts exactly once', t => {
   assert.equal(exhaustedCalls, 1);
   search.stop();
 });
+
+test('exhausted servers settle on already-loaded Russian track below 1080p', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let exhaustedCalls = 0;
+  const matches = [];
+  const search = createSourceSearch(
+    () => assert.fail('no further server to switch to'),
+    (match) => matches.push(match),
+    () => exhaustedCalls++,
+  );
+  search.update({ server: 'a', servers: [servers[0]], audios: [ru], audio: 'r', qualities: [sd], quality: 'l' });
+  t.mock.timers.tick(750);
+  assert.deepEqual(matches, [{ audio: 'Russian', quality: '720p' }]);
+  assert.equal(exhaustedCalls, 0);
+  search.stop();
+});
+
+test('exhausted servers still fall back when only original audio was loaded', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let exhaustedCalls = 0;
+  const matches = [];
+  const search = createSourceSearch(
+    () => assert.fail('no further server to switch to'),
+    (match) => matches.push(match),
+    () => exhaustedCalls++,
+  );
+  search.update({ server: 'a', servers: [servers[0]], audios: [en], audio: 'e', qualities: [hd], quality: 'h' });
+  t.mock.timers.tick(750);
+  assert.deepEqual(matches, []);
+  assert.equal(exhaustedCalls, 1);
+  search.stop();
+});

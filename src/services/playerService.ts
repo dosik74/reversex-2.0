@@ -682,7 +682,7 @@ async function fetchCollapsDirectSource(
         ? `${host}/embed/imdb/${encodeURIComponent(imdbId)}?season=${query.season ?? 1}&episode=${query.episode || 1}`
         : `${host}/embed/imdb/${encodeURIComponent(imdbId)}`;
 
-    const html = await fetchTextWithTimeout(embedUrl, 4000);
+    const html = await fetchTextWithTimeout(embedUrl, 3000);
     if (!html) return null;
 
     const entry = extractCollapsMediaEntry(html, query.mediaType, query.season, query.episode);
@@ -702,8 +702,8 @@ async function fetchCollapsDirectSource(
       russianTracks.find((n) => /дубл/i.test(n)) || russianTracks[0] || cleanTracks[0] || '';
 
     const [dashXml, hlsM3u8] = await Promise.all([
-      entry.dashUrl ? fetchTextWithTimeout(entry.dashUrl, 3800) : Promise.resolve(null),
-      entry.hlsUrl ? fetchTextWithTimeout(entry.hlsUrl, 3800) : Promise.resolve(null),
+      entry.dashUrl ? fetchTextWithTimeout(entry.dashUrl, 3000) : Promise.resolve(null),
+      entry.hlsUrl ? fetchTextWithTimeout(entry.hlsUrl, 3000) : Promise.resolve(null),
     ]);
 
     const dashInfo = parseDashManifest(dashXml);
@@ -866,15 +866,30 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
   ]);
   const isAnime = Boolean(query.isAnimeHint || meta.isAnime || meta.originalLanguage === 'ja');
 
+  // Start the browser-direct probes together with the server aggregator
+  // below: they only need the IMDb id from meta, and serialising them after
+  // the server response (the common geo-blocked case) doubled the wait
+  // before any player could appear.
+  const collapsDirectPromise = !isAnime
+    ? fetchCollapsDirectSource(query, meta.imdbId, meta.runtimeSeconds).catch(() => null)
+    : Promise.resolve(null);
+  const kodikDirectPromise = fetchKodikDirectSource(query, meta.imdbId).catch(() => null);
+  const aniDirectPromise = isAnime
+    ? fetchAniLibertySources(query, meta.runtimeSeconds).catch(() => [] as PlayerSource[])
+    : Promise.resolve([] as PlayerSource[]);
+
   // Prefer server-side aggregator (/api/russian-players: Collaps + Kodik + AniLibria + AnimeVost + Alloha + Kinobox)
   let russianSources = await fetchServerRussianPlayers(query, meta.imdbId, isAnime, meta.runtimeSeconds);
 
-  // Fallback directly from browser if /api route is unavailable (e.g., static preview / Vercel static / APK)
-  if (!russianSources) {
+  // Fallback directly from browser if /api route is unavailable (e.g., static
+  // preview / Vercel static / APK) or returned nothing: an empty server array
+  // must not suppress the browser probes started above (Kodik/Collaps often
+  // have the title when the serverless aggregator does not).
+  if (!russianSources || russianSources.length === 0) {
     const [collapsDirect, kodikDirect, aniSources] = await Promise.all([
-      !isAnime ? fetchCollapsDirectSource(query, meta.imdbId, meta.runtimeSeconds) : Promise.resolve(null),
-      fetchKodikDirectSource(query, meta.imdbId),
-      isAnime ? fetchAniLibertySources(query, meta.runtimeSeconds) : Promise.resolve([]),
+      collapsDirectPromise,
+      kodikDirectPromise,
+      aniDirectPromise,
     ]);
     russianSources = [
       ...(collapsDirect?.verifiedByManifest ? [collapsDirect] : []),
@@ -884,7 +899,7 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
     ].filter((s): s is PlayerSource => Boolean(s));
   } else if (!isAnime && meta.imdbId && !russianSources.some((s) => s.provider === 'collaps' && s.verifiedByManifest)) {
     // Also probe Collaps directly from the user's browser if the server didn't verify it (e.g. geo-restriction on EU/US serverless IP)
-    const collapsDirect = await fetchCollapsDirectSource(query, meta.imdbId, meta.runtimeSeconds);
+    const collapsDirect = await collapsDirectPromise;
     if (collapsDirect) {
       const withoutUnverifiedCollaps = russianSources.filter((s) => s.provider !== 'collaps');
       russianSources = collapsDirect.verifiedByManifest

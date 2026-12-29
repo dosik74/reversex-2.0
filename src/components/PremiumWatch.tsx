@@ -333,7 +333,7 @@ export function PremiumPlayerFrame({
       },
       () => onUnavailableRef.current?.(),
       2200,
-      8000,
+      6000,
     );
     searchRef.current = search;
     const poll = window.setInterval(() => {

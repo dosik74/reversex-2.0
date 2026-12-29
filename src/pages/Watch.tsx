@@ -295,6 +295,30 @@ export default function Watch({ mediaType }: WatchProps) {
     staleTime: 300_000,
   });
 
+  // Pre-resolve the full source list in parallel with the Vidrift search so
+  // the fallback VideoPlayer mounts instantly when Vidrift exhausts, instead
+  // of starting a fresh multi-second resolve behind a black player area.
+  const premiumSourcesQuery = useQuery({
+    queryKey: ['watch-premium-sources', searchKey],
+    queryFn: () =>
+      resolvePlayerSources({
+        mediaType,
+        tmdbId: contentId,
+        title: details!.title,
+        originalTitle: details!.original_title,
+        year: releaseYear,
+        season: mediaType === 'series' ? activeSeasonNumber : undefined,
+        episode: mediaType === 'series' ? activeEpisode?.episode_number ?? activeEpisodeNumber : undefined,
+        isAnimeHint,
+        premium: true,
+      }),
+    enabled: Boolean(premiumOwner && details && !animeSeries && Number.isFinite(contentId) && contentId > 0),
+    staleTime: 300_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const usePremiumPreload = Boolean(premiumOwner && !animeSeries && !premiumSourcesQuery.isError);
+
   const movieTorrentsQuery = useQuery({
     queryKey: ['watch-movie-torrents', contentId, details?.title, details?.original_title, releaseYear],
     queryFn: () =>
@@ -832,8 +856,8 @@ export default function Watch({ mediaType }: WatchProps) {
                   }
                   posterPath={details.poster_path}
                   isAnimeHint={isAnimeHint}
-                  preloadedResolution={isSmartMoviePrimary ? movieSourcesQuery.data : undefined}
-                  preloadedLoading={isSmartMoviePrimary ? movieSourcesQuery.isLoading : undefined}
+                  preloadedResolution={isSmartMoviePrimary ? movieSourcesQuery.data : usePremiumPreload ? (premiumSourcesQuery.data ?? null) : undefined}
+                  preloadedLoading={isSmartMoviePrimary ? movieSourcesQuery.isLoading : usePremiumPreload ? premiumSourcesQuery.isLoading : undefined}
                   onOpenTorrents={() => setPlayerMode('torrents')}
                   torrentFallbackLabel={torrentFallbackLabel}
                 />
