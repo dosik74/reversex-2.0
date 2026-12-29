@@ -500,7 +500,7 @@ async function fetchAnimeGoPlayerContent(base, path) {
 // CVH (CdnVideoHub) as hosted on AnimeGO: the embed iframe itself is handed
 // to the browser (like Kodik), because the okcdn stream URLs behind the CVH
 // API are short-lived and bound to the fetching IP.
-async function fetchCvhSource({ title, originalTitle, year, season, episode }) {
+async function fetchCvhAnimeGoSource({ title, originalTitle, year, season, episode }) {
   const found = await findAnimeGoAnime({ title, originalTitle, year, season });
   if (!found) return null;
   const { base, animeId } = found;
@@ -537,6 +537,55 @@ async function fetchCvhSource({ title, originalTitle, year, season, episode }) {
     url,
     translation: chosen.label,
   };
+}
+
+// The CVH playlist id is the Shikimori anime id, and plapi is an open API:
+// reachable from serverless IPs where AnimeGO's DDoS-Guard rejects them.
+// The returned AnimeGO embed is loaded by the viewer's browser, so its IP
+// is the one the player ultimately talks to.
+async function fetchCvhPlaylistSource({ type, title, originalTitle, year, season, episode, shikimoriId }) {
+  const shikId = shikimoriId || await findShikimoriId({ title, originalTitle, year, season, type });
+  if (!shikId) return null;
+  const data = await fetchJson(
+    `https://plapi.cdnvideohub.com/api/v1/player/sv/playlist?pub=747&aggr=mali&id=${encodeURIComponent(shikId)}`,
+    { headers: { Referer: 'https://animego.org/', Accept: 'application/json' } },
+    3500,
+  );
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!items.length) return null;
+  const epNum = Number(episode || 1);
+  const seasons = [...new Set(items.map((i) => Number(i.season || 1)))];
+  let pool = items;
+  if (seasons.length > 1) {
+    const inSeason = items.filter((i) => Number(i.season || 1) === Number(season || 1));
+    if (inSeason.length > 0) pool = inSeason;
+  }
+  let epPool = pool.filter((i) => Number(i.episode || 1) === epNum);
+  if (epPool.length === 0) epPool = items.filter((i) => Number(i.episode || 1) === epNum);
+  if (epPool.length === 0) return null;
+  const rank = (i) =>
+    (/anilibria/i.test(String(i.voiceStudio || '')) ? 30 : 0) -
+    (/субтитр|subtitle/i.test(String(i.voiceType || '')) ? 20 : 0);
+  const chosen = [...epPool].sort((a, b) => rank(b) - rank(a))[0];
+  const studio = String(chosen.voiceStudio || '').trim();
+  if (!studio) return null;
+  const seasonSeg = Number(chosen.season || season || 1);
+  return {
+    id: `cvh-${shikId}`,
+    name: `CVH · ${studio}`,
+    provider: 'cvh',
+    kind: 'iframe',
+    language: 'ru',
+    languageLabel: 'Русский',
+    url: `https://animego.me/cdn-iframe/${shikId}/${seasonSeg}/${epNum}?dubbing=${encodeURIComponent(studio)}`,
+    translation: studio,
+  };
+}
+
+async function fetchCvhSource(query) {
+  const viaPlaylist = await fetchCvhPlaylistSource(query).catch(() => null);
+  if (viaPlaylist) return viaPlaylist;
+  return fetchCvhAnimeGoSource(query).catch(() => null);
 }
 
 async function fetchAllohaSource({ type, tmdbId, imdbId, season, episode }) {
@@ -941,7 +990,7 @@ export default async function russianPlayers(req, res) {
   // CVH is the primary anime player: a dedicated first request (search +
   // player page only) instead of the multi-provider search.
   if (isAnime && u.searchParams.get('provider') === 'cvh') {
-    const cvh = await fetchCvhSource({ title, originalTitle, year, season, episode }).catch(() => null);
+    const cvh = await fetchCvhSource({ type, title, originalTitle, year, season, episode, shikimoriId: merged?.shikimoriId || null }).catch(() => null);
     if (!cvh) res.setHeader('Cache-Control', 'no-store');
     return res.end(JSON.stringify({ sources: cvh ? [cvh] : [] }));
   }
@@ -977,7 +1026,7 @@ export default async function russianPlayers(req, res) {
       : null),
     track('kodik', preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, shikimoriId: merged?.shikimoriId || null })),
     track('cvh', !preferredOnly && isAnime
-      ? fetchCvhSource({ title, originalTitle, year, season, episode }).catch(() => null)
+      ? fetchCvhSource({ type, title, originalTitle, year, season, episode, shikimoriId: merged?.shikimoriId || null }).catch(() => null)
       : null),
     track('anilibria', !preferredOnly && isAnime
       ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })

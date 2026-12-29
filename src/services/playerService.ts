@@ -339,10 +339,89 @@ export async function loadKodikEpisode(query: MediaQuery & {mediaType:'series'})
   return source && /^https:\/\//i.test(source.url) ? source : null;
 }
 
+interface ShikimoriSearchItem {
+  id: number;
+  name?: string;
+  russian?: string | null;
+  kind?: string;
+  aired_on?: string | null;
+}
+
+async function findShikimoriIdDirect(query: MediaQuery): Promise<string | null> {
+  const candidates = [query.originalTitle, query.title].filter((v): v is string => Boolean(v?.trim()));
+  if (candidates.length === 0) return null;
+  const queries: string[] = [];
+  if ((query.season ?? 1) > 1) queries.push(`${candidates[0]} ${query.season}`);
+  queries.push(...candidates);
+  const results = await Promise.all([...new Set(queries)].map(async (q) => {
+    const data = await fetchJsonWithTimeout<ShikimoriSearchItem[]>(
+      `https://shikimori.io/api/animes?search=${encodeURIComponent(q)}&limit=6`,
+      3500,
+    );
+    return Array.isArray(data) ? data : [];
+  }));
+  const scored = results.flat().map((item) => {
+    if (['pv', 'cm', 'music'].includes(String(item.kind || ''))) return null;
+    const names = [item.name, item.russian].filter((v): v is string => Boolean(v));
+    if (!candidates.some((c) => names.some((n) => titlesMatch(c, n)))) return null;
+    let score = 10;
+    if (query.mediaType === 'series' && item.kind === 'tv') score += 6;
+    if (query.mediaType === 'movie' && item.kind === 'movie') score += 5;
+    if (query.year && item.aired_on && String(item.aired_on).startsWith(String(query.year))) score += 4;
+    if ((query.season ?? 1) > 1 && names.some((n) => n.split(/[^\p{L}\p{N}]+/u).includes(String(query.season)))) score += 6;
+    return { id: String(item.id), score };
+  }).filter((x): x is { id: string; score: number } => Boolean(x));
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.id ?? null;
+}
+
+async function fetchCvhDirectSource(query: MediaQuery): Promise<PlayerSource | null> {
+  // The CVH playlist id is the Shikimori anime id; plapi is open and CORS-enabled.
+  const shikId = await findShikimoriIdDirect(query);
+  if (!shikId) return null;
+  const data = await fetchJsonWithTimeout<{
+    items?: Array<{ season?: number; episode?: number; voiceStudio?: string; voiceType?: string }>;
+  }>(
+    `https://plapi.cdnvideohub.com/api/v1/player/sv/playlist?pub=747&aggr=mali&id=${encodeURIComponent(shikId)}`,
+    3500,
+  );
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (items.length === 0) return null;
+  const epNum = query.episode || 1;
+  const seasons = [...new Set(items.map((i) => Number(i.season || 1)))];
+  let pool = items;
+  if (seasons.length > 1) {
+    const inSeason = items.filter((i) => Number(i.season || 1) === Number(query.season || 1));
+    if (inSeason.length > 0) pool = inSeason;
+  }
+  let epPool = pool.filter((i) => Number(i.episode || 1) === epNum);
+  if (epPool.length === 0) epPool = items.filter((i) => Number(i.episode || 1) === epNum);
+  if (epPool.length === 0) return null;
+  const rank = (i: (typeof items)[number]) =>
+    (/anilibria/i.test(String(i.voiceStudio || '')) ? 30 : 0) -
+    (/субтитр|subtitle/i.test(String(i.voiceType || '')) ? 20 : 0);
+  const chosen = [...epPool].sort((a, b) => rank(b) - rank(a))[0];
+  const studio = String(chosen.voiceStudio || '').trim();
+  if (!studio) return null;
+  return {
+    id: `cvh-${shikId}`,
+    name: `CVH · ${studio}`,
+    provider: 'cvh',
+    kind: 'iframe',
+    language: 'ru',
+    languageLabel: 'Русский',
+    url: `https://animego.me/cdn-iframe/${shikId}/${Number(chosen.season || query.season || 1)}/${epNum}?dubbing=${encodeURIComponent(studio)}`,
+    translation: studio,
+  };
+}
+
 export async function loadCvhEpisode(query: MediaQuery & {mediaType:'series'}) {
+  // Browser first: AnimeGO pages reject serverless IPs (DDoS-Guard), while
+  // Shikimori/plapi are CORS-open and reachable from the viewer directly.
+  // The server aggregator (Shikimori->plapi, then AnimeGO) is the fallback.
+  const direct = await fetchCvhDirectSource(query).catch(() => null);
+  if (direct) return direct;
   const results = await fetchServerRussianPlayers(query, null, true, 0, 'cvh');
-  // Server-only: AnimeGO/CVH pages cannot be scraped from the browser (CORS),
-  // so unlike Kodik there is no direct fallback — Watch falls back to Kodik.
   const source = results?.find(item => item.provider === 'cvh' && item.kind === 'iframe');
   return source && source.url.toLowerCase().startsWith('https://') ? source : null;
 }

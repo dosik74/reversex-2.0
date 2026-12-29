@@ -195,3 +195,32 @@ test('CVH resolves via AnimeGO search and episode map, preferring AniLibria dub'
   assert.equal(result.sources[0].translation, 'AniLibria');
   assert.equal(result.sources[0].url, 'https://animego.me/cdn-iframe/51019/AnilibriaTV/1/2');
 });
+
+test('CVH resolves via Shikimori id + plapi playlist without AnimeGO pages', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    const u = new URL(url);
+    if (u.host === 'shikimori.one' && u.pathname === '/api/animes') {
+      return Response.json([{ id: 2167, name: 'Clannad', russian: 'Кланнад', kind: 'tv', aired_on: '2007-10-04' }]);
+    }
+    if (u.host === 'plapi.cdnvideohub.com') {
+      assert.equal(u.searchParams.get('id'), '2167');
+      return Response.json({
+        items: [
+          { season: 1, episode: 1, voiceStudio: 'AniLibria', voiceType: 'Дубляж', vkId: '1' },
+          { season: 1, episode: 2, voiceStudio: 'AniDUB', voiceType: 'Дубляж', vkId: '2' },
+          { season: 1, episode: 2, voiceStudio: 'AniLibria', voiceType: 'Дубляж', vkId: '3' },
+        ],
+      });
+    }
+    throw Error('unexpected url ' + url);
+  });
+  const query = new URLSearchParams({
+    type: 'series', isAnime: '1', provider: 'cvh', title: 'Кланнад',
+    originalTitle: 'CLANNAD', year: '2007', season: '1', episode: '2',
+  });
+  const result = await handler({ url: '/api/russian-players?' + query }, { setHeader() {}, end: JSON.parse });
+  assert.equal(result.sources.length, 1);
+  assert.equal(result.sources[0].provider, 'cvh');
+  assert.equal(result.sources[0].translation, 'AniLibria');
+  assert.equal(result.sources[0].url, 'https://animego.me/cdn-iframe/2167/1/2?dubbing=AniLibria');
+});
