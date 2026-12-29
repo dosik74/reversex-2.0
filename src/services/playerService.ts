@@ -16,6 +16,7 @@ export interface PlayerSource {
     | 'collaps'
     | 'anilibria'
     | 'kodik'
+    | 'cvh'
     | 'animevost'
     | 'collaps'
     | 'vibix'
@@ -67,6 +68,7 @@ interface MediaQuery {
   premium?: boolean;
   requireRussianHd?: boolean;
   excludeKodik?: boolean;
+  excludeCvh?: boolean;
 }
 
 const ANILIBERTY_BASE = 'https://aniliberty.top/api/v1';
@@ -161,7 +163,7 @@ export async function fetchServerRussianPlayers(
   imdbId: string | null,
   isAnime: boolean,
   runtimeSeconds: number,
-  preferredOnly: boolean | 'kodik' = false
+  preferredOnly: boolean | 'kodik' | 'cvh' = false
 ): Promise<PlayerSource[] | null> {
   query = applyMergedSeason(query);
   const params = new URLSearchParams({
@@ -177,13 +179,14 @@ export async function fetchServerRussianPlayers(
   });
   if (imdbId) params.set('imdbId', imdbId);
   if (preferredOnly === 'kodik') params.set('provider', 'kodik');
+  else if (preferredOnly === 'cvh') params.set('provider', 'cvh');
   else if (preferredOnly) params.set('preferred', '1');
 
   const data = await fetchJsonWithTimeout<{ sources?: PlayerSource[] }>(
     `/api/russian-players?${params.toString()}`,
     // The preferred (Collaps/Alloha) race must settle well inside the 10s
-    // player budget; the dedicated Kodik lookup keeps its longer window.
-    preferredOnly === 'kodik' ? 11000 : preferredOnly ? 8000 : 6500
+    // player budget; the dedicated Kodik/CVH anime lookups keep longer windows.
+    preferredOnly === 'kodik' ? 11000 : preferredOnly === 'cvh' ? 9000 : preferredOnly ? 8000 : 6500
   );
   if (!data || !Array.isArray(data.sources)) return null;
   return data.sources;
@@ -334,6 +337,14 @@ export async function loadKodikEpisode(query: MediaQuery & {mediaType:'series'})
     ? await fetchKodikDirectSource(query, null)
     : results.find(item => item.provider === 'kodik' && item.kind === 'iframe');
   return source && /^https:\/\//i.test(source.url) ? source : null;
+}
+
+export async function loadCvhEpisode(query: MediaQuery & {mediaType:'series'}) {
+  const results = await fetchServerRussianPlayers(query, null, true, 0, 'cvh');
+  // Server-only: AnimeGO/CVH pages cannot be scraped from the browser (CORS),
+  // so unlike Kodik there is no direct fallback — Watch falls back to Kodik.
+  const source = results?.find(item => item.provider === 'cvh' && item.kind === 'iframe');
+  return source && source.url.toLowerCase().startsWith('https://') ? source : null;
 }
 
 async function fetchKodikDirectSource(
@@ -814,7 +825,8 @@ export async function resolvePlayerSources(query: MediaQuery): Promise<PlayerRes
   const intlSources = buildInternationalEmbeds(query, meta.isOriginalRussian);
   const premiumUrls = new Set(premiumSources.map(source => source.url));
   const dedupedRussian = russianSources.filter(source => !premiumUrls.has(source.url) &&
-    !(query.excludeKodik && source.provider === 'kodik'));
+    !(query.excludeKodik && source.provider === 'kodik') &&
+    !(query.excludeCvh && source.provider === 'cvh'));
   const ruSources = dedupedRussian.filter((s) => s.language === 'ru');
   const origResolvedSources = dedupedRussian.filter((s) => s.language !== 'ru');
   const allSources = [...premiumSources, ...ruSources, ...intlSources, ...origResolvedSources];

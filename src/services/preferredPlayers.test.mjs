@@ -168,3 +168,30 @@ for (const useImdb of [true, false]) {
     assert.equal(result.sources[0].url, 'https://example.org/serial/6211?translations=true&season=1&episode=1');
   });
 }
+
+test('CVH resolves via AnimeGO search and episode map, preferring AniLibria dub', async t => {
+  const searchHtml = '<div class="ani-grid__item "><a class="d-block ani-grid__item-picture" href="/anime/frieren-1234"><img src="x"></a><div class="fw-lighter small mb-1 text-line-clamp">Sousou no Frieren</div><div class="ani-grid__item-title"><a title="Фрирен" href="/anime/frieren-1234">Фрирен</a></div><span class="ani-grid__item-genres__link">2023</span></div>';
+  const ep1Content = [
+    '<button data-provider-title="Kodik" data-translation-title="AniLibria" data-player="//kodikplayer.com/seria/1/x/720p"></button>',
+    '<button data-provider-title="CVH" data-translation-title="Dream Cast" data-player="//animego.me/cdn-iframe/51019/Dream Cast/1/1"></button>',
+    '<button data-provider-title="CVH" data-translation-title="AniLibria" data-player="//animego.me/cdn-iframe/51019/AnilibriaTV/1/1"></button>',
+    '<button data-episode-number="2" data-episode="99"></button>',
+  ].join('');
+  const ep2Content = '<button data-provider-title="CVH" data-translation-title="AniLibria" data-player="//animego.me/cdn-iframe/51019/AnilibriaTV/1/2"></button>';
+  t.mock.method(globalThis, 'fetch', async url => {
+    const u = new URL(url);
+    if (u.pathname === '/search/anime') return new Response(searchHtml);
+    if (u.pathname === '/player/videos/99') return Response.json({ data: { content: ep2Content } });
+    if (u.pathname === '/player/1234') return Response.json({ data: { content: ep1Content } });
+    throw Error('unexpected url ' + url);
+  });
+  const query = new URLSearchParams({
+    type: 'series', isAnime: '1', provider: 'cvh', title: 'Фрирен',
+    originalTitle: 'Sousou no Frieren', year: '2023', season: '1', episode: '2',
+  });
+  const result = await handler({ url: '/api/russian-players?' + query }, { setHeader() {}, end: JSON.parse });
+  assert.equal(result.sources.length, 1);
+  assert.equal(result.sources[0].provider, 'cvh');
+  assert.equal(result.sources[0].translation, 'AniLibria');
+  assert.equal(result.sources[0].url, 'https://animego.me/cdn-iframe/51019/AnilibriaTV/1/2');
+});

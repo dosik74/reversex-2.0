@@ -381,6 +381,164 @@ async function fetchAnimeVostSource({ type, title, originalTitle, season, episod
   };
 }
 
+const CVH_BASES = ['https://animego.me', 'https://animego.org'];
+
+function htmlUnescape(s) {
+  return String(s || '')
+    .replace(/&#([0-9]+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function parseAnimeGoSearchItems(htmlText) {
+  if (!htmlText) return [];
+  const chunks = htmlText.split('class="ani-grid__item ').slice(1);
+  const items = [];
+  for (const chunk of chunks) {
+    // Card layout: picture <a href="/anime/slug-id">, then the original-title
+    // div, then <a title="RU title" href="/anime/slug-id">.
+    const titleLink = chunk.match(/<a[^>]*title="([^"]+)"[^>]*href="[/]anime[/][a-z0-9-]+-([0-9]+)"/i);
+    const picLink = chunk.match(/href="[/]anime[/][a-z0-9-]+-([0-9]+)"/i);
+    const id = titleLink?.[2] || picLink?.[1];
+    if (!id) continue;
+    const original = chunk.match(/text-line-clamp"[^>]*>[ \t\r\n]*([^<>]{2,120}?)[ \t\r\n]*<[/]div>/i);
+    const yearMatch = [...chunk.matchAll(/ani-grid__item-genres__link">\s*([0-9]{4})\s*<[/]span>/g)][0];
+    items.push({
+      id,
+      title: titleLink ? htmlUnescape(titleLink[1]) : '',
+      originalTitle: original ? htmlUnescape(original[1]) : '',
+      year: yearMatch ? yearMatch[1] : '',
+    });
+  }
+  return items;
+}
+
+async function findAnimeGoAnime({ title, originalTitle, year, season }) {
+  const candidates = [title, originalTitle].filter((v) => Boolean(v && v.trim()));
+  if (candidates.length === 0) return null;
+  const queries = [];
+  if (season > 1) for (const c of candidates) queries.push(`${c} ${season}`);
+  queries.push(...candidates);
+  const uniqueQueries = [...new Set(queries)];
+  const searches = await Promise.all(
+    CVH_BASES.flatMap((base, baseIdx) =>
+      uniqueQueries.map(async (query, queryIdx) => {
+        const text = await fetchText(
+          `${base}/search/anime?q=${encodeURIComponent(query)}`,
+          { headers: { 'Accept-Language': 'ru-RU,ru;q=0.9' } },
+          2200,
+        );
+        return parseAnimeGoSearchItems(text).map((item) => ({ base, baseIdx, queryIdx, item }));
+      }),
+    ),
+  );
+  const scored = [];
+  for (const found of searches.flat()) {
+    const names = [found.item.title, found.item.originalTitle].filter(Boolean);
+    if (!candidates.some((c) => names.some((n) => titlesMatch(c, n)))) continue;
+    let score = 10 - found.queryIdx - found.baseIdx * 0.1;
+    if (year && found.item.year && String(found.item.year) === String(year)) score += 4;
+    if (season > 1 && names.some((n) => new RegExp("(^|[^0-9])" + season + "([^0-9]|$)").test(n))) score += 6;
+    scored.push({ ...found, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const best = scored[0];
+  return best ? { base: best.base, animeId: best.item.id } : null;
+}
+
+function parseAnimeGoPlayerButtons(content) {
+  if (!content) return [];
+  const buttons = [];
+  for (const tag of content.matchAll(/<button[^>]*>/gi)) {
+    const attrs = {};
+    for (const m of tag[0].matchAll(/([a-zA-Z0-9-]+)="([^"]*)"/g)) attrs[m[1]] = m[2];
+    const embedRaw = attrs['data-player'];
+    const labelRaw = attrs['data-translation-title'];
+    if (!embedRaw || !labelRaw) continue;
+    if (/[(]ошибка[)]/i.test(labelRaw)) continue;
+    const provider = attrs['data-provider-title'] || '';
+    const embed = htmlUnescape(embedRaw);
+    if (!(/cvh/i.test(provider) || embed.includes('/cdn-iframe/'))) continue;
+    buttons.push({
+      provider,
+      embed,
+      label: htmlUnescape(labelRaw).replace(/[ \t]*[(]ошибка[)][ \t]*$/i, '').trim(),
+    });
+  }
+  return buttons;
+}
+
+function parseAnimeGoEpisodeIds(content) {
+  const map = new Map();
+  if (!content) return map;
+  for (const m of content.matchAll(/data-episode-number="([0-9]+)"[^>]*data-episode="([0-9]+)"/g)) {
+    if (!map.has(Number(m[1]))) map.set(Number(m[1]), m[2]);
+  }
+  for (const m of content.matchAll(/data-episode="([0-9]+)"[^>]*data-episode-number="([0-9]+)"/g)) {
+    if (!map.has(Number(m[2]))) map.set(Number(m[2]), m[1]);
+  }
+  return map;
+}
+
+async function fetchAnimeGoPlayerContent(base, path) {
+  const text = await fetchText(`${base}${path}`, {
+    headers: { 'X-Requested-With': 'XMLHttpRequest', Referer: `${base}/` },
+  }, 2800);
+  if (!text) return null;
+  try {
+    const data = JSON.parse(text);
+    const content = data?.data?.content;
+    return content ? htmlUnescape(content) : null;
+  } catch {
+    return null;
+  }
+}
+
+// CVH (CdnVideoHub) as hosted on AnimeGO: the embed iframe itself is handed
+// to the browser (like Kodik), because the okcdn stream URLs behind the CVH
+// API are short-lived and bound to the fetching IP.
+async function fetchCvhSource({ title, originalTitle, year, season, episode }) {
+  const found = await findAnimeGoAnime({ title, originalTitle, year, season });
+  if (!found) return null;
+  const { base, animeId } = found;
+  const content = await fetchAnimeGoPlayerContent(base, `/player/${animeId}`);
+  if (!content) return null;
+  let buttons = parseAnimeGoPlayerButtons(content);
+  const epNum = Number(episode || 1);
+  if (epNum > 1) {
+    const episodeId = parseAnimeGoEpisodeIds(content).get(epNum);
+    if (episodeId) {
+      const epButtons = parseAnimeGoPlayerButtons(
+        await fetchAnimeGoPlayerContent(base, `/player/videos/${episodeId}`),
+      );
+      if (epButtons.length > 0) buttons = epButtons;
+    }
+  }
+  if (buttons.length === 0) return null;
+  // Prefer a proper dub over subtitles-only entries; AniLibria first when present.
+  const rank = (b) =>
+    (/anilibria/i.test(b.label) ? 30 : 0) -
+    (/субтитр|subtitle/i.test(b.label) ? 20 : 0);
+  buttons.sort((a, b) => rank(b) - rank(a));
+  const chosen = buttons[0];
+  const embed = chosen.embed.startsWith('//') ? `https:${chosen.embed}` : chosen.embed;
+  const url = embed.startsWith('/') ? `${base}${embed}` : embed;
+  if (!/^https:[/][/]/i.test(url) || !/[/]cdn-iframe[/][0-9]+/i.test(url)) return null;
+  return {
+    id: `cvh-${animeId}`,
+    name: `CVH · ${chosen.label}`,
+    provider: 'cvh',
+    kind: 'iframe',
+    language: 'ru',
+    languageLabel: 'Русский',
+    url,
+    translation: chosen.label,
+  };
+}
+
 async function fetchAllohaSource({ type, tmdbId, imdbId, season, episode }) {
   const token = process.env.ALLOHA_TOKEN || process.env.VITE_ALLOHA_TOKEN;
   if (!token) return null;
@@ -780,6 +938,14 @@ export default async function russianPlayers(req, res) {
     return res.end('{"sources":[]}');
   }
 
+  // CVH is the primary anime player: a dedicated first request (search +
+  // player page only) instead of the multi-provider search.
+  if (isAnime && u.searchParams.get('provider') === 'cvh') {
+    const cvh = await fetchCvhSource({ title, originalTitle, year, season, episode }).catch(() => null);
+    if (!cvh) res.setHeader('Cache-Control', 'no-store');
+    return res.end(JSON.stringify({ sources: cvh ? [cvh] : [] }));
+  }
+
   // A dedicated first request avoids starting the multi-provider search.
   if (type === 'series' && isAnime && u.searchParams.get('provider') === 'kodik') {
     if (!imdbId) imdbId = await lookupImdbId(type, tmdbId);
@@ -801,7 +967,7 @@ export default async function russianPlayers(req, res) {
   // the slowest provider: Kodik/AniLibria retry chains alone could hold the
   // response hostage for well over ten seconds while Collaps was ready.
   const PROVIDER_BUDGET_MS = 6000;
-  const settled = { collaps: null, kodik: null, anilibria: [], animevost: null, alloha: null, kinobox: [] };
+  const settled = { collaps: null, kodik: null, cvh: null, anilibria: [], animevost: null, alloha: null, kinobox: [] };
   const track = async (key, task) => {
     try { settled[key] = await task; } catch { /* keep the empty default */ }
   };
@@ -810,6 +976,9 @@ export default async function russianPlayers(req, res) {
       ? fetchCollapsSource({ type, imdbId, season, episode, runtimeMinutes }).catch(() => null)
       : null),
     track('kodik', preferredOnly ? null : fetchKodikPlayer({ type, imdbId, title, originalTitle, year, season, episode, isAnime, shikimoriId: merged?.shikimoriId || null })),
+    track('cvh', !preferredOnly && isAnime
+      ? fetchCvhSource({ title, originalTitle, year, season, episode }).catch(() => null)
+      : null),
     track('anilibria', !preferredOnly && isAnime
       ? fetchAniLibriaSources({ type, title, originalTitle, year, season, episode, runtimeMinutes })
       : []),
@@ -826,11 +995,12 @@ export default async function russianPlayers(req, res) {
     new Promise((resolve) => { budgetTimer = setTimeout(resolve, remainingMs); }),
   ]);
   clearTimeout(budgetTimer);
-  const { collaps, kodik, anilibria, animevost, alloha, kinobox } = settled;
+  const { collaps, kodik, cvh, anilibria, animevost, alloha, kinobox } = settled;
 
   const raw = preferredOnly ? [collaps, alloha, ...kinobox].filter(s => s && (s.provider === "collaps" || s.provider === "alloha")) : isAnime
     ? [
         kodik,
+        cvh,
         ...(Array.isArray(anilibria) ? anilibria : []),
         animevost,
         collaps,
@@ -848,6 +1018,7 @@ export default async function russianPlayers(req, res) {
   // Deduplicate by URL and prefer single Kodik/Collaps entry (keeping verified Collaps first)
   const seenUrls = new Set();
   let hasKodik = false;
+  let hasCvh = false;
   let hasCollaps = false;
   const sources = [];
   for (const s of raw) {
@@ -855,6 +1026,10 @@ export default async function russianPlayers(req, res) {
     if (s.provider === 'kodik') {
       if (hasKodik) continue;
       hasKodik = true;
+    }
+    if (s.provider === 'cvh') {
+      if (hasCvh) continue;
+      hasCvh = true;
     }
     if (s.provider === 'collaps') {
       if (hasCollaps) continue;

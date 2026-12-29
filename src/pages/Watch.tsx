@@ -8,7 +8,7 @@ import { manifestHeight, playerNames, preferredPlayers, type PreferredPlayer } f
 import { isAnime } from '@/utils/animeGenre';
 import { mergedSeasonLabel } from '@/utils/mergedSeasons';
 import { bookmarkCategory } from '@/utils/bookmarkCategory';
-import { fetchServerRussianPlayers, loadKodikEpisode, resolvePlayerSources } from '@/services/playerService';
+import { fetchServerRussianPlayers, loadCvhEpisode, loadKodikEpisode, resolvePlayerSources } from '@/services/playerService';
 import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentService';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
@@ -38,7 +38,7 @@ export default function Watch({ mediaType }: WatchProps) {
   const parsedEpisode = episodeParam ? Math.max(1, Number(episodeParam)) : undefined;
 
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
-  type Mode = 'primary' | 'torrents' | 'backup' | 'vidrift' | PreferredPlayer;
+  type Mode = 'primary' | 'torrents' | 'backup' | 'vidrift' | 'cvh' | 'kodik' | PreferredPlayer;
   const [manualChoice, setManualChoice] = useState<{key: string; mode: Mode}>();
   const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
   const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
@@ -229,10 +229,25 @@ export default function Watch({ mediaType }: WatchProps) {
   useEffect(() => { setManualChoice(prev => prev?.key === modeKey ? prev : undefined); }, [modeKey]);
   const playerMode = manualChoice?.key === modeKey ? manualChoice.mode : 'primary';
   const setPlayerMode = (mode:Mode) => setManualChoice({key:modeKey,mode});
-  const showKodik = animeSeries && playerMode === 'primary';
+  const showKodik = animeSeries && playerMode === 'kodik';
+  const showCvh = animeSeries && (playerMode === 'primary' || playerMode === 'cvh');
+  const showAnimePlayer = animeSeries && (playerMode === 'primary' || playerMode === 'cvh' || playerMode === 'kodik');
+  const cvhQuery = useQuery({
+    queryKey: ['cvh-episode', contentId, activeSeasonNumber, episodeNumber],
+    enabled: showCvh,
+    queryFn: () => loadCvhEpisode({
+      mediaType: 'series', tmdbId: contentId, title: details!.title, originalTitle: details!.original_title,
+      year: releaseYear, season: activeSeasonNumber, episode: episodeNumber,
+    }),
+    retry: false,
+    staleTime: 300_000,
+    refetchOnWindowFocus: false,
+  });
+  // CVH is the primary anime player; Kodik takes over automatically when CVH
+  // has no source for this episode, or when the viewer picks Kodik explicitly.
   const kodikQuery = useQuery({
     queryKey: ['kodik-episode', contentId, activeSeasonNumber, episodeNumber],
-    enabled: showKodik,
+    enabled: showKodik || (animeSeries && playerMode === 'primary' && cvhQuery.isFetched && !cvhQuery.data),
     queryFn: () => loadKodikEpisode({
       mediaType: 'series', tmdbId: contentId, title: details!.title, originalTitle: details!.original_title,
       year: releaseYear, season: activeSeasonNumber, episode: episodeNumber,
@@ -258,7 +273,7 @@ export default function Watch({ mediaType }: WatchProps) {
     refetchOnWindowFocus: false,
   });
   const { choices, automatic } = preferredPlayers(preferredQuery.data ?? []);
-  const autoMode = !showKodik && (playerMode === 'primary' || preferredMode);
+  const autoMode = !showAnimePlayer && (playerMode === 'primary' || preferredMode);
   // Start both searches together. Never replace an already confirmed player with a late result.
   const selected = premiumOwner && autoMode && !animeSeries
     ? (preferredMode ? choices[playerMode] : undefined) ?? (readyPlayer === searchKey ? undefined : automatic)
@@ -513,10 +528,18 @@ export default function Watch({ mediaType }: WatchProps) {
               {/* Source mode tabs (darkest black, no icons) */}
               <div className="flex flex-wrap items-center gap-2">
                 {animeSeries && (
-                  <button type="button" aria-pressed={showKodik} onClick={() => setPlayerMode('primary')}
-                    className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-zinc-200 aria-pressed:bg-white aria-pressed:text-black">
-                    Kodik
-                  </button>
+                  <>
+                    <button type="button" aria-pressed={playerMode === 'cvh' || (playerMode === 'primary' && Boolean(cvhQuery.data))}
+                      onClick={() => setPlayerMode('cvh')}
+                      className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-zinc-200 aria-pressed:bg-white aria-pressed:text-black">
+                      CVH
+                    </button>
+                    <button type="button" aria-pressed={showKodik || (playerMode === 'primary' && !cvhQuery.data && Boolean(kodikQuery.data))}
+                      onClick={() => setPlayerMode('kodik')}
+                      className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-zinc-200 aria-pressed:bg-white aria-pressed:text-black">
+                      Kodik
+                    </button>
+                  </>
                 )}
                 {premiumOwner && (['collaps','alloha'] as const).map(provider => (
                   <button type="button" key={provider} disabled={!animeSeries && !choices[provider]}
@@ -564,27 +587,42 @@ export default function Watch({ mediaType }: WatchProps) {
                 )}
               </div>
 
-              {showKodik || (animeSeries && premiumOwner && preferredMode && !selected) ? (
-                showKodik && kodikQuery.data ? (
-                  <iframe key={modeKey} src={kodikQuery.data.url} title={'Kodik · ' + details.title}
-                    className="aspect-video w-full rounded-2xl border-0 bg-black"
-                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                    allowFullScreen referrerPolicy="origin" />
-                ) : (
-                  <div role="status" className="aspect-video grid place-content-center gap-3 rounded-2xl bg-black text-center text-sm text-zinc-300">
-                    {(showKodik ? kodikQuery : preferredQuery).isFetching
-                      ? 'Подключаем ' + (preferredMode ? playerNames[playerMode] : 'Kodik') + '…'
-                      : <>
-                        <p>Серия недоступна в этом плеере</p>
-                        <div className="flex flex-wrap justify-center gap-2">
-                          <button className="rounded-full border border-white/20 px-4 py-3"
-                            onClick={() => void (showKodik ? kodikQuery : preferredQuery).refetch()}>Повторить</button>
-                          <button className="rounded-full bg-white px-4 py-3 text-black"
-                            onClick={() => setPlayerMode('backup')}>Другие плееры</button>
-                        </div>
-                      </>}
-                  </div>
-                )
+              {showAnimePlayer || (animeSeries && premiumOwner && preferredMode && !selected) ? (
+                (() => {
+                  const animeSrc = preferredMode ? null
+                    : playerMode === 'kodik' ? kodikQuery.data
+                    : playerMode === 'cvh' ? cvhQuery.data
+                    : (cvhQuery.data ?? kodikQuery.data);
+                  if (animeSrc) {
+                    return (
+                      <iframe key={modeKey + animeSrc.provider} src={animeSrc.url}
+                        title={(animeSrc.provider === 'cvh' ? 'CVH' : 'Kodik') + ' · ' + details.title}
+                        className="aspect-video w-full rounded-2xl border-0 bg-black"
+                        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                        allowFullScreen referrerPolicy="origin" />
+                    );
+                  }
+                  const activeQuery = preferredMode ? preferredQuery
+                    : showKodik ? kodikQuery
+                    : (cvhQuery.isFetched && !cvhQuery.data ? kodikQuery : cvhQuery);
+                  const activeName = preferredMode ? playerNames[playerMode]
+                    : activeQuery === kodikQuery ? 'Kodik' : 'CVH';
+                  return (
+                    <div role="status" className="aspect-video grid place-content-center gap-3 rounded-2xl bg-black text-center text-sm text-zinc-300">
+                      {activeQuery.isFetching
+                        ? 'Подключаем ' + activeName + '…'
+                        : <>
+                          <p>Серия недоступна в этом плеере</p>
+                          <div className="flex flex-wrap justify-center gap-2">
+                            <button className="rounded-full border border-white/20 px-4 py-3"
+                              onClick={() => void activeQuery.refetch()}>Повторить</button>
+                            <button className="rounded-full bg-white px-4 py-3 text-black"
+                              onClick={() => setPlayerMode('backup')}>Другие плееры</button>
+                          </div>
+                        </>}
+                    </div>
+                  );
+                })()
               ) : selected ? (
                 <div className="space-y-2">
                   <p className="text-xs text-zinc-400">
@@ -773,6 +811,7 @@ export default function Watch({ mediaType }: WatchProps) {
                 <VideoPlayer
                   key={searchKey + playerMode}
                   excludeKodik={animeSeries && playerMode === 'backup'}
+                  excludeCvh={animeSeries && playerMode === 'backup'}
                   strict={usePrimary && Boolean(premiumOwner)}
                   premium={Boolean(premiumOwner)}
                   mediaType={mediaType}
