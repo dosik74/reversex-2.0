@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'react';
+import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
+import { getResumeTarget } from '@/services/playbackProgressService';
+
+const CVH_SCRIPT_URL = 'https://player.cdnvideohub.com/s2/stable/video-player.umd.js';
+
+interface CvhEmbedInfo {
+  titleId: string;
+  season: number;
+  episode: number;
+  voice: string;
+}
+
+function parseCvhEmbed(url: string): CvhEmbedInfo | null {
+  const m = url.match(/\/cdn-iframe\/(\d+)\/([^?]+)(?:\?(.*))?/);
+  if (!m) return null;
+  const segments = m[2].split('/').filter(Boolean).map((s) => {
+    try { return decodeURIComponent(s); } catch { return s; }
+  });
+  const numbers = segments.filter((s) => /^\d+$/.test(s)).map(Number);
+  const words = segments.filter((s) => !/^\d+$/.test(s));
+  const voice = new URLSearchParams(m[3] || '').get('dubbing') || words[0] || '';
+  return {
+    titleId: m[1],
+    season: numbers[0] ?? 1,
+    episode: numbers[1] ?? numbers[0] ?? 1,
+    voice,
+  };
+}
+
+let scriptPromise: Promise<void> | null = null;
+function loadCvhScript(): Promise<void> {
+  if (!scriptPromise) {
+    scriptPromise = new Promise<void>((resolve, reject) => {
+      if (window.customElements?.get('video-player')) { resolve(); return; }
+      const script = document.createElement('script');
+      script.src = CVH_SCRIPT_URL;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        scriptPromise = null;
+        reject(new Error('CVH player script failed to load'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return scriptPromise;
+}
+
+interface CvhPlayerProps {
+  embedUrl: string;
+  cvhVideoId?: string;
+  tmdbId: number;
+  title: string;
+  season: number;
+  episode: number;
+  durationSeconds?: number;
+}
+
+/**
+ * CVH (CdnVideoHub) via its official <video-player> web component on OUR
+ * origin. The AnimeGO cdn-iframe page deletes the player's localStorage
+ * progress (state_player_data/player_data) on every load, so the hosted
+ * iframe always starts from the beginning; the component itself restores
+ * position from localStorage (player_data) when it runs on the embedding
+ * site's origin. Falls back to the hosted iframe if the script cannot load.
+ */
+export default function CvhPlayer({
+  embedUrl, cvhVideoId, tmdbId, title, season, episode, durationSeconds,
+}: CvhPlayerProps) {
+  const { getProgress, recordProgress, historyReady } = usePlaybackProgress();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const getProgressRef = useRef(getProgress);
+  getProgressRef.current = getProgress;
+  const recordProgressRef = useRef(recordProgress);
+  recordProgressRef.current = recordProgress;
+  const [scriptReady, setScriptReady] = useState(false);
+  const [scriptError, setScriptError] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [seedWindowDone, setSeedWindowDone] = useState(false);
+  const parsed = parseCvhEmbed(embedUrl);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCvhScript()
+      .then(() => { if (!cancelled) setScriptReady(true); })
+      .catch(() => { if (!cancelled) setScriptError(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (historyReady) { setSeedWindowDone(true); return; }
+    const timer = window.setTimeout(() => setSeedWindowDone(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [historyReady]);
+
+  useEffect(() => {
+    if (!scriptReady || !seedWindowDone || !parsed || !hostRef.current) return;
+    const host = hostRef.current;
+    host.replaceChildren();
+
+    // Seed cross-device resume before the component initializes: write the
+    // account position into its player_data format when this browser has no
+    // local progress for the title yet (component restores on vkId match).
+    try {
+      const key = `cvh_${parsed.titleId}`;
+      const raw = JSON.parse(localStorage.getItem('player_data') || '{}') as Record<string, unknown>;
+      if (!raw[key] && cvhVideoId) {
+        const entry = getProgressRef.current('series', tmdbId).entry;
+        const resumeAt = getResumeTarget(entry, { kind: 'tv', season, episode, duration: durationSeconds });
+        if (resumeAt > 30) {
+          raw[key] = {
+            id: Number(cvhVideoId),
+            position: resumeAt,
+            episode,
+            season: parsed.season,
+            titleId: Number(parsed.titleId),
+            previousId: Number(cvhVideoId),
+            previousPosition: resumeAt,
+            previousEpisode: episode,
+            previousSeason: parsed.season,
+            previousVoiceName: parsed.voice || undefined,
+          };
+          localStorage.setItem('player_data', JSON.stringify(raw));
+        }
+      }
+    } catch {
+      // storage unavailable: the component's own local resume still applies
+    }
+
+    const el = document.createElement('video-player');
+    el.setAttribute('ident', 'cvh');
+    el.setAttribute('data-title-id', parsed.titleId);
+    el.setAttribute('data-publisher-id', '747');
+    el.setAttribute('data-aggregator', 'mali');
+    el.setAttribute('is-show-voice-only', 'true');
+    el.setAttribute('season', String(parsed.season));
+    el.setAttribute('episode', String(parsed.episode));
+    if (parsed.voice) el.setAttribute('priority-voice', parsed.voice);
+    el.setAttribute('style', 'width:100%;height:100%;display:block');
+    host.appendChild(el);
+    setMounted(true);
+    return () => { el.remove(); };
+  }, [scriptReady, seedWindowDone, embedUrl, cvhVideoId, tmdbId, season, episode, durationSeconds]);
+
+  // Mirror the component's locally saved position into account history so
+  // progress also syncs across devices (the component's own localStorage
+  // restore above covers reloads in this browser).
+  useEffect(() => {
+    if (!scriptReady || !parsed) return;
+    const readAndRecord = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem('player_data') || '{}') as
+          Record<string, { position?: unknown; episode?: unknown; season?: unknown }>;
+        const entry = raw[`cvh_${parsed.titleId}`];
+        if (!entry) return;
+        if (entry.episode != null && Number(entry.episode) !== episode) return;
+        if (entry.season != null && Number(entry.season) !== parsed.season) return;
+        const seconds = Math.floor(Number(entry.position) || 0);
+        if (seconds < 2) return;
+        recordProgressRef.current({
+          kind: 'series', tmdbId, title, season, episode, seconds,
+          duration: durationSeconds, finished: false,
+        });
+      } catch {
+        // ignore unreadable storage
+      }
+    };
+    const interval = window.setInterval(readAndRecord, 5000);
+    readAndRecord();
+    return () => { window.clearInterval(interval); readAndRecord(); };
+  }, [scriptReady, embedUrl, tmdbId, title, season, episode, durationSeconds]);
+
+  if (scriptError || !parsed) {
+    return (
+      <iframe
+        src={embedUrl}
+        title={'CVH · ' + title}
+        className="aspect-video w-full rounded-2xl border-0 bg-black"
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="origin"
+      />
+    );
+  }
+
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black">
+      <div ref={hostRef} className="absolute inset-0" />
+      {!mounted && (
+        <div className="absolute inset-0 grid place-items-center text-sm text-zinc-300">Загрузка CVH…</div>
+      )}
+    </div>
+  );
+}

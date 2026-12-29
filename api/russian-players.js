@@ -579,6 +579,7 @@ async function fetchCvhPlaylistSource({ type, title, originalTitle, year, season
     languageLabel: 'Русский',
     url: `https://animego.me/cdn-iframe/${shikId}/${seasonSeg}/${epNum}?dubbing=${encodeURIComponent(studio)}`,
     translation: studio,
+    cvhVideoId: chosen.vkId != null ? String(chosen.vkId) : undefined,
   };
 }
 

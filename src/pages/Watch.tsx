@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
+import CvhPlayer from '@/components/CvhPlayer';
 import TorrentPlayer from '@/components/TorrentPlayer';
 import { manifestHeight, playerNames, preferredPlayers, type PreferredPlayer } from '@/services/preferredPlayers';
 import { isAnime } from '@/utils/animeGenre';
@@ -618,9 +619,20 @@ export default function Watch({ mediaType }: WatchProps) {
                     : playerMode === 'cvh' ? cvhQuery.data
                     : (cvhQuery.data ?? kodikQuery.data);
                   if (animeSrc) {
-                    return (
+                    return animeSrc.provider === 'cvh' ? (
+                      <CvhPlayer
+                        key={modeKey + animeSrc.url}
+                        embedUrl={animeSrc.url}
+                        cvhVideoId={animeSrc.cvhVideoId}
+                        tmdbId={contentId}
+                        title={details.title}
+                        season={activeSeasonNumber}
+                        episode={episodeNumber}
+                        durationSeconds={(activeEpisode?.runtime || details.runtime || 24) * 60}
+                      />
+                    ) : (
                       <iframe key={modeKey + animeSrc.provider} src={animeSrc.url}
-                        title={(animeSrc.provider === 'cvh' ? 'CVH' : 'Kodik') + ' · ' + details.title}
+                        title={'Kodik · ' + details.title}
                         className="aspect-video w-full rounded-2xl border-0 bg-black"
                         allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
                         allowFullScreen referrerPolicy="origin" />

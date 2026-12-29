@@ -41,6 +41,7 @@ export interface PlayerSource {
   dashMaxHeight?: number;
   videoBitrateMbps?: number;
   hasRussianAudio?: boolean;
+  cvhVideoId?: string;
   hasFullHd?: boolean;
   verifiedByManifest?: boolean;
   durationSeconds?: number;
@@ -376,11 +377,14 @@ async function findShikimoriIdDirect(query: MediaQuery): Promise<string | null> 
 }
 
 async function fetchCvhDirectSource(query: MediaQuery): Promise<PlayerSource | null> {
+  // Merged seasons (e.g. Clannad S2 = After Story) have their own Shikimori
+  // record: without this the direct path always resolved season 1.
+  query = applyMergedSeason(query);
   // The CVH playlist id is the Shikimori anime id; plapi is open and CORS-enabled.
   const shikId = await findShikimoriIdDirect(query);
   if (!shikId) return null;
   const data = await fetchJsonWithTimeout<{
-    items?: Array<{ season?: number; episode?: number; voiceStudio?: string; voiceType?: string }>;
+    items?: Array<{ season?: number; episode?: number; voiceStudio?: string; voiceType?: string; vkId?: string | number }>;
   }>(
     `https://plapi.cdnvideohub.com/api/v1/player/sv/playlist?pub=747&aggr=mali&id=${encodeURIComponent(shikId)}`,
     3500,
@@ -412,6 +416,7 @@ async function fetchCvhDirectSource(query: MediaQuery): Promise<PlayerSource | n
     languageLabel: 'Русский',
     url: `https://animego.me/cdn-iframe/${shikId}/${Number(chosen.season || query.season || 1)}/${epNum}?dubbing=${encodeURIComponent(studio)}`,
     translation: studio,
+    cvhVideoId: chosen.vkId != null ? String(chosen.vkId) : undefined,
   };
 }
 
