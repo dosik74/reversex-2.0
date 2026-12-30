@@ -368,39 +368,38 @@ const Layout = () => {
               />
             </Link>
 
-            {musicAllowed && <NavLink to="/music" className="lg:hidden flex items-center gap-2 text-white"><Music size={16} /> Music</NavLink>}
-            <NavLink to="/lists" className="lg:hidden flex items-center gap-2 text-white"><Layers size={16} /> Lists</NavLink>
-            <div className="hidden lg:flex items-center gap-0.5 min-w-0 overflow-x-auto scrollbar-hide">
+            {musicAllowed && <NavLink to="/music" className="lg:hidden flex items-center gap-2 text-white transition-all duration-300 ease-out hover:text-white/80 active:scale-95">Music</NavLink>}
+            <NavLink to="/lists" className="lg:hidden flex items-center gap-2 text-white transition-all duration-300 ease-out hover:text-white/80 active:scale-95">Lists</NavLink>
+            <div className="hidden lg:flex items-center gap-0.5 min-w-0 overflow-x-auto scrollbar-hide mr-auto ml-3 xl:ml-5">
               {[
-                { to: '/', icon: Home, label: 'Home' },
-                ...(musicAllowed ? [{ to: '/music', icon: Music, label: 'Music' }] : []),
-                { to: '/movies', icon: Film, label: 'Movies' },
-                { to: '/series', icon: Tv, label: 'Series' },
+                { to: '/', label: 'Home' },
+                ...(musicAllowed ? [{ to: '/music', label: 'Music' }] : []),
+                { to: '/movies', label: 'Movies' },
+                { to: '/series', label: 'Series' },
                 ...(isBetaEnabled ? [
-                  { to: '/ws', icon: Tv, label: 'Watch', isBeta: true },
-                  { to: '/recommendations', icon: Lightbulb, label: 'Recs', isBeta: true },
-                  { to: '/tier-lists', icon: Crown, label: 'Tier Lists', isBeta: true },
+                  { to: '/ws', label: 'Watch', isBeta: true },
+                  { to: '/recommendations', label: 'Recs', isBeta: true },
+                  { to: '/tier-lists', label: 'Tier Lists', isBeta: true },
                 ] : []),
-                { to: '/games', icon: Gamepad, label: 'Games' },
-                { to: '/lists', icon: Layers, label: 'Lists' },
-                { to: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
-                { to: '/books', icon: Book, label: 'Books' },
-              ].map(({ to, icon: Icon, label, isBeta }) => (
+                { to: '/games', label: 'Games' },
+                { to: '/lists', label: 'Lists' },
+                { to: '/bookmarks', label: 'Bookmarks' },
+                { to: '/books', label: 'Books' },
+              ].map(({ to, label, isBeta }) => (
                 <NavLink
                   key={to}
                   to={to}
                   end={to === '/'}
                   className={({ isActive }) =>
-                    `flex shrink-0 items-center gap-1.5 px-2 xl:px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
+                    `flex shrink-0 items-center gap-1.5 px-2 xl:px-3 py-1.5 rounded-full text-[13px] font-medium transition-all duration-300 ease-out active:scale-95 ${
                       isActive
                         ? 'bg-white text-black shadow-[0_0_16px_rgba(255,255,255,0.25)]'
                         : isBeta
                         ? 'text-pink-300/80 hover:text-pink-200 hover:bg-pink-500/10'
-                        : 'text-white/50 hover:text-white hover:bg-white/[0.06]'
+                        : 'text-white/50 hover:text-white hover:bg-white/[0.06] hover:-translate-y-px'
                     }`
                   }
                 >
-                  <Icon className="w-3.5 h-3.5" />
                   {label}
                   {isBeta && (
                     <span className="text-[9px] font-extrabold px-1 py-0.2 rounded bg-pink-500/20 text-pink-300 leading-none">
