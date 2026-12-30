@@ -1,5 +1,5 @@
 import { useActivityTitle } from '@/hooks/useAnalytics';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
@@ -14,6 +14,8 @@ import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentServic
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import CommentsList from '@/components/CommentsList';
+import WatchSocialBar from '@/components/WatchSocialBar';
+import { toast } from 'sonner';
 import { loadSeasons, seasonQuery, type Entry } from '@/components/episodeSeasons';
 import {
   getMovieDetails,
@@ -432,6 +434,34 @@ export default function Watch({ mediaType }: WatchProps) {
     return 0;
   }, [mediaType, contentId, activeEpisode?.id]);
 
+  // Current playback position for comment timecodes: live <video> when an
+  // in-page player is mounted, otherwise the saved resume position.
+  const getPlaybackSeconds = useCallback((): number | null => {
+    const videos = Array.from(document.querySelectorAll('video'));
+    const active = videos.find((v) => Number.isFinite(v.currentTime) && v.duration > 0) || videos[0];
+    if (active && Number.isFinite(active.currentTime)) return Math.floor(active.currentTime);
+    const entry = getProgress(mediaType, contentId).entry;
+    if (entry && !entry.isEstimated && Number.isFinite(entry.seconds)) {
+      return Math.floor(entry.seconds);
+    }
+    return null;
+  }, [getProgress, mediaType, contentId]);
+
+  const seekToSeconds = useCallback(
+    (seconds: number) => {
+      const videos = Array.from(document.querySelectorAll('video'));
+      const active = videos.find((v) => Number.isFinite(v.duration) && v.duration > 0) || videos[0];
+      if (!active) {
+        toast.info('В этом плеере перемотка по таймкоду недоступна — выберите встроенный плеер');
+        return;
+      }
+      active.currentTime = Math.max(0, seconds);
+      void active.play?.().catch(() => {});
+      document.getElementById('watch-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    []
+  );
+
   const backdropUrl = details?.backdrop_path
     ? `https://image.tmdb.org/t/p/original${details.backdrop_path}`
     : details?.poster_path
@@ -555,7 +585,7 @@ export default function Watch({ mediaType }: WatchProps) {
 
           {/* Centered Player */}
           {details && (
-            <div className="space-y-3">
+            <div id="watch-player" className="space-y-3 scroll-mt-24">
               {/* Four main controls; season/player/episodes open as animated panels */}
               <div className="flex flex-wrap items-center gap-2">
                 {mediaType === 'series' && seasons.length > 1 && (
@@ -1022,11 +1052,27 @@ export default function Watch({ mediaType }: WatchProps) {
             </div>
           )}
 
+          {/* Social actions (YouTube-style): like / dislike / repost for this
+              movie or episode; counts are shared across all accounts. */}
+          {Number.isFinite(contentId) && contentId > 0 && (
+            <WatchSocialBar
+              kind={mediaType === 'movie' ? 'movie' : 'series'}
+              tmdbId={contentId}
+              title={details?.title}
+              season={mediaType === 'series' ? activeSeasonNumber : 0}
+              episode={
+                mediaType === 'series' ? (activeEpisode?.episode_number ?? activeEpisodeNumber) : 0
+              }
+            />
+          )}
+
           {/* Comments section just below the player for this specific episode or movie */}
-          <div className="pt-2">
+          <div id="watch-comments" className="pt-2 scroll-mt-24">
             {commentTargetId !== 0 ? (
               <CommentsList
                 movieId={commentTargetId}
+                getCurrentSeconds={getPlaybackSeconds}
+                onSeekTo={seekToSeconds}
                 title={
                   mediaType === 'movie'
                     ? 'Комментарии к фильму'
