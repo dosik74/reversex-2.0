@@ -199,7 +199,7 @@ const SeriesDetail = () => {
                 <p className="text-lg text-muted-foreground">{releaseYear}</p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3">
                 <ContentActionsButton
                   contentId={series.id.toString()}
                   contentType="series"
@@ -216,13 +216,13 @@ const SeriesDetail = () => {
                 <PremiumWatch kind="tv" id={series.id} title={series.title} />
 
                 {series.runtime ? (
-                  <div className="bg-card/80 px-4 py-2 rounded-lg text-sm tabular-nums">
+                  <div className="inline-flex items-center min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md text-sm tabular-nums text-zinc-200">
                     ⏱️ {formatRuntime(series.runtime)} / серия
                   </div>
                 ) : null}
 
                 {series.genres && series.genres.length > 0 && (
-                  <div className="bg-card/80 px-4 py-2 rounded-lg text-sm">
+                  <div className="inline-flex items-center min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md text-sm text-zinc-200">
                     {series.genres.map(g => formatGenreName(g.name)).join(', ')}
                   </div>
                 )}

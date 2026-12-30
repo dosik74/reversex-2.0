@@ -206,7 +206,7 @@ export default function ContentActionsButton({
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           data-status={bookmark?.status}
-          className={`gpb-btn relative flex items-center h-14 px-5 gap-2 rounded-full whitespace-nowrap md:h-[5.375rem] md:px-[2.375rem] md:gap-[1.125rem] ${
+          className={`gpb-btn relative flex items-center h-12 px-5 gap-3 rounded-full whitespace-nowrap border border-white/25 bg-black/60 backdrop-blur-md text-white text-base font-semibold shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all hover:bg-black/80 active:scale-[0.98] md:h-14 md:px-6 ${
             bookmark ? 'gpb-has-status' : ''
           } ${open ? 'gpb-open' : ''}`}
         >

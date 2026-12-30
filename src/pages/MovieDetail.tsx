@@ -193,7 +193,7 @@ const MovieDetail = () => {
                 <p className="text-lg text-muted-foreground">{releaseYear}</p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3">
                 <ContentActionsButton
                   contentId={movie.id.toString()}
                   contentType="movie"
@@ -208,33 +208,33 @@ const MovieDetail = () => {
                 />
                 <PremiumWatch kind="movie" id={movie.id} title={movie.title} />
 
-                <div className="flex items-center gap-2 bg-card/80 px-4 py-2 rounded-lg">
-                  <Score value={movie.vote_average} source="TMDB" className="text-2xl"/>
+                <div className="inline-flex items-center gap-2 min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md">
+                  <Score value={movie.vote_average} source="TMDB" className="text-xl"/>
                   <span className="text-sm text-muted-foreground">/10</span>
                 </div>
 
                 {imdbRating && imdbRating.imdbRating !== null && !imdbLoading && (
-                  <div className="flex items-center gap-2 bg-yellow-600/80 px-4 py-2 rounded-lg text-black font-bold">
+                  <div className="inline-flex items-center gap-2 min-h-12 md:min-h-14 px-4 rounded-full bg-yellow-500/90 text-black font-bold">
                     <span className="text-sm">IMDb</span>
-                    <span className="text-2xl">{imdbRating.imdbRating.toFixed(1)}</span>
+                    <span className="text-xl">{imdbRating.imdbRating.toFixed(1)}</span>
                     <span className="text-sm">/10</span>
                   </div>
                 )}
 
                 {imdbLoading && !imdbRating && (
-                  <div className="flex items-center gap-2 bg-muted/50 px-4 py-2 rounded-lg animate-pulse">
-                    <span className="text-sm">IMDb...</span>
+                  <div className="inline-flex items-center min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md animate-pulse">
+                    <span className="text-sm text-zinc-300">IMDb...</span>
                   </div>
                 )}
 
                 {movie.runtime ? (
-                  <div className="bg-card/80 px-4 py-2 rounded-lg text-sm tabular-nums">
+                  <div className="inline-flex items-center min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md text-sm tabular-nums text-zinc-200">
                     ⏱️ {formatRuntime(movie.runtime)}
                   </div>
                 ) : null}
 
                 {movie.genres && movie.genres.length > 0 && (
-                  <div className="bg-card/80 px-4 py-2 rounded-lg text-sm">
+                  <div className="inline-flex items-center min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md text-sm text-zinc-200">
                     {movie.genres.map(g => formatGenreName(g.name)).join(', ')}
                   </div>
                 )}

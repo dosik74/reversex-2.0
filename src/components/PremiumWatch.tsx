@@ -84,7 +84,7 @@ export default function PremiumWatch(props: WatchTitle) {
     return (
       <Link
         to={to}
-        className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-white text-black font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(255,255,255,0.22)] hover:bg-white/90 hover:scale-[1.03] active:scale-95 transition-all whitespace-nowrap"
+        className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-white text-black font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(255,255,255,0.22)] hover:bg-white/90 hover:scale-[1.03] active:scale-95 transition-all whitespace-nowrap md:h-14"
       >
         <Play className="w-4 h-4 fill-black" />
         <span>Смотреть</span>
@@ -139,13 +139,13 @@ function ViewerActions({ owner, ...title }: WatchTitle & { owner: string }) {
 
   return (
     <>
-      <Button asChild className="rounded-full bg-white text-black hover:bg-white/90 font-bold px-5">
+      <Button asChild className="rounded-full bg-white text-black hover:bg-white/90 font-bold px-5 h-12 md:h-14 shadow-[0_8px_28px_rgba(255,255,255,0.18)]">
         <Link to={watchTo}>
           <Play size={16} className="fill-black" />
           Смотреть
         </Link>
       </Button>
-      <Button variant="outline" className="rounded-full" onClick={() => void showHistory()}>
+      <Button variant="outline" className="rounded-full h-12 md:h-14 px-5 border-white/25 bg-black/60 backdrop-blur-md text-white hover:bg-black/80 hover:text-white" onClick={() => void showHistory()}>
         <History size={16} />
         История просмотра
       </Button>
