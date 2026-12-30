@@ -1,25 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { History, Play } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Play } from 'lucide-react';
 import { ChoiceMenu } from './ui/ChoiceMenu';
 import { createSourceSearch, mbps, type StreamChoices } from '@/services/sourceSearch';
 import { getResumeTarget, MIN_RESUME_SECONDS } from '@/services/playbackProgressService';
 import supabase from '@/lib/supabase';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-
 export type WatchTitle = { kind: 'movie' | 'tv'; id: number; title: string };
 type Playback = WatchTitle & { url: string; seconds: number; season: number; episode: number };
-type HistoryEntry = {
-  kind: WatchTitle['kind'];
-  tmdb_id: number;
-  title: string;
-  season: number;
-  episode: number;
-  seconds: number;
-  finished: boolean;
-};
 
 const VIDRIFT_ORIGIN = 'https://embed.vidrift.net';
 export function useCanWatchPremium() {
@@ -95,106 +83,17 @@ export default function PremiumWatch(props: WatchTitle) {
   return owner ? <ViewerActions key={[owner, props.kind, props.id].join('/')} {...props} owner={owner} /> : null;
 }
 
-function ViewerActions({ owner, ...title }: WatchTitle & { owner: string }) {
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [loading, setLoading] = useState(false);
-  const generation = useRef(0);
-
-  async function showHistory(offset = 0) {
-    const current = ++generation.current;
-    setOpen(true);
-    setLoading(true);
-    setNotice('');
-    if (!offset) {
-      setHistory([]);
-      setHasMore(false);
-    }
-    const { data, error } = await supabase
-      .from('playback_history')
-      .select('kind,tmdb_id,title,season,episode,seconds,finished')
-      .eq('user_id', owner)
-      .order('updated_at', { ascending: false })
-      .order('kind')
-      .order('tmdb_id')
-      .order('season')
-      .order('episode')
-      .range(offset, offset + 50);
-    if (current !== generation.current) return;
-    setLoading(false);
-    if (error) setNotice('Не удалось загрузить историю.');
-    else {
-      const page = data ?? [];
-      setHistory((previous) => [...(offset ? previous ?? [] : []), ...page.slice(0, 50)]);
-      setHasMore(page.length > 50);
-    }
-  }
-
-  useEffect(() => () => { ++generation.current; }, []);
-
+function ViewerActions({ ...title }: WatchTitle & { owner: string }) {
   const watchTo = title.kind === 'movie' ? `/watch/movie/${title.id}` : `/watch/series/${title.id}`;
 
   return (
-    <>
-      <Button asChild className="rounded-full bg-white text-black hover:bg-white/90 font-bold px-5 h-12 md:h-14 shadow-[0_8px_28px_rgba(255,255,255,0.18)]">
-        <Link to={watchTo}>
-          <Play size={16} className="fill-black" />
-          Смотреть
-        </Link>
-      </Button>
-      <Button variant="outline" className="rounded-full h-12 md:h-14 px-5 border-white/25 bg-black/60 backdrop-blur-md text-white hover:bg-black/80 hover:text-white" onClick={() => void showHistory()}>
-        <History size={16} />
-        История просмотра
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(value) => {
-          ++generation.current;
-          setOpen(value);
-          if (!value) setHistory(null);
-        }}
-      >
-        <DialogContent className="max-w-3xl max-h-[85dvh] overflow-y-auto">
-          <DialogTitle className="pr-6">История просмотра</DialogTitle>
-          <DialogDescription className="sr-only">Премиум-просмотр ReverseX</DialogDescription>
-          {loading && <p role="status">Загрузка…</p>}
-          {notice && <p role="status">{notice}</p>}
-          {history && !loading && !notice && history.length === 0 && <p>История просмотра пуста.</p>}
-          <div className="grid gap-2">
-            {history?.map((item) => (
-              <button
-                key={[item.kind, item.tmdb_id, item.season, item.episode].join('/')}
-                className="text-left rounded-lg border p-3 hover:bg-muted transition-colors"
-                onClick={() => {
-                  setOpen(false);
-                  const dest =
-                    item.kind === 'movie'
-                      ? `/watch/movie/${item.tmdb_id}`
-                      : `/watch/series/${item.tmdb_id}/${item.season}/${item.episode}`;
-                  navigate(dest);
-                }}
-              >
-                <strong>{item.title}</strong>
-                {item.kind === 'tv' && ` · Сезон ${item.season}, серия ${item.episode}`}
-                <span className="block text-sm text-muted-foreground">
-                  {item.finished
-                    ? 'Просмотрено'
-                    : `Остановка на ${Math.floor(item.seconds / 60)}:${String(item.seconds % 60).padStart(2, '0')}`}
-                </span>
-              </button>
-            ))}
-          </div>
-          {history && hasMore && (
-            <Button variant="outline" disabled={loading} onClick={() => void showHistory(history.length)}>
-              Показать ещё
-            </Button>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Link
+      to={watchTo}
+      className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-white text-black font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(255,255,255,0.22)] hover:bg-white/90 hover:scale-[1.03] active:scale-95 transition-all whitespace-nowrap md:h-14"
+    >
+      <Play size={16} className="fill-black" />
+      Смотреть
+    </Link>
   );
 }
 

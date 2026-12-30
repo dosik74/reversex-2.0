@@ -13,6 +13,7 @@ import { fetchServerRussianPlayers, loadCvhEpisode, loadKodikEpisode, resolvePla
 import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentService';
 import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
+import { Crown } from 'lucide-react';
 import CommentsList from '@/components/CommentsList';
 import WatchSocialBar from '@/components/WatchSocialBar';
 import { toast } from 'sonner';
@@ -242,7 +243,7 @@ export default function Watch({ mediaType }: WatchProps) {
   const showAnimePlayer = animeSeries && (playerMode === 'primary' || playerMode === 'cvh' || playerMode === 'kodik');
   const cvhQuery = useQuery({
     queryKey: ['cvh-episode', contentId, activeSeasonNumber, episodeNumber],
-    enabled: showCvh,
+    enabled: showCvh && Boolean(premiumOwner),
     queryFn: () => loadCvhEpisode({
       mediaType: 'series', tmdbId: contentId, title: details!.title, originalTitle: details!.original_title,
       year: releaseYear, season: activeSeasonNumber, episode: episodeNumber,
@@ -255,7 +256,7 @@ export default function Watch({ mediaType }: WatchProps) {
   // has no source for this episode, or when the viewer picks Kodik explicitly.
   const kodikQuery = useQuery({
     queryKey: ['kodik-episode', contentId, activeSeasonNumber, episodeNumber],
-    enabled: showKodik || (animeSeries && playerMode === 'primary' && cvhQuery.isFetched && !cvhQuery.data),
+    enabled: Boolean(premiumOwner) && (showKodik || (animeSeries && playerMode === 'primary' && cvhQuery.isFetched && !cvhQuery.data)),
     queryFn: () => loadKodikEpisode({
       mediaType: 'series', tmdbId: contentId, title: details!.title, originalTitle: details!.original_title,
       year: releaseYear, season: activeSeasonNumber, episode: episodeNumber,
@@ -299,7 +300,7 @@ export default function Watch({ mediaType }: WatchProps) {
         year: releaseYear,
         isAnimeHint: false,
       }),
-    enabled: Boolean(details) && isSmartMoviePrimary && Number.isFinite(contentId) && contentId > 0,
+    enabled: Boolean(details) && isSmartMoviePrimary && Boolean(premiumOwner) && Number.isFinite(contentId) && contentId > 0,
     staleTime: 300_000,
   });
 
@@ -338,7 +339,7 @@ export default function Watch({ mediaType }: WatchProps) {
         year: releaseYear,
         isAnimeHint: false,
       }),
-    enabled: Boolean(details) && isSmartMoviePrimary && Number.isFinite(contentId) && contentId > 0,
+    enabled: Boolean(details) && isSmartMoviePrimary && Boolean(premiumOwner) && Number.isFinite(contentId) && contentId > 0,
     staleTime: 300_000,
   });
 
@@ -358,7 +359,7 @@ export default function Watch({ mediaType }: WatchProps) {
         return false;
       }
     },
-    enabled: isSmartMoviePrimary,
+    enabled: isSmartMoviePrimary && Boolean(premiumOwner),
     staleTime: 30_000,
   });
 
@@ -583,8 +584,35 @@ export default function Watch({ mediaType }: WatchProps) {
 
           {/* Seasons live in the animated panel under the main controls below */}
 
-          {/* Centered Player */}
-          {details && (
+          {/* Centered Player — playback is a Premium privilege: without an
+              active premium subscription no player (Vidrift, in-page,
+              torrent or anime CVH/Kodik) is mounted at all. */}
+          {!premiumChecked ? (
+            <div id="watch-player" className="scroll-mt-24">
+              <div
+                className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-400"
+                role="status"
+              >
+                Проверяем премиум-подписку…
+              </div>
+            </div>
+          ) : !premiumOwner ? (
+            <div id="watch-player" className="scroll-mt-24">
+              <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex flex-col items-center justify-center gap-3 px-6 text-center">
+                <Crown size={36} className="text-amber-400" />
+                <p className="text-lg sm:text-xl font-bold text-white">Просмотр доступен только пользователям Premium</p>
+                <p className="text-sm text-zinc-400 max-w-md">
+                  Плеер на ReverseX — привилегия премиум-подписки. Описание фильма, оценки и комментарии остаются открыты.
+                </p>
+                <Link
+                  to={detailPath}
+                  className="mt-1 inline-flex items-center justify-center rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 transition-colors"
+                >
+                  К описанию
+                </Link>
+              </div>
+            </div>
+          ) : details && (
             <div id="watch-player" className="space-y-3 scroll-mt-24">
               {/* Four main controls; season/player/episodes open as animated panels */}
               <div className="flex flex-wrap items-center gap-2">
