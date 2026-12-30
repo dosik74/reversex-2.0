@@ -177,16 +177,29 @@ const CommentsList = ({
         .from('profiles')
         .select('id, username')
         .in('username', names);
-      const rows = (profilesData || [])
-        .filter((p) => p.id !== authorId)
-        .map((p) => ({
+      const targets = (profilesData || []).filter((p) => p.id !== authorId);
+      if (targets.length === 0) return;
+      // Two notifications schemas exist across environments:
+      // related_user_id/content/read and actor_id/data/is_read (see
+      // NotificationsPanel). Try the first, fall back to the second.
+      const primary = targets.map((p) => ({
+        user_id: p.id,
+        type: 'mention',
+        content: text.slice(0, 280),
+        related_user_id: authorId,
+        related_item_id: String(movieId),
+      }));
+      const { error } = await supabase.from('notifications').insert(primary);
+      if (error) {
+        const fallback = targets.map((p) => ({
           user_id: p.id,
           type: 'mention',
-          content: text.slice(0, 280),
-          related_user_id: authorId,
-          related_item_id: String(movieId),
+          actor_id: authorId,
+          data: { content: text.slice(0, 280), movie_id: movieId },
+          is_read: false,
         }));
-      if (rows.length > 0) await supabase.from('notifications').insert(rows);
+        await supabase.from('notifications').insert(fallback);
+      }
     } catch {
       // notifications are best-effort
     }

@@ -63,8 +63,26 @@ CREATE POLICY "comment_likes_delete_own"
   ON public.comment_likes FOR DELETE USING (auth.uid() = user_id);
 
 -- 4. Allow notifying a mentioned user: you may insert a notification row about
--- yourself (auth.uid() = related_user_id) addressed to another user.
-DROP POLICY IF EXISTS "Users can notify via mentions" ON public.notifications;
-CREATE POLICY "Users can notify via mentions"
-  ON public.notifications FOR INSERT
-  WITH CHECK (auth.uid() = related_user_id);
+-- yourself addressed to another user. The author column differs between
+-- environments (related_user_id in the original schema, actor_id in prod),
+-- so pick whichever exists.
+DO $$
+DECLARE
+  author_column text;
+BEGIN
+  SELECT column_name INTO author_column
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'notifications'
+    AND column_name IN ('related_user_id', 'actor_id')
+  ORDER BY CASE column_name WHEN 'related_user_id' THEN 0 ELSE 1 END
+  LIMIT 1;
+
+  IF author_column IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "Users can notify via mentions" ON public.notifications';
+    EXECUTE format(
+      'CREATE POLICY "Users can notify via mentions" ON public.notifications FOR INSERT WITH CHECK (auth.uid() = %I)',
+      author_column
+    );
+  END IF;
+END $$;
