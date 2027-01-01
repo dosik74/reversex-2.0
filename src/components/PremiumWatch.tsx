@@ -69,30 +69,12 @@ export function useCanWatchPremium() {
 }
 
 export default function PremiumWatch(props: WatchTitle) {
-  const { owner, checked } = useCanWatchPremium();
-
-  if (checked && !owner) {
-    const to = props.kind === 'movie' ? `/watch/movie/${props.id}` : `/watch/series/${props.id}`;
-    return (
-      <Link
-        to={to}
-        className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-white text-black font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(255,255,255,0.22)] hover:bg-white/90 hover:scale-[1.03] active:scale-95 transition-all whitespace-nowrap md:h-14"
-      >
-        <Play className="w-4 h-4 fill-black" />
-        <span>Смотреть</span>
-      </Link>
-    );
-  }
-
-  return owner ? <ViewerActions key={[owner, props.kind, props.id].join('/')} {...props} owner={owner} /> : null;
-}
-
-function ViewerActions({ ...title }: WatchTitle & { owner: string }) {
-  const watchTo = title.kind === 'movie' ? `/watch/movie/${title.id}` : `/watch/series/${title.id}`;
-
+  // No premium check in the UI: the button renders immediately for everyone
+  // (useCanWatchPremium remains exported for the layout's premium menu item).
+  const to = props.kind === 'movie' ? `/watch/movie/${props.id}` : `/watch/series/${props.id}`;
   return (
     <Link
-      to={watchTo}
+      to={to}
       className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-white text-black font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(255,255,255,0.22)] hover:bg-white/90 hover:scale-[1.03] active:scale-95 transition-all whitespace-nowrap md:h-14"
     >
       <Play size={16} className="fill-black" />
