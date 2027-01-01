@@ -138,6 +138,7 @@ export default function CvhPlayer({
     const host = hostRef.current;
     host.replaceChildren();
 
+    const skipTo = pendingSkipRef.current;
     // Seed cross-device resume before the component initializes: write the
     // account position into its player_data format when this browser has no
     // local progress for the title yet (component restores on vkId match).
@@ -218,7 +219,36 @@ export default function CvhPlayer({
     }
     host.appendChild(el);
     setMounted(true);
+
+    // After a skip-remount, explicitly seek through the api once the inner
+    // player is ready (storage seeding alone is not always honored by the
+    // component's init paths).
+    let seekInterval: number | undefined;
+    if (skipTo != null) {
+      const attemptSeek = () => {
+        try {
+          const api = (el as unknown as {
+            api?: { setCurrentTime?: (t: number) => void; getCurrentTime?: () => number };
+          }).api;
+          if (!api?.setCurrentTime) return false;
+          if (typeof api.getCurrentTime === 'function' && api.getCurrentTime() >= skipTo - 2) return true;
+          api.setCurrentTime(skipTo);
+          return typeof api.getCurrentTime === 'function' && api.getCurrentTime() >= skipTo - 2;
+        } catch {
+          return false;
+        }
+      };
+      attemptSeek();
+      seekInterval = window.setInterval(() => {
+        if (attemptSeek() && seekInterval) window.clearInterval(seekInterval);
+      }, 500);
+      window.setTimeout(() => {
+        if (seekInterval) window.clearInterval(seekInterval);
+      }, 10000);
+    }
+
     return () => {
+      if (seekInterval) window.clearInterval(seekInterval);
       el.remove();
       if (elementRef.current === el) elementRef.current = null;
       overlayRootRef.current = null;
@@ -375,13 +405,26 @@ export default function CvhPlayer({
   const handleSkip = () => {
     if (!activeSkip) return;
     const el = hostRef.current?.querySelector('video-player') as
-      (HTMLElement & { setCurrentTime?: (t: number) => void }) | null;
+      (HTMLElement & {
+        setCurrentTime?: (t: number) => void;
+        api?: { setCurrentTime?: (t: number) => void; getCurrentTime?: () => number };
+      }) | null;
+    // The component's public API lives on el.api (seek + state update in one
+    // call); the element itself has no setCurrentTime method.
+    if (el?.api && typeof el.api.setCurrentTime === 'function') {
+      el.api.setCurrentTime(activeSkip.end);
+      setPositionSec(activeSkip.end);
+      return;
+    }
     if (el && typeof el.setCurrentTime === 'function') {
       el.setCurrentTime(activeSkip.end);
       setPositionSec(activeSkip.end);
       return;
     }
+    // Fallback: seed the saved position and remount — the post-mount seek
+    // poll in the mount effect then applies it through the same api.
     pendingSkipRef.current = activeSkip.end;
+    setPositionSec(activeSkip.end);
     setMountNonce((n) => n + 1);
   };
 
