@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
+import { useCanWatchPremium } from '@/components/PremiumWatch';
 import { Film, RefreshCw, Search, Tv } from 'lucide-react';
 import { ContinueWatchCard } from '@/components/ContinueWatchingSection';
 import { Input } from '@/components/ui/input';
@@ -11,6 +12,7 @@ type StatusFilter = 'all' | 'in_progress' | 'finished';
 type SortOrder = 'recent' | 'title' | 'progress';
 
 export default function PlayerHub() {
+  const { owner, checked } = useCanWatchPremium();
   const { userId, entries, loadingHistory, removeProgress, refreshHistory } = usePlaybackProgress();
 
   const [search, setSearch] = useState('');
@@ -48,6 +50,11 @@ export default function PlayerHub() {
     }
     return list;
   }, [entries, typeFilter, statusFilter, search, sortOrder]);
+
+  // The hub itself is part of the premium player surface: accounts without
+  // a subscription are sent home instead of seeing it.
+  if (checked && !owner) return <Navigate to="/" replace />;
+  if (!checked) return null;
 
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8 space-y-6">

@@ -9,6 +9,7 @@ import {
   type PlaybackProgressEntry,
 } from '@/services/playbackProgressService';
 import { getMovieDetails, getMoviePosterUrl, getSeriesDetails } from '@/utils/tmdbApi';
+import { useCanWatchPremium } from '@/components/PremiumWatch';
 
 interface ContinueWatchCardProps {
   entry: PlaybackProgressEntry;
@@ -125,6 +126,11 @@ export function ContinueWatchCard({ entry, onRemove }: ContinueWatchCardProps) {
 
 export default function ContinueWatchingSection() {
   const { entries, userId } = usePlaybackProgress();
+  const { owner, checked } = useCanWatchPremium();
+
+  // Watch history is part of the premium player surface: accounts without a
+  // subscription don't see the section at all.
+  if (!checked || !owner) return null;
 
   // Guests only see this section when they already watched something on this
   // device; signed-in users always get it, with history synced to the account.

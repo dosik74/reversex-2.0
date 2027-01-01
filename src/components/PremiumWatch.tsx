@@ -69,12 +69,21 @@ export function useCanWatchPremium() {
 }
 
 export default function PremiumWatch(props: WatchTitle) {
-  // No premium check in the UI: the button renders immediately for everyone
-  // (useCanWatchPremium remains exported for the layout's premium menu item).
-  const to = props.kind === 'movie' ? `/watch/movie/${props.id}` : `/watch/series/${props.id}`;
+  const { owner, checked } = useCanWatchPremium();
+
+  // No premium subscription: no watch affordance at all (the player is not
+  // surfaced anywhere in the UI for these accounts).
+  if (!checked || !owner) return null;
+
+  return <ViewerActions key={[owner, props.kind, props.id].join('/')} {...props} owner={owner} />;
+}
+
+function ViewerActions({ ...title }: WatchTitle & { owner: string }) {
+  const watchTo = title.kind === 'movie' ? `/watch/movie/${title.id}` : `/watch/series/${title.id}`;
+
   return (
     <Link
-      to={to}
+      to={watchTo}
       className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-white text-black font-bold text-sm sm:text-base shadow-[0_8px_28px_rgba(255,255,255,0.22)] hover:bg-white/90 hover:scale-[1.03] active:scale-95 transition-all whitespace-nowrap md:h-14"
     >
       <Play size={16} className="fill-black" />

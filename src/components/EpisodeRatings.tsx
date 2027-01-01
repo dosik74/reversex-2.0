@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import supabase from '@/lib/supabase';
 import { loadSeasons, seasonQuery, imdbEpisodePath, type Entry } from './episodeSeasons';
+import { useCanWatchPremium } from '@/components/PremiumWatch';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 interface Summary { average: number | null; mine: number | null; count: number; bins: number[] }
@@ -218,6 +219,7 @@ function ScoreCell({ episode, seriesId, source, value, loading, onOpen }: { epis
 
 function EpisodePanel({ seriesId, episode, season, path }: { seriesId: number; episode: Entry; season: number; path: string }) {
   const { user } = useAppContext();
+  const { owner: premiumOwner } = useCanWatchPremium();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -259,15 +261,17 @@ function EpisodePanel({ seriesId, episode, season, path }: { seriesId: number; e
         <h3 className="text-xl font-bold">{episode.name}</h3>
         <p className="mt-1 text-sm text-neutral-400">{[episode.air_date, episode.runtime && `${episode.runtime} мин`].filter(Boolean).join(' · ')}</p>
         {episode.overview && <p className="mt-4 text-sm leading-relaxed text-neutral-300">{episode.overview}</p>}
-        <div className="mt-4">
-          <Link
-            to={`/watch/series/${seriesId}/${season}/${episode.episode_number}`}
-            className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 transition"
-          >
-            <Play className="w-4 h-4 fill-black" />
-            Смотреть серию
-          </Link>
-        </div>
+        {premiumOwner && (
+          <div className="mt-4">
+            <Link
+              to={`/watch/series/${seriesId}/${season}/${episode.episode_number}`}
+              className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 transition"
+            >
+              <Play className="w-4 h-4 fill-black" />
+              Смотреть серию
+            </Link>
+          </div>
+        )}
       </div>
     </div>
     <div className="border-white/10 p-5 sm:border-l">

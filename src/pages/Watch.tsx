@@ -11,7 +11,7 @@ import { mergedSeasonLabel } from '@/utils/mergedSeasons';
 import { bookmarkCategory } from '@/utils/bookmarkCategory';
 import { fetchServerRussianPlayers, loadCvhEpisode, loadKodikEpisode, resolvePlayerSources } from '@/services/playerService';
 import { fetchTorrentsForMedia, pickBestTorrent } from '@/services/torrentService';
-import { PremiumPlayerFrame } from '@/components/PremiumWatch';
+import { PremiumPlayerFrame, useCanWatchPremium } from '@/components/PremiumWatch';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import CommentsList from '@/components/CommentsList';
 import WatchSocialBar from '@/components/WatchSocialBar';
@@ -48,13 +48,7 @@ export default function Watch({ mediaType }: WatchProps) {
   type Mode = 'primary' | 'torrents' | 'backup' | 'vidrift' | 'cvh' | 'kodik' | PreferredPlayer;
   const [manualChoice, setManualChoice] = useState<{key: string; mode: Mode}>();
   const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
-  // No premium gating by design: every viewer gets the full player stack
-  // (Vidrift auto-search, Collaps/Alloha tabs, premium preload). The old
-  // can_watch_premium RPC check and its paywall are gone — non-subscribers
-  // simply use the same players, with graceful fallback if the Vidrift
-  // backend itself rejects a playback request.
-  const premiumOwner = 'all';
-  const premiumChecked = true;
+  const { owner: premiumOwner, checked: premiumChecked } = useCanWatchPremium();
   const { getProgress, recordProgress, historyReady, loadingHistory } = usePlaybackProgress();
 
   useEffect(() => {
@@ -637,8 +631,33 @@ export default function Watch({ mediaType }: WatchProps) {
 
           {/* Seasons live in the animated panel under the main controls below */}
 
-          {/* Centered Player — no premium gating: all players mount for everyone. */}
-          {details && (
+          {/* Centered Player — gated for non-premium accounts, with a neutral
+              placeholder that doesn't mention the player or the subscription. */}
+          {!premiumChecked ? (
+            <div id="watch-player" className="scroll-mt-24">
+              <div
+                className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-400"
+                role="status"
+              >
+                Загрузка…
+              </div>
+            </div>
+          ) : !premiumOwner ? (
+            <div id="watch-player" className="scroll-mt-24">
+              <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex flex-col items-center justify-center gap-3 px-6 text-center">
+                <p className="text-lg sm:text-xl font-bold text-white">Просмотр недоступен</p>
+                <p className="text-sm text-zinc-400 max-w-md">
+                  Описание, оценки и комментарии остаются открыты.
+                </p>
+                <Link
+                  to={detailPath}
+                  className="mt-1 inline-flex items-center justify-center rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 transition-colors"
+                >
+                  К описанию
+                </Link>
+              </div>
+            </div>
+          ) : details && (
             <div id="watch-player" className="space-y-3 scroll-mt-24">
               {/* Four main controls; season/player/episodes open as animated panels */}
               <div className="flex flex-wrap items-center gap-2">
@@ -1062,6 +1081,10 @@ export default function Watch({ mediaType }: WatchProps) {
                   onReady={() => setReadyPlayer(searchKey)}
                   onUnavailable={() => { setReadyPlayer(''); setExhaustedVidrift(searchKey); }}
                 />
+              ) : !premiumChecked && usePrimary ? (
+                <div className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black flex items-center justify-center text-sm text-zinc-300">
+                  Загрузка плеера…
+                </div>
               ) : (
                 <VideoPlayer
                   key={`${premiumOwner}/${mediaType}/${contentId}/${playerMode}`}
