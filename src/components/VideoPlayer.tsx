@@ -14,7 +14,8 @@ import {
   type SkipInterval,
 } from '@/services/playerService';
 import { useNextEpisodeCountdown } from '@/hooks/useNextEpisodeCountdown';
-import { NextEpisodeCard, SkipSegmentButton } from '@/components/PlayerOverlays';
+import { EpisodeToast, FullscreenToggleButton, NextEpisodeCard, SkipSegmentButton, type EpisodeToastData } from '@/components/PlayerOverlays';
+import { useFullscreenToggle } from '@/hooks/useFullscreenToggle';
 
 interface VideoPlayerProps {
   mediaType: 'movie' | 'series';
@@ -36,6 +37,8 @@ interface VideoPlayerProps {
   onOpenTorrents?: () => void;
   torrentFallbackLabel?: string | null;
   onNextEpisode?: () => void;
+  episodeToast?: EpisodeToastData | null;
+  onDismissEpisodeToast?: () => void;
 }
 
 export default function VideoPlayer({
@@ -58,6 +61,8 @@ export default function VideoPlayer({
   onOpenTorrents,
   torrentFallbackLabel,
   onNextEpisode,
+  episodeToast,
+  onDismissEpisodeToast,
 }: VideoPlayerProps) {
   const [resolution, setResolution] = useState<PlayerResolution | null>(preloadedResolution ?? null);
   const [activeSource, setActiveSource] = useState<PlayerSource | null>(preloadedResolution?.defaultSource ?? null);
@@ -75,6 +80,8 @@ export default function VideoPlayer({
   const [audioIndex,setAudioIndex] = useState(-1);
   const [bitrate,setBitrate] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const { isFullscreen, toggle: toggleFullscreen } = useFullscreenToggle(frameRef);
   const hlsRef = useRef<Hls | null>(null);
   const notifiedKeyRef = useRef<string>('');
   const lastSavedSecRef = useRef<number>(-1);
@@ -548,7 +555,7 @@ export default function VideoPlayer({
       )}
 
       {/* Player Frame */}
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
+      <div ref={frameRef} className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] [&:fullscreen]:aspect-auto [&:fullscreen]:h-full [&:fullscreen]:w-full [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen]:shadow-none">
         {loading ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black text-zinc-300">
             <p className="text-sm font-medium">Ищем плеер с русской озвучкой...</p>
@@ -633,6 +640,12 @@ export default function VideoPlayer({
             onWatchNow={nextCountdown.watchNow}
             onCancel={nextCountdown.cancel}
           />
+        )}
+        {episodeToast && (
+          <EpisodeToast toast={episodeToast} onDismiss={() => onDismissEpisodeToast?.()} />
+        )}
+        {!nextCountdown.show && (
+          <FullscreenToggleButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
         )}
       </div>
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Kinopoisk-style "next episode in N" countdown: arms when playback gets
- * within 60 seconds of the end, counts down from 10, then fires onNext.
+ * within 30 seconds of the end, counts down from 10, then fires onNext.
  * The viewer can watch immediately or dismiss it for this episode.
  */
 export function useNextEpisodeCountdown(opts: {
@@ -20,7 +20,7 @@ export function useNextEpisodeCountdown(opts: {
 
   useEffect(() => {
     if (!enabled || dismissed || firedRef.current) return;
-    if (duration > 30 && position > 0 && duration - position <= 60) {
+    if (duration > 30 && position > 0 && duration - position <= 30) {
       setLeft((prev) => (prev ?? 10));
     }
   }, [position, duration, enabled, dismissed]);

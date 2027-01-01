@@ -3,7 +3,8 @@ import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { getResumeTarget } from '@/services/playbackProgressService';
 import { fetchSkipTimes, type SkipInterval } from '@/services/playerService';
 import { useNextEpisodeCountdown } from '@/hooks/useNextEpisodeCountdown';
-import { NextEpisodeCard, SkipSegmentButton } from '@/components/PlayerOverlays';
+import { EpisodeToast, FullscreenToggleButton, NextEpisodeCard, SkipSegmentButton, type EpisodeToastData } from '@/components/PlayerOverlays';
+import { useFullscreenToggle } from '@/hooks/useFullscreenToggle';
 
 const CVH_SCRIPT_URL = 'https://player.cdnvideohub.com/s2/stable/video-player.umd.js';
 
@@ -60,6 +61,8 @@ interface CvhPlayerProps {
   episode: number;
   durationSeconds?: number;
   onNextEpisode?: () => void;
+  episodeToast?: EpisodeToastData | null;
+  onDismissEpisodeToast?: () => void;
 }
 
 /**
@@ -71,10 +74,12 @@ interface CvhPlayerProps {
  * site's origin. Falls back to the hosted iframe if the script cannot load.
  */
 export default function CvhPlayer({
-  embedUrl, cvhVideoId, tmdbId, title, originalTitle, season, episode, durationSeconds, onNextEpisode,
+  embedUrl, cvhVideoId, tmdbId, title, originalTitle, season, episode, durationSeconds, onNextEpisode, episodeToast, onDismissEpisodeToast,
 }: CvhPlayerProps) {
   const { getProgress, recordProgress, historyReady } = usePlaybackProgress();
   const hostRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const { isFullscreen, toggle: toggleFullscreen } = useFullscreenToggle(wrapperRef);
   const getProgressRef = useRef(getProgress);
   getProgressRef.current = getProgress;
   const recordProgressRef = useRef(recordProgress);
@@ -292,7 +297,10 @@ export default function CvhPlayer({
   }
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black">
+    <div
+      ref={wrapperRef}
+      className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black [&:fullscreen]:aspect-auto [&:fullscreen]:h-full [&:fullscreen]:w-full [&:fullscreen]:rounded-none [&:fullscreen]:border-0"
+    >
       <div ref={hostRef} className="absolute inset-0" />
       {!mounted && (
         <div className="absolute inset-0 grid place-items-center text-sm text-zinc-300">Загрузка CVH…</div>
@@ -309,6 +317,12 @@ export default function CvhPlayer({
           onWatchNow={nextCountdown.watchNow}
           onCancel={nextCountdown.cancel}
         />
+      )}
+      {mounted && episodeToast && (
+        <EpisodeToast toast={episodeToast} onDismiss={() => onDismissEpisodeToast?.()} />
+      )}
+      {mounted && !nextCountdown.show && (
+        <FullscreenToggleButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
       )}
     </div>
   );

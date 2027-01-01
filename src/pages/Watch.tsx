@@ -866,6 +866,8 @@ export default function Watch({ mediaType }: WatchProps) {
                         episode={episodeNumber}
                         durationSeconds={(activeEpisode?.runtime || details.runtime || 24) * 60}
                         onNextEpisode={nextEp ? goNextEpisode : undefined}
+                        episodeToast={autoSwitchToast}
+                        onDismissEpisodeToast={() => setAutoSwitchToast(null)}
                       />
                     ) : (
                       <iframe key={modeKey + animeSrc.provider} src={animeSrc.url}
@@ -1074,6 +1076,8 @@ export default function Watch({ mediaType }: WatchProps) {
                   }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
                   onNextEpisode={nextEp ? goNextEpisode : undefined}
+                  episodeToast={autoSwitchToast}
+                  onDismissEpisodeToast={() => setAutoSwitchToast(null)}
                   originalTitle={details.original_title}
                   onReady={() => setReadyPlayer(searchKey)}
                   onUnavailable={() => { setReadyPlayer(''); setExhaustedVidrift(searchKey); }}
@@ -1112,24 +1116,9 @@ export default function Watch({ mediaType }: WatchProps) {
                   onOpenTorrents={() => setPlayerMode('torrents')}
                   torrentFallbackLabel={torrentFallbackLabel}
                   onNextEpisode={nextEp ? goNextEpisode : undefined}
+                  episodeToast={autoSwitchToast}
+                  onDismissEpisodeToast={() => setAutoSwitchToast(null)}
                 />
-              )}
-              {autoSwitchToast && (
-                <button
-                  type="button"
-                  onClick={() => setAutoSwitchToast(null)}
-                  aria-label="Закрыть уведомление о следующей серии"
-                  className="absolute left-4 top-4 z-30 max-w-[82%] rounded-2xl border border-white/15 bg-black/85 px-4 py-3 text-left shadow-2xl backdrop-blur-md transition hover:bg-black/95"
-                >
-                  <span className="block text-[11px] font-semibold text-zinc-400">Следующая серия</span>
-                  <span className="mt-0.5 block truncate text-sm font-bold text-white">
-                    {autoSwitchToast.episode} серия{autoSwitchToast.name ? ` · ${autoSwitchToast.name}` : ''}
-                  </span>
-                  <span className="block truncate text-xs text-zinc-400">
-                    {autoSwitchToast.title}
-                    {autoSwitchToast.season > 0 ? ` · Сезон ${autoSwitchToast.season}` : ' · Спецвыпуск'}
-                  </span>
-                </button>
               )}
               </div>
             </div>

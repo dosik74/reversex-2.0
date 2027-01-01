@@ -6,7 +6,8 @@ import { createSourceSearch, mbps, type StreamChoices } from '@/services/sourceS
 import { getResumeTarget, MIN_RESUME_SECONDS } from '@/services/playbackProgressService';
 import { fetchSkipTimes, type SkipInterval } from '@/services/playerService';
 import { useNextEpisodeCountdown } from '@/hooks/useNextEpisodeCountdown';
-import { NextEpisodeCard, SkipSegmentButton } from '@/components/PlayerOverlays';
+import { EpisodeToast, FullscreenToggleButton, NextEpisodeCard, SkipSegmentButton, type EpisodeToastData } from '@/components/PlayerOverlays';
+import { useFullscreenToggle } from '@/hooks/useFullscreenToggle';
 import supabase from '@/lib/supabase';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 export type WatchTitle = { kind: 'movie' | 'tv'; id: number; title: string };
@@ -108,6 +109,8 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   runtimeSeconds?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
   onNextEpisode?: () => void;
+  episodeToast?: EpisodeToastData | null;
+  onDismissEpisodeToast?: () => void;
   originalTitle?: string;
   onReady?: () => void;
   onUnavailable?: () => void;
@@ -124,6 +127,8 @@ export function PremiumPlayerFrame({
   runtimeSeconds,
   onEpisodeChange,
   onNextEpisode,
+  episodeToast,
+  onDismissEpisodeToast,
   originalTitle,
   onReady,
   onUnavailable,
@@ -141,6 +146,8 @@ export function PremiumPlayerFrame({
   const rate = selectedQuality && mbps(selectedQuality);
   const searchRef = useRef<ReturnType<typeof createSourceSearch> | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { isFullscreen, toggle: toggleFullscreen } = useFullscreenToggle(containerRef);
   const resumeSentRef = useRef('');
   const frameLoadedRef = useRef(false);
   const lastMsgSecondsRef = useRef(0);
@@ -397,7 +404,7 @@ export function PremiumPlayerFrame({
         </div>
       )}
 
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
+      <div ref={containerRef} className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)] [&:fullscreen]:aspect-auto [&:fullscreen]:h-full [&:fullscreen]:w-full [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen]:shadow-none">
         {!player && loading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black text-sm text-zinc-300">
             Загрузка плеера…
@@ -440,6 +447,12 @@ export function PremiumPlayerFrame({
             onWatchNow={nextCountdown.watchNow}
             onCancel={nextCountdown.cancel}
           />
+        )}
+        {player && episodeToast && (
+          <EpisodeToast toast={episodeToast} onDismiss={() => onDismissEpisodeToast?.()} />
+        )}
+        {player && !nextCountdown.show && (
+          <FullscreenToggleButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
         )}
       </div>
     </div>
