@@ -1,5 +1,5 @@
 import { useActivityTitle } from '@/hooks/useAnalytics';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import VideoPlayer from '@/components/VideoPlayer';
@@ -44,6 +44,8 @@ export default function Watch({ mediaType }: WatchProps) {
   const [openPanel, setOpenPanel] = useState<'season' | 'player' | 'episodes' | null>(null);
   const togglePanel = (id: 'season' | 'player' | 'episodes') =>
     setOpenPanel((prev) => (prev === id ? null : id));
+  const autoSwitchRef = useRef(false);
+  const [autoSwitchToast, setAutoSwitchToast] = useState<{ season: number; episode: number; name?: string; title: string } | null>(null);
   type Mode = 'primary' | 'torrents' | 'backup' | 'vidrift' | 'cvh' | 'kodik' | PreferredPlayer;
   const [manualChoice, setManualChoice] = useState<{key: string; mode: Mode}>();
   const [primaryOverride, setPrimaryOverride] = useState<'auto' | 'torrents'>('auto');
@@ -220,6 +222,12 @@ export default function Watch({ mediaType }: WatchProps) {
     navigate(`/watch/series/${contentId}/${seasonNum}/${epNum}`);
   };
 
+  const goNextEpisode = useCallback(() => {
+    autoSwitchRef.current = true;
+    if (nextEp) goToEpisode(nextEp.season, nextEp.episode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextEp?.season, nextEp?.episode, contentId]);
+
   const details = detailsQuery.data;
   useActivityTitle(details?.title);
   const releaseYear = details?.release_date
@@ -255,6 +263,29 @@ export default function Watch({ mediaType }: WatchProps) {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prevEp, nextEp]);
+  // After an automatic switch, announce the new episode in the player's
+  // top-left corner (number + episode title) for a few seconds.
+  useEffect(() => {
+    if (!autoSwitchRef.current) return;
+    autoSwitchRef.current = false;
+    setAutoSwitchToast({
+      season: activeSeasonNumber,
+      episode: episodeNumber,
+      name: activeEpisode?.name,
+      title: details?.title || '',
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSeasonNumber, episodeNumber]);
+  useEffect(() => {
+    if (autoSwitchToast && activeEpisode?.name && !autoSwitchToast.name) {
+      setAutoSwitchToast((t) => (t && !t.name ? { ...t, name: activeEpisode.name } : t));
+    }
+  }, [activeEpisode?.name, autoSwitchToast]);
+  useEffect(() => {
+    if (!autoSwitchToast) return;
+    const timer = window.setTimeout(() => setAutoSwitchToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [autoSwitchToast]);
   const showKodik = animeSeries && playerMode === 'kodik';
   const showCvh = animeSeries && (playerMode === 'primary' || playerMode === 'cvh');
   const showAnimePlayer = animeSeries && (playerMode === 'primary' || playerMode === 'cvh' || playerMode === 'kodik');
@@ -815,6 +846,7 @@ export default function Watch({ mediaType }: WatchProps) {
                 </div>
               ))}
 
+              <div className="relative">
               {showAnimePlayer || (animeSeries && premiumOwner && preferredMode && !selected) ? (
                 (() => {
                   const animeSrc = preferredMode ? null
@@ -833,7 +865,7 @@ export default function Watch({ mediaType }: WatchProps) {
                         season={activeSeasonNumber}
                         episode={episodeNumber}
                         durationSeconds={(activeEpisode?.runtime || details.runtime || 24) * 60}
-                        onNextEpisode={nextEp ? () => goToEpisode(nextEp.season, nextEp.episode) : undefined}
+                        onNextEpisode={nextEp ? goNextEpisode : undefined}
                       />
                     ) : (
                       <iframe key={modeKey + animeSrc.provider} src={animeSrc.url}
@@ -1041,7 +1073,7 @@ export default function Watch({ mediaType }: WatchProps) {
                     (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60
                   }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
-                  onNextEpisode={nextEp ? () => goToEpisode(nextEp.season, nextEp.episode) : undefined}
+                  onNextEpisode={nextEp ? goNextEpisode : undefined}
                   originalTitle={details.original_title}
                   onReady={() => setReadyPlayer(searchKey)}
                   onUnavailable={() => { setReadyPlayer(''); setExhaustedVidrift(searchKey); }}
@@ -1079,9 +1111,27 @@ export default function Watch({ mediaType }: WatchProps) {
                   preloadedLoading={isSmartMoviePrimary ? movieSourcesQuery.isLoading : usePremiumPreload ? premiumSourcesQuery.isLoading : undefined}
                   onOpenTorrents={() => setPlayerMode('torrents')}
                   torrentFallbackLabel={torrentFallbackLabel}
-                  onNextEpisode={nextEp ? () => goToEpisode(nextEp.season, nextEp.episode) : undefined}
+                  onNextEpisode={nextEp ? goNextEpisode : undefined}
                 />
               )}
+              {autoSwitchToast && (
+                <button
+                  type="button"
+                  onClick={() => setAutoSwitchToast(null)}
+                  aria-label="Закрыть уведомление о следующей серии"
+                  className="absolute left-4 top-4 z-30 max-w-[82%] rounded-2xl border border-white/15 bg-black/85 px-4 py-3 text-left shadow-2xl backdrop-blur-md transition hover:bg-black/95"
+                >
+                  <span className="block text-[11px] font-semibold text-zinc-400">Следующая серия</span>
+                  <span className="mt-0.5 block truncate text-sm font-bold text-white">
+                    {autoSwitchToast.episode} серия{autoSwitchToast.name ? ` · ${autoSwitchToast.name}` : ''}
+                  </span>
+                  <span className="block truncate text-xs text-zinc-400">
+                    {autoSwitchToast.title}
+                    {autoSwitchToast.season > 0 ? ` · Сезон ${autoSwitchToast.season}` : ' · Спецвыпуск'}
+                  </span>
+                </button>
+              )}
+              </div>
             </div>
           )}
 
