@@ -11,6 +11,8 @@ import { descriptionText, getGameDescriptionRu } from "@/lib/translationToggle";
 import BackButton from "@/components/BackButton";
 import ContentActionsButton from "@/components/ContentActionsButton";
 import { gameGenreRu, formatVotes, fetchRawg, RAWG_API_KEY } from "@/utils/rawgApi";
+import CommentsList from "@/components/CommentsList";
+import WatchSocialBar from "@/components/WatchSocialBar";
 
 interface GameDetails {
   id: number;
@@ -119,6 +121,7 @@ const GameDetail = () => {
                 synopsis={localized || original || game.description}
                 variant="detail"
               />
+              <WatchSocialBar kind="game" tmdbId={gameId} title={game.name} />
               <div className="flex items-center gap-2 bg-black/50 px-4 py-2 rounded-lg">
                 {!!game.rating && <Score value={game.rating} source="RAWG" max={5} className="text-xl text-white"/>}
               </div>
@@ -206,6 +209,10 @@ const GameDetail = () => {
               </CardContent>
             </Card>
           )}
+
+          <div id="game-comments" className="scroll-mt-24">
+            <CommentsList targetKey={`game:${gameId}`} title="Комментарии к игре" />
+          </div>
         </div>
 
         {/* Sidebar */}

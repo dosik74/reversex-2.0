@@ -238,6 +238,23 @@ export default function Watch({ mediaType }: WatchProps) {
   // Accordion panels close themselves once a choice navigates or switches.
   useEffect(() => { setOpenPanel(null); }, [activeSeasonNumber, episodeNumber]);
   useEffect(() => { setOpenPanel((prev) => (prev === 'player' ? null : prev)); }, [playerMode]);
+  useEffect(() => {
+    if (openPanel !== 'episodes') return;
+    document.querySelector('[data-current-episode="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [openPanel]);
+  // Arrow keys switch episodes when the page (not the player iframe) has focus.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      if (e.key === 'ArrowRight' && nextEp) { e.preventDefault(); goToEpisode(nextEp.season, nextEp.episode); }
+      else if (e.key === 'ArrowLeft' && prevEp) { e.preventDefault(); goToEpisode(prevEp.season, prevEp.episode); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prevEp, nextEp]);
   const showKodik = animeSeries && playerMode === 'kodik';
   const showCvh = animeSeries && (playerMode === 'primary' || playerMode === 'cvh');
   const showAnimePlayer = animeSeries && (playerMode === 'primary' || playerMode === 'cvh' || playerMode === 'kodik');
@@ -721,6 +738,83 @@ export default function Watch({ mediaType }: WatchProps) {
                 </div>
               ))}
 
+              {mediaType === 'series' && panel('episodes', (
+                <div className="space-y-4 pt-1">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={!prevEp}
+                      onClick={() => prevEp && goToEpisode(prevEp.season, prevEp.episode)}
+                      className="inline-flex items-center justify-center rounded-xl border border-white/[0.08] bg-black px-4 py-3 text-sm font-semibold text-white hover:bg-white/[0.08] disabled:opacity-35 disabled:pointer-events-none transition-all"
+                    >
+                      {prevEp ? `${prevEp.episode} серия` : 'Начало'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!nextEp}
+                      onClick={() => nextEp && goToEpisode(nextEp.season, nextEp.episode)}
+                      className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-3 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-35 disabled:pointer-events-none transition-all"
+                    >
+                      {nextEp ? `${nextEp.episode} серия` : 'Последняя серия'}
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/[0.08] bg-black p-4 space-y-3">
+                    {seasons.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-white/[0.08]">
+                        {seasons.map((s) => {
+                          const isSelected = selectedSeasonTab === s.season_number;
+                          return (
+                            <button
+                              key={s.season_number}
+                              type="button"
+                              onClick={() => setSelectedSeasonTab(s.season_number)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                                isSelected
+                                  ? 'bg-white text-black'
+                                  : 'bg-[#050507] text-zinc-300 border border-white/[0.08] hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              {s.season_number > 0
+                                ? `Сезон ${s.season_number}${mergedSeasonLabel(contentId, s.season_number) ? ` · ${mergedSeasonLabel(contentId, s.season_number)}` : ''}`
+                                : 'Спецвыпуски'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {displayedSeasonEpisodes.length > 0 ? (
+                      <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 gap-2 max-h-60 overflow-y-auto pr-1">
+                        {displayedSeasonEpisodes.map((ep) => {
+                          const isCurrent =
+                            selectedSeasonTab === activeSeasonNumber &&
+                            ep.episode_number === (activeEpisode?.episode_number ?? activeEpisodeNumber);
+                          return (
+                            <button
+                              key={ep.id}
+                              type="button"
+                              data-current-episode={isCurrent || undefined}
+                              title={ep.name || `Серия ${ep.episode_number}`}
+                              onClick={() => goToEpisode(selectedSeasonTab, ep.episode_number)}
+                              className={`rounded-xl px-2.5 py-2 text-xs font-semibold border transition-all truncate ${
+                                isCurrent
+                                  ? 'bg-white text-black border-white shadow-md'
+                                  : 'bg-[#050507] text-zinc-300 border-white/[0.08] hover:bg-white/[0.08] hover:text-white'
+                              }`}
+                            >
+                              {ep.episode_number} серия
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-zinc-400">Загружаем список серий...</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+
               {showAnimePlayer || (animeSeries && premiumOwner && preferredMode && !selected) ? (
                 (() => {
                   const animeSrc = preferredMode ? null
@@ -735,9 +829,11 @@ export default function Watch({ mediaType }: WatchProps) {
                         cvhVideoId={animeSrc.cvhVideoId}
                         tmdbId={contentId}
                         title={details.title}
+                        originalTitle={details.original_title}
                         season={activeSeasonNumber}
                         episode={episodeNumber}
                         durationSeconds={(activeEpisode?.runtime || details.runtime || 24) * 60}
+                        onNextEpisode={nextEp ? () => goToEpisode(nextEp.season, nextEp.episode) : undefined}
                       />
                     ) : (
                       <iframe key={modeKey + animeSrc.provider} src={animeSrc.url}
@@ -945,6 +1041,8 @@ export default function Watch({ mediaType }: WatchProps) {
                     (activeEpisode?.runtime || details.runtime || (mediaType === 'movie' ? 105 : 24)) * 60
                   }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
+                  onNextEpisode={nextEp ? () => goToEpisode(nextEp.season, nextEp.episode) : undefined}
+                  originalTitle={details.original_title}
                   onReady={() => setReadyPlayer(searchKey)}
                   onUnavailable={() => { setReadyPlayer(''); setExhaustedVidrift(searchKey); }}
                 />
@@ -981,96 +1079,15 @@ export default function Watch({ mediaType }: WatchProps) {
                   preloadedLoading={isSmartMoviePrimary ? movieSourcesQuery.isLoading : usePremiumPreload ? premiumSourcesQuery.isLoading : undefined}
                   onOpenTorrents={() => setPlayerMode('torrents')}
                   torrentFallbackLabel={torrentFallbackLabel}
+                  onNextEpisode={nextEp ? () => goToEpisode(nextEp.season, nextEp.episode) : undefined}
                 />
               )}
             </div>
           )}
 
-          {/* Episodes panel (prev/next + grid), toggled from the main controls */}
-          {mediaType === 'series' && (
-            <div className="space-y-4 pt-1">
-              {panel('episodes', (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={!prevEp}
-                      onClick={() => prevEp && goToEpisode(prevEp.season, prevEp.episode)}
-                      className="inline-flex items-center justify-center rounded-xl border border-white/[0.08] bg-black px-4 py-3 text-sm font-semibold text-white hover:bg-white/[0.08] disabled:opacity-35 disabled:pointer-events-none transition-all"
-                    >
-                      {prevEp ? `${prevEp.episode} серия` : 'Начало'}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!nextEp}
-                      onClick={() => nextEp && goToEpisode(nextEp.season, nextEp.episode)}
-                      className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-3 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-35 disabled:pointer-events-none transition-all"
-                    >
-                      {nextEp ? `${nextEp.episode} серия` : 'Последняя серия'}
-                    </button>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/[0.08] bg-black p-4 space-y-3">
-                  {seasons.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-white/[0.08]">
-                      {seasons.map((s) => {
-                        const isSelected = selectedSeasonTab === s.season_number;
-                        return (
-                          <button
-                            key={s.season_number}
-                            type="button"
-                            onClick={() => setSelectedSeasonTab(s.season_number)}
-                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                              isSelected
-                                ? 'bg-white text-black'
-                                : 'bg-[#050507] text-zinc-300 border border-white/[0.08] hover:bg-white/[0.08]'
-                            }`}
-                          >
-                            {s.season_number > 0
-                              ? `Сезон ${s.season_number}${mergedSeasonLabel(contentId, s.season_number) ? ` · ${mergedSeasonLabel(contentId, s.season_number)}` : ''}`
-                              : 'Спецвыпуски'}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {displayedSeasonEpisodes.length > 0 ? (
-                    <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 gap-2 max-h-60 overflow-y-auto pr-1">
-                      {displayedSeasonEpisodes.map((ep) => {
-                        const isCurrent =
-                          selectedSeasonTab === activeSeasonNumber &&
-                          ep.episode_number === (activeEpisode?.episode_number ?? activeEpisodeNumber);
-                        return (
-                          <button
-                            key={ep.id}
-                            type="button"
-                            title={ep.name || `Серия ${ep.episode_number}`}
-                            onClick={() => goToEpisode(selectedSeasonTab, ep.episode_number)}
-                            className={`rounded-xl px-2.5 py-2 text-xs font-semibold border transition-all truncate ${
-                              isCurrent
-                                ? 'bg-white text-black border-white shadow-md'
-                                : 'bg-[#050507] text-zinc-300 border-white/[0.08] hover:bg-white/[0.08] hover:text-white'
-                            }`}
-                          >
-                            {ep.episode_number} серия
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-zinc-400">Загружаем список серий...</p>
-                  )}
-                  </div>
-                </div>
-              ))}
-
-              {(activeEpisode?.overview || details?.overview) && (
-                <div className="rounded-xl border border-white/[0.08] bg-black px-5 py-4 font-soyuz text-base sm:text-lg text-zinc-200 leading-relaxed">
-                  {activeEpisode?.overview || details?.overview}
-                </div>
-              )}
+          {mediaType === 'series' && (activeEpisode?.overview || details?.overview) && (
+            <div className="rounded-xl border border-white/[0.08] bg-black px-5 py-4 font-soyuz text-base sm:text-lg text-zinc-200 leading-relaxed">
+              {activeEpisode?.overview || details?.overview}
             </div>
           )}
 

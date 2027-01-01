@@ -10,6 +10,8 @@ import ContentActionsButton from "@/components/ContentActionsButton";
 import PremiumWatch from "@/components/PremiumWatch";
 import EpisodeRatings from "@/components/EpisodeRatings";
 import BackButton from "@/components/BackButton";
+import CommentsList from "@/components/CommentsList";
+import WatchSocialBar from "@/components/WatchSocialBar";
 import { mergedMaxSeason, mergedSeasonLabel, seasonsWord } from "@/utils/mergedSeasons";
 
 interface SeriesDetails {
@@ -214,6 +216,7 @@ const SeriesDetail = () => {
                   variant="detail"
                 />
                 <PremiumWatch kind="tv" id={series.id} title={series.title} />
+                <WatchSocialBar kind="series" tmdbId={series.id} title={series.title} />
 
                 {series.runtime ? (
                   <div className="inline-flex items-center min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md text-sm tabular-nums text-zinc-200">
@@ -236,6 +239,9 @@ const SeriesDetail = () => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 space-y-8">
             <EpisodeRatings key={series.id} seriesId={series.id} title={series.title} poster={series.poster_path ? getMoviePosterUrl(series.poster_path, 'w342') : series.backdrop_path ? getMoviePosterUrl(series.backdrop_path, 'w780') : undefined} />
+            <div id="series-comments" className="scroll-mt-24">
+              <CommentsList targetKey={`series:${series.id}`} title="Комментарии к сериалу" />
+            </div>
             {/* Description */}
             {series.overview && (
               <Card className="animate-fade-up card-glow">

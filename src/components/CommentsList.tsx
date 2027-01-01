@@ -30,7 +30,10 @@ interface Comment {
 
 interface CommentsListProps {
   /** Positive TMDB movie ID, or negative episode ID for individual episode comments */
-  movieId: number;
+  movieId?: number;
+  /** Universal storage key in comments.movie_id (TEXT): "series:123", "game:456".
+   *  Takes precedence over movieId when provided. */
+  targetKey?: string;
   title?: string;
   placeholder?: string;
   className?: string;
@@ -67,12 +70,14 @@ function CommentText({ content }: { content: string }) {
 
 const CommentsList = ({
   movieId,
+  targetKey,
   title = "Комментарии",
   placeholder = "Поделитесь впечатлениями...",
   className = "",
   getCurrentSeconds,
   onSeekTo,
 }: CommentsListProps) => {
+  const storageId = targetKey ?? (movieId != null ? String(movieId) : '');
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState("");
   const [loading, setLoading] = useState(true);
@@ -98,20 +103,20 @@ const CommentsList = ({
   }, []);
 
   const fetchComments = useCallback(async () => {
-    if (!movieId) return;
+    if (!storageId) return;
     try {
       setLoading(true);
       // `seconds` exists after migration 202612300001; fall back gracefully before it.
       let query = await supabase
         .from('comments')
         .select('id, user_id, movie_id, content, created_at, seconds')
-        .eq('movie_id', movieId)
+        .eq('movie_id', storageId)
         .order('created_at', { ascending: false });
       if (query.error) {
         query = await supabase
           .from('comments')
           .select('id, user_id, movie_id, content, created_at')
-          .eq('movie_id', movieId)
+          .eq('movie_id', storageId)
           .order('created_at', { ascending: false });
       }
       const { data: rows, error } = query;
@@ -162,7 +167,7 @@ const CommentsList = ({
     } finally {
       setLoading(false);
     }
-  }, [movieId, currentUserId]);
+  }, [storageId, currentUserId]);
 
   useEffect(() => {
     fetchComments();
@@ -187,7 +192,7 @@ const CommentsList = ({
         type: 'mention',
         content: text.slice(0, 280),
         related_user_id: authorId,
-        related_item_id: String(movieId),
+        related_item_id: storageId,
       }));
       const { error } = await supabase.from('notifications').insert(primary);
       if (error) {
@@ -195,7 +200,7 @@ const CommentsList = ({
           user_id: p.id,
           type: 'mention',
           actor_id: authorId,
-          data: { content: text.slice(0, 280), movie_id: movieId },
+          data: { content: text.slice(0, 280), movie_id: storageId },
           is_read: false,
         }));
         await supabase.from('notifications').insert(fallback);
@@ -221,7 +226,7 @@ const CommentsList = ({
       const seconds = parseTimecodeToSeconds(text);
       const payload: Record<string, unknown> = {
         user_id: user.id,
-        movie_id: movieId,
+        movie_id: storageId,
         content: text,
       };
       if (seconds !== null) payload.seconds = seconds;
@@ -230,7 +235,7 @@ const CommentsList = ({
         // `seconds` column may not exist yet (migration pending): retry plain.
         ({ error } = await supabase.from('comments').insert({
           user_id: user.id,
-          movie_id: movieId,
+          movie_id: storageId,
           content: text,
         }));
       }

@@ -4,6 +4,9 @@ import { Play } from 'lucide-react';
 import { ChoiceMenu } from './ui/ChoiceMenu';
 import { createSourceSearch, mbps, type StreamChoices } from '@/services/sourceSearch';
 import { getResumeTarget, MIN_RESUME_SECONDS } from '@/services/playbackProgressService';
+import { fetchSkipTimes, type SkipInterval } from '@/services/playerService';
+import { useNextEpisodeCountdown } from '@/hooks/useNextEpisodeCountdown';
+import { NextEpisodeCard, SkipSegmentButton } from '@/components/PlayerOverlays';
 import supabase from '@/lib/supabase';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 export type WatchTitle = { kind: 'movie' | 'tv'; id: number; title: string };
@@ -104,6 +107,8 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   posterPath?: string | null;
   runtimeSeconds?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
+  onNextEpisode?: () => void;
+  originalTitle?: string;
   onReady?: () => void;
   onUnavailable?: () => void;
 }
@@ -118,6 +123,8 @@ export function PremiumPlayerFrame({
   posterPath,
   runtimeSeconds,
   onEpisodeChange,
+  onNextEpisode,
+  originalTitle,
   onReady,
   onUnavailable,
 }: PremiumPlayerFrameProps) {
@@ -126,6 +133,8 @@ export function PremiumPlayerFrame({
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [match, setMatch] = useState<{ audio: string; quality: string } | null>(null);
+  const [positionSeconds, setPositionSeconds] = useState(0);
+  const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
   const generation = useRef(0);
   const [choices, setChoices] = useState<StreamChoices>();
   const selectedQuality = choices?.quality.find(item => item.value === choices.currentQuality);
@@ -176,6 +185,8 @@ export function PremiumPlayerFrame({
 
   const onEpisodeChangeRef = useRef(onEpisodeChange);
   onEpisodeChangeRef.current = onEpisodeChange;
+  const onNextEpisodeRef = useRef(onNextEpisode);
+  onNextEpisodeRef.current = onNextEpisode;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const onUnavailableRef = useRef(onUnavailable);
@@ -266,6 +277,7 @@ export function PremiumPlayerFrame({
         const stateSeconds = Math.floor(Number(msg.currentTime));
         if (Number.isFinite(stateSeconds) && stateSeconds >= 2) {
           lastMsgSecondsRef.current = Math.max(lastMsgSecondsRef.current, stateSeconds);
+          setPositionSeconds(stateSeconds);
         }
         search.update(msg);
         return;
@@ -283,6 +295,7 @@ export function PremiumPlayerFrame({
       ended = finished;
       lastSeconds = seconds;
       lastMsgSecondsRef.current = seconds;
+      setPositionSeconds(seconds);
       const msgDuration = Number(msg.duration);
       recordProgressRef.current({
         kind: player.kind,
@@ -321,6 +334,28 @@ export function PremiumPlayerFrame({
     resumeSentRef.current = 'sent';
     win.postMessage({ type: 'vidrift:resume', currentTime: resumeAt }, VIDRIFT_ORIGIN);
   }, [player, resumeAt, historyReady]);
+
+  useEffect(() => {
+    if (kind !== 'tv') { setSkipIntervals([]); return; }
+    let cancelled = false;
+    fetchSkipTimes({ title, originalTitle, season, episode })
+      .then((items) => { if (!cancelled) setSkipIntervals(items); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [kind, title, originalTitle, season, episode]);
+
+  const activeSkip = skipIntervals.find((i) => positionSeconds >= i.start - 1 && positionSeconds < i.end) ?? null;
+  const nextCountdown = useNextEpisodeCountdown({
+    position: positionSeconds,
+    duration: runtimeSeconds ?? 0,
+    enabled: Boolean(onNextEpisodeRef.current),
+    onNext: () => onNextEpisodeRef.current?.(),
+  });
+  const handleSkip = () => {
+    if (!activeSkip) return;
+    frame.current?.contentWindow?.postMessage({ type: 'vidrift:resume', currentTime: activeSkip.end }, VIDRIFT_ORIGIN);
+    setPositionSeconds(activeSkip.end);
+  };
 
   useEffect(() => () => { ++generation.current; }, []);
 
@@ -392,6 +427,19 @@ export function PremiumPlayerFrame({
           />
           </>
         ) : null}
+        {player && activeSkip && (
+          <SkipSegmentButton
+            label={activeSkip.type === 'ed' ? 'Пропустить концовку' : 'Пропустить опенинг'}
+            onSkip={handleSkip}
+          />
+        )}
+        {player && nextCountdown.show && (
+          <NextEpisodeCard
+            secondsLeft={nextCountdown.left}
+            onWatchNow={nextCountdown.watchNow}
+            onCancel={nextCountdown.cancel}
+          />
+        )}
       </div>
     </div>
   );

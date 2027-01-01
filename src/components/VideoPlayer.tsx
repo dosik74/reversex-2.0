@@ -7,10 +7,14 @@ import { getResumeTarget, formatPlaybackTime } from '@/services/playbackProgress
 import { toast } from 'sonner';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import {
+  fetchSkipTimes,
   resolvePlayerSources,
   type PlayerResolution,
   type PlayerSource,
+  type SkipInterval,
 } from '@/services/playerService';
+import { useNextEpisodeCountdown } from '@/hooks/useNextEpisodeCountdown';
+import { NextEpisodeCard, SkipSegmentButton } from '@/components/PlayerOverlays';
 
 interface VideoPlayerProps {
   mediaType: 'movie' | 'series';
@@ -31,6 +35,7 @@ interface VideoPlayerProps {
   preloadedLoading?: boolean;
   onOpenTorrents?: () => void;
   torrentFallbackLabel?: string | null;
+  onNextEpisode?: () => void;
 }
 
 export default function VideoPlayer({
@@ -52,6 +57,7 @@ export default function VideoPlayer({
   preloadedLoading,
   onOpenTorrents,
   torrentFallbackLabel,
+  onNextEpisode,
 }: VideoPlayerProps) {
   const [resolution, setResolution] = useState<PlayerResolution | null>(preloadedResolution ?? null);
   const [activeSource, setActiveSource] = useState<PlayerSource | null>(preloadedResolution?.defaultSource ?? null);
@@ -61,6 +67,9 @@ export default function VideoPlayer({
   const [loading, setLoading] = useState(preloadedResolution ? false : true);
   const [hlsError, setHlsError] = useState<string | null>(null);
   const [hlsRussianMissing, setHlsRussianMissing] = useState(false);
+  const [positionSec, setPositionSec] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
 
   const [audioTracks,setAudioTracks] = useState<readonly (readonly [string,string])[]>([]);
   const [audioIndex,setAudioIndex] = useState(-1);
@@ -353,6 +362,34 @@ export default function VideoPlayer({
     setSelectedQualityUrl(next?.url ?? '');
   }, [strict, activeSource, resolution, hlsError]);
 
+  useEffect(() => {
+    setPositionSec(0);
+  }, [tmdbId, season, episode, activeSource?.id]);
+
+  useEffect(() => {
+    if (mediaType !== 'series' || !isAnimeHint) { setSkipIntervals([]); return; }
+    let cancelled = false;
+    fetchSkipTimes({ title, originalTitle, year, season, episode })
+      .then((items) => { if (!cancelled) setSkipIntervals(items); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [mediaType, isAnimeHint, title, originalTitle, year, season, episode]);
+
+  const activeSkip = skipIntervals.find((i) => positionSec >= i.start - 1 && positionSec < i.end) ?? null;
+  const playerDuration = videoDuration || resolution?.runtimeSeconds || 0;
+  const nextCountdown = useNextEpisodeCountdown({
+    position: positionSec,
+    duration: playerDuration,
+    enabled: Boolean(onNextEpisode) && mediaType === 'series',
+    onNext: () => onNextEpisode?.(),
+  });
+  const handleSkip = () => {
+    const v = videoRef.current;
+    if (!v || !activeSkip) return;
+    v.currentTime = activeSkip.end;
+    setPositionSec(activeSkip.end);
+  };
+
   const handleSelectSource = (src: PlayerSource) => {
     // Remember the exact moment before the <video> element is replaced.
     saveProgressRef.current();
@@ -525,7 +562,7 @@ export default function VideoPlayer({
               controls={!strict || readyUrl === activeSource.url}
               preload="auto"
               onError={() => setHlsError('Не удалось открыть источник.')}
-              onLoadedMetadata={() => tryResumeVideo(resumeKey)}
+              onLoadedMetadata={(event) => { setVideoDuration(event.currentTarget.duration || 0); tryResumeVideo(resumeKey); }}
               onCanPlay={() => tryResumeVideo(resumeKey)}
               onResize={event => {
                 if (strict && event.currentTarget.videoHeight > 0 && event.currentTarget.videoHeight < 1080) setHlsError('Разрешение ниже 1080p.');
@@ -537,7 +574,7 @@ export default function VideoPlayer({
               }}
               playsInline
               poster={posterUrl}
-              onTimeUpdate={() => handleVideoProgress(false)}
+              onTimeUpdate={() => { const v = videoRef.current; if (v) setPositionSec(Math.floor(v.currentTime || 0)); handleVideoProgress(false); }}
               onSeeked={() => {
                 pendingResumeRef.current = 0;
                 handleVideoProgress(false, false, true);
@@ -584,6 +621,19 @@ export default function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center text-zinc-400">
             <p className="text-sm">{strict ? 'Среди доступных источников русская озвучка в 1080p или выше не найдена.' : 'Плеер временно недоступен'}</p>
           </div>
+        )}
+        {activeSource && (activeSource.kind === 'hls' || activeSource.kind === 'mp4') && activeSkip && (
+          <SkipSegmentButton
+            label={activeSkip.type === 'ed' ? 'Пропустить концовку' : 'Пропустить опенинг'}
+            onSkip={handleSkip}
+          />
+        )}
+        {activeSource && (activeSource.kind === 'hls' || activeSource.kind === 'mp4') && nextCountdown.show && (
+          <NextEpisodeCard
+            secondsLeft={nextCountdown.left}
+            onWatchNow={nextCountdown.watchNow}
+            onCancel={nextCountdown.cancel}
+          />
         )}
       </div>
 

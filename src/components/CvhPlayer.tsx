@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { getResumeTarget } from '@/services/playbackProgressService';
+import { fetchSkipTimes, type SkipInterval } from '@/services/playerService';
+import { useNextEpisodeCountdown } from '@/hooks/useNextEpisodeCountdown';
+import { NextEpisodeCard, SkipSegmentButton } from '@/components/PlayerOverlays';
 
 const CVH_SCRIPT_URL = 'https://player.cdnvideohub.com/s2/stable/video-player.umd.js';
 
@@ -52,9 +55,11 @@ interface CvhPlayerProps {
   cvhVideoId?: string;
   tmdbId: number;
   title: string;
+  originalTitle?: string;
   season: number;
   episode: number;
   durationSeconds?: number;
+  onNextEpisode?: () => void;
 }
 
 /**
@@ -66,7 +71,7 @@ interface CvhPlayerProps {
  * site's origin. Falls back to the hosted iframe if the script cannot load.
  */
 export default function CvhPlayer({
-  embedUrl, cvhVideoId, tmdbId, title, season, episode, durationSeconds,
+  embedUrl, cvhVideoId, tmdbId, title, originalTitle, season, episode, durationSeconds, onNextEpisode,
 }: CvhPlayerProps) {
   const { getProgress, recordProgress, historyReady } = usePlaybackProgress();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -78,6 +83,10 @@ export default function CvhPlayer({
   const [scriptError, setScriptError] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [seedWindowDone, setSeedWindowDone] = useState(false);
+  const [positionSec, setPositionSec] = useState(0);
+  const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
+  const [mountNonce, setMountNonce] = useState(0);
+  const pendingSkipRef = useRef<number | null>(null);
   const parsed = parseCvhEmbed(embedUrl);
 
   useEffect(() => {
@@ -105,7 +114,26 @@ export default function CvhPlayer({
     try {
       const key = `cvh_${parsed.titleId}`;
       const raw = JSON.parse(localStorage.getItem('player_data') || '{}') as Record<string, unknown>;
-      if (!raw[key] && cvhVideoId) {
+      if (pendingSkipRef.current != null) {
+        // Skip-intro via remount: the component restores position on init
+        // when the saved entry id matches the current video.
+        const existing = (raw[key] && typeof raw[key] === 'object' ? raw[key] as Record<string, unknown> : {});
+        raw[key] = {
+          ...existing,
+          id: existing.id ?? Number(cvhVideoId || 0),
+          position: pendingSkipRef.current,
+          episode,
+          season: parsed.season,
+          titleId: Number(parsed.titleId),
+          previousId: existing.previousId ?? Number(cvhVideoId || 0),
+          previousPosition: pendingSkipRef.current,
+          previousEpisode: episode,
+          previousSeason: parsed.season,
+          previousVoiceName: parsed.voice || existing.previousVoiceName,
+        };
+        pendingSkipRef.current = null;
+        localStorage.setItem('player_data', JSON.stringify(raw));
+      } else if (!raw[key] && cvhVideoId) {
         const entry = getProgressRef.current('series', tmdbId).entry;
         const resumeAt = getResumeTarget(entry, { kind: 'tv', season, episode, duration: durationSeconds });
         if (resumeAt > 30) {
@@ -141,13 +169,25 @@ export default function CvhPlayer({
     host.appendChild(el);
     setMounted(true);
     return () => { el.remove(); };
-  }, [scriptReady, seedWindowDone, embedUrl, cvhVideoId, tmdbId, season, episode, durationSeconds]);
+  }, [scriptReady, seedWindowDone, embedUrl, cvhVideoId, tmdbId, season, episode, durationSeconds, mountNonce]);
+
+  // AniSkip intervals for this episode (titleId is the MAL/Shikimori id).
+  useEffect(() => {
+    if (!parsed) return;
+    let cancelled = false;
+    fetchSkipTimes({ title, originalTitle, season, episode, malId: parsed.titleId })
+      .then((items) => { if (!cancelled) setSkipIntervals(items); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedUrl]);
 
   // Mirror the component's locally saved position into account history so
   // progress also syncs across devices (the component's own localStorage
   // restore above covers reloads in this browser).
   useEffect(() => {
     if (!scriptReady || !parsed) return;
+    let lastRecorded = -100;
     const readAndRecord = () => {
       try {
         const raw = JSON.parse(localStorage.getItem('player_data') || '{}') as
@@ -158,6 +198,9 @@ export default function CvhPlayer({
         if (entry.season != null && Number(entry.season) !== parsed.season) return;
         const seconds = Math.floor(Number(entry.position) || 0);
         if (seconds < 2) return;
+        setPositionSec((prev) => (prev === seconds ? prev : seconds));
+        if (Math.abs(seconds - lastRecorded) < 5) return;
+        lastRecorded = seconds;
         recordProgressRef.current({
           kind: 'series', tmdbId, title, season, episode, seconds,
           duration: durationSeconds, finished: false,
@@ -166,10 +209,30 @@ export default function CvhPlayer({
         // ignore unreadable storage
       }
     };
-    const interval = window.setInterval(readAndRecord, 5000);
+    const interval = window.setInterval(readAndRecord, 1000);
     readAndRecord();
     return () => { window.clearInterval(interval); readAndRecord(); };
   }, [scriptReady, embedUrl, tmdbId, title, season, episode, durationSeconds]);
+
+  const activeSkip = skipIntervals.find((i) => positionSec >= i.start - 1 && positionSec < i.end) ?? null;
+  const nextCountdown = useNextEpisodeCountdown({
+    position: positionSec,
+    duration: durationSeconds ?? 0,
+    enabled: Boolean(onNextEpisode),
+    onNext: () => onNextEpisode?.(),
+  });
+  const handleSkip = () => {
+    if (!activeSkip) return;
+    const el = hostRef.current?.querySelector('video-player') as
+      (HTMLElement & { setCurrentTime?: (t: number) => void }) | null;
+    if (el && typeof el.setCurrentTime === 'function') {
+      el.setCurrentTime(activeSkip.end);
+      setPositionSec(activeSkip.end);
+      return;
+    }
+    pendingSkipRef.current = activeSkip.end;
+    setMountNonce((n) => n + 1);
+  };
 
   if (scriptError || !parsed) {
     return (
@@ -189,6 +252,19 @@ export default function CvhPlayer({
       <div ref={hostRef} className="absolute inset-0" />
       {!mounted && (
         <div className="absolute inset-0 grid place-items-center text-sm text-zinc-300">Загрузка CVH…</div>
+      )}
+      {mounted && activeSkip && (
+        <SkipSegmentButton
+          label={activeSkip.type === 'ed' ? 'Пропустить концовку' : 'Пропустить опенинг'}
+          onSkip={handleSkip}
+        />
+      )}
+      {mounted && nextCountdown.show && (
+        <NextEpisodeCard
+          secondsLeft={nextCountdown.left}
+          onWatchNow={nextCountdown.watchNow}
+          onCancel={nextCountdown.cancel}
+        />
       )}
     </div>
   );

@@ -7,7 +7,7 @@ import { formatCount } from '@/services/contentSocial';
 type Reaction = 'like' | 'dislike' | 'repost';
 
 interface WatchSocialBarProps {
-  kind: 'movie' | 'series';
+  kind: 'movie' | 'series' | 'game';
   tmdbId: number;
   title?: string;
   season?: number;
@@ -25,7 +25,7 @@ const activeClass = 'bg-white text-black hover:bg-white/90';
  * before the migration is applied they fall back to this device's cache.
  */
 export default function WatchSocialBar({ kind, tmdbId, title, season = 0, episode = 0 }: WatchSocialBarProps) {
-  const dbKind = kind === 'movie' ? 'movie' : 'tv';
+  const dbKind = kind === 'movie' ? 'movie' : kind === 'game' ? 'game' : 'tv';
   const storageKey = `rx-social:${dbKind}:${tmdbId}:${season}:${episode}`;
   const [counts, setCounts] = useState<Record<Reaction, number>>({ like: 0, dislike: 0, repost: 0 });
   const [mine, setMine] = useState<Reaction[]>([]);

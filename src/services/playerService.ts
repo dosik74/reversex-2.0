@@ -452,6 +452,59 @@ export async function loadCvhEpisode(query: MediaQuery & {mediaType:'series'}) {
   return source && source.url.toLowerCase().startsWith('https://') ? source : null;
 }
 
+export interface SkipInterval {
+  start: number;
+  end: number;
+  type: 'op' | 'ed';
+}
+
+const skipTimesCache = new Map<string, SkipInterval[]>();
+
+/** AniSkip opening/ending intervals for an anime episode (MAL id = Shikimori id). */
+export async function fetchSkipTimes(query: {
+  title?: string;
+  originalTitle?: string;
+  year?: string;
+  season?: number;
+  episode?: number;
+  malId?: string;
+}): Promise<SkipInterval[]> {
+  const episode = Math.max(1, Number(query.episode || 1));
+  const cacheKey = `${query.originalTitle || query.title || ''}|${query.season || 1}|${episode}|${query.year || ''}`;
+  const cached = skipTimesCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const malId = query.malId || await findShikimoriIdDirect({
+      mediaType: 'series', tmdbId: 0,
+      title: query.title || '', originalTitle: query.originalTitle,
+      year: query.year, season: query.season, episode,
+    });
+    if (!malId) return [];
+    const data = await fetchJsonWithTimeout<{
+      found?: boolean;
+      results?: Array<{
+        interval?: { start_time?: number; end_time?: number };
+        skip_type?: string;
+      }>;
+    }>(
+      `https://api.aniskip.com/v1/skip-times/${malId}/${episode}?types=op&types=ed`,
+      4000,
+    );
+    if (!data?.found || !Array.isArray(data.results)) return [];
+    const intervals = data.results
+      .map((r) => ({
+        start: Number(r.interval?.start_time),
+        end: Number(r.interval?.end_time),
+        type: (r.skip_type === 'ed' ? 'ed' : 'op') as 'op' | 'ed',
+      }))
+      .filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start);
+    skipTimesCache.set(cacheKey, intervals);
+    return intervals;
+  } catch {
+    return [];
+  }
+}
+
 async function fetchKodikDirectSource(
   query: MediaQuery,
   imdbId: string | null

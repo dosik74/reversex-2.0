@@ -12,6 +12,7 @@ import ContentActionsButton from "@/components/ContentActionsButton";
 import PremiumWatch from "@/components/PremiumWatch";
 import BackButton from "@/components/BackButton";
 import CommentsList from "@/components/CommentsList";
+import WatchSocialBar from "@/components/WatchSocialBar";
 
 interface MovieDetails {
   original_language?: string;
@@ -207,6 +208,7 @@ const MovieDetail = () => {
                   variant="detail"
                 />
                 <PremiumWatch kind="movie" id={movie.id} title={movie.title} />
+                <WatchSocialBar kind="movie" tmdbId={movie.id} title={movie.title} />
 
                 <div className="inline-flex items-center gap-2 min-h-12 md:min-h-14 px-4 rounded-full border border-white/15 bg-black/60 backdrop-blur-md">
                   <Score value={movie.vote_average} source="TMDB" className="text-xl"/>
@@ -415,7 +417,7 @@ const MovieDetail = () => {
 
             {/* Комментарии */}
             {movieId && (
-              <div className="animate-fade-up" style={{ animationDelay: '0.45s' }}>
+              <div id="movie-comments" className="animate-fade-up scroll-mt-24" style={{ animationDelay: '0.45s' }}>
                 <CommentsList movieId={movieId} />
               </div>
             )}
