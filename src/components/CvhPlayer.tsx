@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePlaybackProgress } from '@/context/PlaybackProgressContext';
 import { getResumeTarget } from '@/services/playbackProgressService';
 import { fetchSkipTimes, type SkipInterval } from '@/services/playerService';
@@ -7,6 +8,26 @@ import { EpisodeToast, FullscreenToggleButton, NextEpisodeCard, SkipSegmentButto
 import { useFullscreenToggle } from '@/hooks/useFullscreenToggle';
 
 const CVH_SCRIPT_URL = 'https://player.cdnvideohub.com/s2/stable/video-player.umd.js';
+
+// Styles for overlays rendered INSIDE the component's (open) shadow root:
+// page Tailwind rules do not pierce shadow DOM, and the component's own
+// fullscreen target is the element itself — only shadow content stays
+// visible in that mode. Positioned relative to the host element box.
+const CVH_OVERLAY_CSS = `
+.rxov-root{position:absolute;inset:0;pointer-events:none;z-index:9999;font-family:system-ui,sans-serif}
+.rxov-root button{pointer-events:auto;cursor:pointer}
+.rxov-skip{position:absolute;right:16px;bottom:64px;background:#fff;color:#000;border:0;border-radius:999px;padding:10px 16px;font-size:14px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.rxov-next{position:absolute;top:16px;right:16px;display:flex;align-items:center;gap:12px;background:rgba(0,0,0,.85);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:10px 10px 10px 16px;color:#fff;backdrop-filter:blur(8px);box-shadow:0 20px 40px rgba(0,0,0,.5)}
+.rxov-next .rxov-next-label{display:block;font-size:11px;font-weight:600;color:#a1a1aa}
+.rxov-next .rxov-next-time{display:block;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.rxov-watch{background:#fff;color:#000;border:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700}
+.rxov-cancel{background:transparent;color:#e4e4e7;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 12px;font-size:13px;font-weight:600}
+.rxov-toast{position:absolute;left:16px;top:64px;width:auto;max-width:min(340px,80%);background:rgba(0,0,0,.85);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:12px 16px;color:#fff;text-align:left;backdrop-filter:blur(8px);box-shadow:0 20px 40px rgba(0,0,0,.5)}
+.rxov-toast .rxov-toast-label{display:block;font-size:11px;font-weight:600;color:#a1a1aa}
+.rxov-toast .rxov-toast-title{display:block;margin-top:2px;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rxov-toast .rxov-toast-sub{display:block;font-size:12px;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rxov-fs{position:absolute;top:16px;right:16px;width:40px;height:40px;display:grid;place-items:center;border-radius:999px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.7);color:#fff;backdrop-filter:blur(8px)}
+`;
 
 interface CvhEmbedInfo {
   titleId: string;
@@ -92,6 +113,8 @@ export default function CvhPlayer({
   const [positionSec, setPositionSec] = useState(0);
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
   const [mountNonce, setMountNonce] = useState(0);
+  const [overlayRoot, setOverlayRoot] = useState<HTMLDivElement | null>(null);
+  const overlayRootRef = useRef<HTMLDivElement | null>(null);
   const pendingSkipRef = useRef<number | null>(null);
   const elementRef = useRef<HTMLElement | null>(null);
   const parsed = parseCvhEmbed(embedUrl);
@@ -174,13 +197,51 @@ export default function CvhPlayer({
     if (parsed.voice) el.setAttribute('priority-voice', parsed.voice);
     el.setAttribute('style', 'width:100%;height:100%;display:block');
     elementRef.current = el;
+    // Portal target inside the component's open shadow root: content there
+    // stays visible when the component itself is the fullscreen element.
+    try {
+      const shadow = el.shadowRoot;
+      if (shadow) {
+        el.style.position = 'relative';
+        const root = document.createElement('div');
+        root.className = 'rxov-root';
+        const styleEl = document.createElement('style');
+        styleEl.textContent = CVH_OVERLAY_CSS;
+        root.appendChild(styleEl);
+        shadow.appendChild(root);
+        overlayRootRef.current = root;
+        setOverlayRoot(root);
+      }
+    } catch {
+      overlayRootRef.current = null;
+      setOverlayRoot(null);
+    }
     host.appendChild(el);
     setMounted(true);
-    return () => { el.remove(); if (elementRef.current === el) elementRef.current = null; };
+    return () => {
+      el.remove();
+      if (elementRef.current === el) elementRef.current = null;
+      overlayRootRef.current = null;
+      setOverlayRoot(null);
+    };
     // Recreate only per title (or explicit skip remount); episode changes are
     // applied in place below so fullscreen survives auto-next switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scriptReady, seedWindowDone, parsed?.titleId, mountNonce]);
+
+  // The component may rewrite its shadow tree on reinit, detaching our
+  // overlay root; re-append it so in-component overlays survive.
+  useEffect(() => {
+    if (!mounted) return;
+    const ensure = () => {
+      const el = elementRef.current;
+      const root = overlayRootRef.current;
+      if (el?.shadowRoot && root && !root.isConnected) el.shadowRoot.appendChild(root);
+    };
+    const interval = window.setInterval(ensure, 1500);
+    ensure();
+    return () => window.clearInterval(interval);
+  }, [mounted]);
 
   // Episode/season/voice switch on the SAME element: the component
   // reinitializes its inner player on attribute change, and keeping the
@@ -224,21 +285,39 @@ export default function CvhPlayer({
     // player loads; no-op when already playing.
     if (!autoplay) return;
     let cancelled = false;
-    const attemptPlay = () => {
-      if (cancelled) return;
+    const attemptPlay = (): boolean => {
+      if (cancelled) return true;
       try {
-        const api = (el as unknown as { api?: { play?: () => void; isPlaying?: () => boolean } }).api;
-        if (api?.play && !(typeof api.isPlaying === 'function' && api.isPlaying())) api.play();
+        const api = (el as unknown as {
+          api?: {
+            play?: () => void;
+            isPlaying?: () => boolean;
+            getState?: () => { duration?: number; currentVideo?: unknown } | null;
+          };
+        }).api;
+        if (!api?.play) return false;
+        if (typeof api.isPlaying === 'function' && api.isPlaying()) return true;
+        const state = typeof api.getState === 'function' ? api.getState() : null;
+        const ready = !!state && ((state.duration ?? 0) > 0 || !!state.currentVideo);
+        if (!ready) return false;
+        api.play();
+        return true;
       } catch {
-        // component not ready yet: the retries below cover initialization
+        return false;
       }
     };
-    const timers = [700, 2000, 4000].map((ms) => window.setTimeout(attemptPlay, ms));
-    el.addEventListener('ready', attemptPlay);
+    const onReady = () => { attemptPlay(); };
+    attemptPlay();
+    const interval = window.setInterval(() => {
+      if (attemptPlay()) window.clearInterval(interval);
+    }, 500);
+    const stopTimer = window.setTimeout(() => window.clearInterval(interval), 15000);
+    el.addEventListener('ready', onReady);
     return () => {
       cancelled = true;
-      timers.forEach((t) => window.clearTimeout(t));
-      el.removeEventListener('ready', attemptPlay);
+      window.clearInterval(interval);
+      window.clearTimeout(stopTimer);
+      el.removeEventListener('ready', onReady);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [embedUrl]);
@@ -328,6 +407,47 @@ export default function CvhPlayer({
       {!mounted && (
         <div className="absolute inset-0 grid place-items-center text-sm text-zinc-300">Загрузка CVH…</div>
       )}
+      {mounted && overlayRoot ? createPortal((
+        <>
+          {activeSkip && (
+            <button type="button" className="rxov-skip" onClick={handleSkip}>
+              {activeSkip.type === 'ed' ? 'Пропустить концовку' : 'Пропустить опенинг'}
+            </button>
+          )}
+          {nextCountdown.show && (
+            <div className="rxov-next">
+              <div>
+                <span className="rxov-next-label">Следующая серия</span>
+                <span className="rxov-next-time">через {nextCountdown.left} сек</span>
+              </div>
+              <button type="button" className="rxov-watch" onClick={nextCountdown.watchNow}>Смотреть</button>
+              <button type="button" className="rxov-cancel" onClick={nextCountdown.cancel} aria-label="Отменить автопереход к следующей серии">✕</button>
+            </div>
+          )}
+          {episodeToast && (
+            <button type="button" className="rxov-toast" onClick={() => onDismissEpisodeToast?.()} aria-label="Закрыть уведомление о следующей серии">
+              <span className="rxov-toast-label">Следующая серия</span>
+              <span className="rxov-toast-title">{episodeToast.episode} серия{episodeToast.name ? ` · ${episodeToast.name}` : ''}</span>
+              <span className="rxov-toast-sub">{episodeToast.title}{episodeToast.season > 0 ? ` · Сезон ${episodeToast.season}` : ' · Спецвыпуск'}</span>
+            </button>
+          )}
+          {!nextCountdown.show && (
+            <button
+              type="button"
+              className="rxov-fs"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Выйти из полноэкранного режима' : 'Полноэкранный режим'}
+              title={isFullscreen ? 'Выйти из полноэкранного режима' : 'Полноэкранный режим'}
+            >
+              {isFullscreen ? (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" /><line x1="10" x2="3" y1="14" y2="21" /><line x1="21" x2="14" y1="10" y2="3" /></svg>
+              ) : (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" x2="14" y1="3" y2="10" /><line x1="3" x2="10" y1="21" y2="14" /></svg>
+              )}
+            </button>
+          )}
+        </>
+      ), overlayRoot) : (<>
       {mounted && activeSkip && (
         <SkipSegmentButton
           label={activeSkip.type === 'ed' ? 'Пропустить концовку' : 'Пропустить опенинг'}
@@ -347,6 +467,7 @@ export default function CvhPlayer({
       {mounted && !nextCountdown.show && (
         <FullscreenToggleButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
       )}
+      </>)}
     </div>
   );
 }
