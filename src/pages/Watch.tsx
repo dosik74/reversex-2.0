@@ -866,6 +866,7 @@ export default function Watch({ mediaType }: WatchProps) {
                         episode={episodeNumber}
                         durationSeconds={(activeEpisode?.runtime || details.runtime || 24) * 60}
                         onNextEpisode={nextEp ? goNextEpisode : undefined}
+                  autoplay={autoSwitchRef.current}
                         episodeToast={autoSwitchToast}
                         onDismissEpisodeToast={() => setAutoSwitchToast(null)}
                       />
@@ -1076,6 +1077,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   }
                   onEpisodeChange={(s, e) => goToEpisode(s, e)}
                   onNextEpisode={nextEp ? goNextEpisode : undefined}
+                  autoplay={autoSwitchRef.current}
                   episodeToast={autoSwitchToast}
                   onDismissEpisodeToast={() => setAutoSwitchToast(null)}
                   originalTitle={details.original_title}
@@ -1116,6 +1118,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   onOpenTorrents={() => setPlayerMode('torrents')}
                   torrentFallbackLabel={torrentFallbackLabel}
                   onNextEpisode={nextEp ? goNextEpisode : undefined}
+                  autoplay={autoSwitchRef.current}
                   episodeToast={autoSwitchToast}
                   onDismissEpisodeToast={() => setAutoSwitchToast(null)}
                 />

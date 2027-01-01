@@ -109,6 +109,7 @@ interface PremiumPlayerFrameProps extends WatchTitle {
   runtimeSeconds?: number;
   onEpisodeChange?: (season: number, episode: number) => void;
   onNextEpisode?: () => void;
+  autoplay?: boolean;
   episodeToast?: EpisodeToastData | null;
   onDismissEpisodeToast?: () => void;
   originalTitle?: string;
@@ -127,6 +128,7 @@ export function PremiumPlayerFrame({
   runtimeSeconds,
   onEpisodeChange,
   onNextEpisode,
+  autoplay,
   episodeToast,
   onDismissEpisodeToast,
   originalTitle,
@@ -206,6 +208,8 @@ export function PremiumPlayerFrame({
   const start = useCallback(
     async (s?: number, e?: number) => {
       const current = ++generation.current;
+      setAutoplayCurrent(autoplayRef.current);
+      autoplayRef.current = false;
       resumeSentRef.current = '';
       frameLoadedRef.current = false;
       lastMsgSecondsRef.current = 0;
@@ -232,6 +236,12 @@ export function PremiumPlayerFrame({
     },
     [kind, id, title]
   );
+
+  const autoplayRef = useRef(false);
+  const [autoplayCurrent, setAutoplayCurrent] = useState(false);
+  useEffect(() => {
+    if (autoplay) autoplayRef.current = true;
+  }, [autoplay]);
 
   useEffect(() => {
     void start(season, episode);
@@ -413,7 +423,7 @@ export function PremiumPlayerFrame({
           <>
           <iframe
             ref={frame}
-            src={player.url + (player.url.includes('?') ? '&' : '?') + 'autoplay=0'}
+            src={player.url + (player.url.includes('?') ? '&' : '?') + (autoplayCurrent ? 'autoplay=1' : 'autoplay=0')}
             title={player.title}
             className="w-full h-full border-0"
             allow="autoplay; encrypted-media; fullscreen; picture-in-picture"

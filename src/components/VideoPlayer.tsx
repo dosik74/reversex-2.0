@@ -37,6 +37,7 @@ interface VideoPlayerProps {
   onOpenTorrents?: () => void;
   torrentFallbackLabel?: string | null;
   onNextEpisode?: () => void;
+  autoplay?: boolean;
   episodeToast?: EpisodeToastData | null;
   onDismissEpisodeToast?: () => void;
 }
@@ -61,6 +62,7 @@ export default function VideoPlayer({
   onOpenTorrents,
   torrentFallbackLabel,
   onNextEpisode,
+  autoplay,
   episodeToast,
   onDismissEpisodeToast,
 }: VideoPlayerProps) {
@@ -381,6 +383,18 @@ export default function VideoPlayer({
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [mediaType, isAnimeHint, title, originalTitle, year, season, episode]);
+
+  // Auto-next: capture intent from the prop on the navigation render, then
+  // start playback once the new episode's source is ready.
+  const autoplayIntentRef = useRef(false);
+  useEffect(() => {
+    if (autoplay) autoplayIntentRef.current = true;
+  }, [autoplay]);
+  useEffect(() => {
+    if (!autoplayIntentRef.current || loading || !activeSource) return;
+    autoplayIntentRef.current = false;
+    videoRef.current?.play().catch(() => undefined);
+  }, [loading, activeSource, selectedQualityUrl]);
 
   const activeSkip = skipIntervals.find((i) => positionSec >= i.start - 1 && positionSec < i.end) ?? null;
   const playerDuration = videoDuration || resolution?.runtimeSeconds || 0;

@@ -61,6 +61,7 @@ interface CvhPlayerProps {
   episode: number;
   durationSeconds?: number;
   onNextEpisode?: () => void;
+  autoplay?: boolean;
   episodeToast?: EpisodeToastData | null;
   onDismissEpisodeToast?: () => void;
 }
@@ -74,7 +75,7 @@ interface CvhPlayerProps {
  * site's origin. Falls back to the hosted iframe if the script cannot load.
  */
 export default function CvhPlayer({
-  embedUrl, cvhVideoId, tmdbId, title, originalTitle, season, episode, durationSeconds, onNextEpisode, episodeToast, onDismissEpisodeToast,
+  embedUrl, cvhVideoId, tmdbId, title, originalTitle, season, episode, durationSeconds, onNextEpisode, autoplay, episodeToast, onDismissEpisodeToast,
 }: CvhPlayerProps) {
   const { getProgress, recordProgress, historyReady } = usePlaybackProgress();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -217,6 +218,28 @@ export default function CvhPlayer({
     el.setAttribute('season', String(parsed.season));
     el.setAttribute('episode', String(parsed.episode));
     if (parsed.voice) el.setAttribute('priority-voice', parsed.voice);
+
+    // Auto-next switch: start playback once the component re-initializes
+    // for the new episode (its public api.play()). Retried while the inner
+    // player loads; no-op when already playing.
+    if (!autoplay) return;
+    let cancelled = false;
+    const attemptPlay = () => {
+      if (cancelled) return;
+      try {
+        const api = (el as unknown as { api?: { play?: () => void; isPlaying?: () => boolean } }).api;
+        if (api?.play && !(typeof api.isPlaying === 'function' && api.isPlaying())) api.play();
+      } catch {
+        // component not ready yet: the retries below cover initialization
+      }
+    };
+    const timers = [700, 2000, 4000].map((ms) => window.setTimeout(attemptPlay, ms));
+    el.addEventListener('ready', attemptPlay);
+    return () => {
+      cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
+      el.removeEventListener('ready', attemptPlay);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [embedUrl]);
 
