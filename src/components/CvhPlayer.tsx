@@ -87,6 +87,7 @@ export default function CvhPlayer({
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
   const [mountNonce, setMountNonce] = useState(0);
   const pendingSkipRef = useRef<number | null>(null);
+  const elementRef = useRef<HTMLElement | null>(null);
   const parsed = parseCvhEmbed(embedUrl);
 
   useEffect(() => {
@@ -166,10 +167,53 @@ export default function CvhPlayer({
     el.setAttribute('episode', String(parsed.episode));
     if (parsed.voice) el.setAttribute('priority-voice', parsed.voice);
     el.setAttribute('style', 'width:100%;height:100%;display:block');
+    elementRef.current = el;
     host.appendChild(el);
     setMounted(true);
-    return () => { el.remove(); };
-  }, [scriptReady, seedWindowDone, embedUrl, cvhVideoId, tmdbId, season, episode, durationSeconds, mountNonce]);
+    return () => { el.remove(); if (elementRef.current === el) elementRef.current = null; };
+    // Recreate only per title (or explicit skip remount); episode changes are
+    // applied in place below so fullscreen survives auto-next switches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scriptReady, seedWindowDone, parsed?.titleId, mountNonce]);
+
+  // Episode/season/voice switch on the SAME element: the component
+  // reinitializes its inner player on attribute change, and keeping the
+  // element in the DOM preserves browser fullscreen across auto-next.
+  useEffect(() => {
+    const el = elementRef.current;
+    if (!el || !parsed) return;
+    try {
+      const key = `cvh_${parsed.titleId}`;
+      const raw = JSON.parse(localStorage.getItem('player_data') || '{}') as
+        Record<string, { id?: unknown }>;
+      const existing = raw[key];
+      if (cvhVideoId && (!existing || Number(existing.id) !== Number(cvhVideoId))) {
+        const entry = getProgressRef.current('series', tmdbId).entry;
+        const resumeAt = getResumeTarget(entry, { kind: 'tv', season, episode, duration: durationSeconds });
+        if (resumeAt > 30) {
+          raw[key] = {
+            id: Number(cvhVideoId),
+            position: resumeAt,
+            episode,
+            season: parsed.season,
+            titleId: Number(parsed.titleId),
+            previousId: Number(cvhVideoId),
+            previousPosition: resumeAt,
+            previousEpisode: episode,
+            previousSeason: parsed.season,
+            previousVoiceName: parsed.voice || undefined,
+          } as never;
+          localStorage.setItem('player_data', JSON.stringify(raw));
+        }
+      }
+    } catch {
+      // storage unavailable: component local resume still applies
+    }
+    el.setAttribute('season', String(parsed.season));
+    el.setAttribute('episode', String(parsed.episode));
+    if (parsed.voice) el.setAttribute('priority-voice', parsed.voice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedUrl]);
 
   // AniSkip intervals for this episode (titleId is the MAL/Shikimori id).
   useEffect(() => {

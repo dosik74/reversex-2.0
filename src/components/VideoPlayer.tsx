@@ -556,7 +556,6 @@ export default function VideoPlayer({
         ) : activeSource?.kind === 'hls' || activeSource?.kind === 'mp4' ? (
           <>
             <video
-              key={videoKey}
               ref={videoRef}
               src={activeMp4Url}
               controls={!strict || readyUrl === activeSource.url}

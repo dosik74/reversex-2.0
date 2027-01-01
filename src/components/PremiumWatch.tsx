@@ -204,7 +204,9 @@ export function PremiumPlayerFrame({
       lastMsgSecondsRef.current = 0;
       setLoading(true);
       setNotice('');
-      setPlayer(null);
+      // Keep the previous episode's iframe mounted while the next one loads:
+      // unmounting it would drop the browser out of fullscreen on auto-next.
+      setPositionSeconds(0);
       setMatch(null);
       const { data, error } = await supabase.rpc('start_premium_playback', {
         p_kind: kind,
@@ -396,14 +398,13 @@ export function PremiumPlayerFrame({
       )}
 
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-[0_20px_60px_rgba(0,0,0,0.95)]">
-        {loading ? (
+        {!player && loading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black text-sm text-zinc-300">
             Загрузка плеера…
           </div>
         ) : player ? (
           <>
           <iframe
-            key={player.url}
             ref={frame}
             src={player.url + (player.url.includes('?') ? '&' : '?') + 'autoplay=0'}
             title={player.title}

@@ -856,7 +856,7 @@ export default function Watch({ mediaType }: WatchProps) {
                   if (animeSrc) {
                     return animeSrc.provider === 'cvh' ? (
                       <CvhPlayer
-                        key={modeKey + animeSrc.url}
+                        key={`cvh-${contentId}`}
                         embedUrl={animeSrc.url}
                         cvhVideoId={animeSrc.cvhVideoId}
                         tmdbId={contentId}
@@ -1057,7 +1057,7 @@ export default function Watch({ mediaType }: WatchProps) {
                 })()
               ) : usePrimary && premiumOwner && exhaustedVidrift !== searchKey ? (
                 <PremiumPlayerFrame
-                  key={searchKey}
+                  key={`${premiumOwner}/${mediaType}/${contentId}/${playerMode}`}
                   owner={premiumOwner}
                   kind={mediaType === 'movie' ? 'movie' : 'tv'}
                   id={contentId}
@@ -1084,7 +1084,7 @@ export default function Watch({ mediaType }: WatchProps) {
                 </div>
               ) : (
                 <VideoPlayer
-                  key={searchKey + playerMode}
+                  key={`${premiumOwner}/${mediaType}/${contentId}/${playerMode}`}
                   excludeKodik={animeSeries && playerMode === 'backup'}
                   excludeCvh={animeSeries && playerMode === 'backup'}
                   strict={usePrimary && Boolean(premiumOwner)}
